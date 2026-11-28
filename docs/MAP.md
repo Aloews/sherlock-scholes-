@@ -789,3 +789,33 @@ Required information architecture:
 - Reconcile fixture score, match events, scorer/assist attribution, substitutions, player minutes/starts and competition standings in the same idempotent calendar/matchday lifecycle. If any relation is not yet persisted or updated, implement it with owner-scoped API access and transactional PostgreSQL writes.
 - Add PostgreSQL lifecycle tests for replay/idempotency, score/event/stat reconciliation, controlled-team isolation and failure rollback; add frontend API/UI tests and a browser E2E journey.
 - Keep this work on a Draft PR until exact-head CI, browser E2E and deployed runtime evidence all refer to the same immutable candidate SHA. Do not deploy on every commit; batch a reviewed release candidate.
+
+
+## Football Dynasty vertical-slice completion gate — 2026-11-28
+
+**Priority decision:** complete FD-UI-01 and FD-UI-02 end-to-end before starting FD-UI-03 or connecting any additional game systems. This section supersedes earlier roadmap language that suggests moving on to matchday/tactics as the next implementation milestone.
+
+### Current evidence (do not overstate)
+
+- The Rust lifecycle integration test exercises campaign creation/replay, a persisted fixture lineup, GET /squad reload of starter/substitute IDs, fixture-specific formation, training-plan persistence/replay, daily PostgreSQL player attribute/fatigue updates, training audit rows, recovery ticks, owner isolation, and played-fixture report reconciliation.
+- The frontend exposes the squad editor and training controls and reloads the campaign aggregate from the API when a campaign is selected. The squad API is loaded when the Squad tab is opened; lineup and training mutations call the Rust API, not direct client SQL.
+- Exact-head CI is green for documentation commit `5101c35e47ca51c6d2e53fb04049b4f6c2b89326`: Rust Engine run [46174796377](https://github.com/Aloews/sherlock-scholes-/actions/runs/46174796377) and main CI [46174796301](https://github.com/Aloews/sherlock-scholes-/actions/runs/46174796301) passed; associated regression workflows also passed.
+- Production schema migrations 0014–0017 are applied and catalog/RLS verified. This is database-schema evidence, not proof that the deployed application runtime is serving these code changes.
+- A real browser/Telegram Mini App E2E run has not yet been evidenced. A fresh-page reload is partially covered by API-level persistence assertions, but not yet by a browser test that exercises the rendered UI against the deployed Rust service and PostgreSQL.
+
+### Required closure gates — FD-UI-01 + FD-UI-02
+
+1. **Campaign restore:** from a fresh browser context, authenticate with Telegram initData, list campaigns, reopen an existing campaign, and reconstruct campaign date/status, squad, saved fixture XI/bench/formation, each player's training plan, attributes, fatigue, morale, fixtures, and events from PostgreSQL. No state may depend on React memory or local mock data.
+2. **Lineup round-trip:** edit formation and XI/bench in the UI; save; verify the transaction's committed rows; navigate away/reload/new browser context; verify the same formation and IDs are rendered. Cover invalid formation, duplicate IDs, wrong team/player, unavailable players, concurrent saves and a failed write with no partial rows.
+3. **Training round-trip:** assign team and individual plans through UI; verify plan rows and owner scope; reload in a fresh browser context; verify persisted focus/intensity for every targeted player. Cover recovery, goalkeeper-only focus, intensity bounds, injured players, repeated command, concurrent assignment and failed transaction rollback.
+4. **Calendar transaction:** advance one or multiple days; verify date, training logs, player attributes, fatigue, morale, injury/suspension expiry and match completion are committed atomically. Replaying the same idempotency key must return the original result without duplicate daily logs, attribute growth, fixture events, player stats or calendar movement. A different key must not reapply already-processed game dates.
+5. **Isolation/security:** cross-owner reads and writes return 404; verify runtime DB role and transaction-local owner context; assert no browser call accesses private `fd` schema directly.
+6. **Failure/recovery:** force a constraint/DB failure mid-command and verify rollback leaves no partial plan, lineup, player update, audit row or date advance; retry with the same idempotency key and verify one committed outcome.
+7. **Browser E2E:** run the complete user path against a real API service and PostgreSQL environment, not mocked fetch handlers: open campaign → Squad → change XI/formation → save → reload → verify restored selection → assign training → reload → verify plan → advance calendar → verify updated attributes/fatigue/logs.
+8. **Release evidence:** exact-head Rust/PostgreSQL and frontend CI, browser E2E, migration parity and live runtime health must all identify the same immutable candidate SHA. Only then mark FD-UI-01/02 complete. Do not merge/deploy before these gates are met.
+
+### Explicitly deferred
+
+- FD-UI-03 Matchday/tactics presentation and any new football, economy, staff, rival or world subsystems are deferred until all eight closure gates above pass.
+- Do not interpret existing match-engine integration assertions as acceptance of the full FD-UI-01/02 UI-to-database-to-reload journey.
+- Do not use a successful schema migration, CI workflow, or API-level test as a substitute for real browser/runtime evidence.
