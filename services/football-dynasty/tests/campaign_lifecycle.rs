@@ -207,7 +207,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         &format!("/api/v1/campaigns/{campaign_id}/squad"), None, None).await;
     assert_eq!(formation_reload_status, StatusCode::OK);
     assert_eq!(formation_reload["formation"], "4-4-2", "global tactic changes must not rewrite the saved next-fixture formation");
-    let (invalid_status, _) = call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), None,
+    let (invalid_status, _) = call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), Some("lineup-invalid-0001"),
         Some(json!({"formation":"5-5-0","starter_ids":[],"substitute_ids":[]}))).await;
     assert_eq!(invalid_status, StatusCode::BAD_REQUEST);
 
@@ -231,7 +231,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     );
     let (foreign_save_status, _) = call(
         other_owner_app.clone(), "POST",
-        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), None,
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), Some("foreign-lineup-0001"),
         Some(json!({"formation":"4-3-3",
             "starter_ids":(0..11).map(|_| uuid::Uuid::new_v4()).collect::<Vec<_>>(),
             "substitute_ids":(0..7).map(|_| uuid::Uuid::new_v4()).collect::<Vec<_>>()})),
