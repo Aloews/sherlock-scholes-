@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path.cwd()
 MODEL = "qwen2.5-coder:3b"
-ALLOWED = ("src/", "test/", "tests/", "scripts/", "docs/", "supabase/functions/", "supabase/migrations/", "football_scraper/", "ml/")
+ALLOWED = ("src/", "test/", "tests/", "scripts/", "docs/", "services/football-dynasty/tests/", "supabase/functions/", "supabase/migrations/", "football_scraper/", "ml/")
 EDIT_SCHEMA = {
     "type": "object",
     "properties": {
