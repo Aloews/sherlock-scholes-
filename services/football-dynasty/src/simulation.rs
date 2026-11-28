@@ -140,9 +140,9 @@ pub struct CampaignSquadPlayerView {
     pub training_intensity: Option<i16>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct SaveLineupRequest { pub formation: String, pub starter_ids: Vec<Uuid>, #[serde(default)] pub substitute_ids: Vec<Uuid> }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct SaveLineupResponse { pub fixture_id: Uuid, pub team_id: Uuid, pub formation: String, pub starters_saved: usize, pub substitutes_saved: usize }
 
 #[derive(Debug, Serialize)]
