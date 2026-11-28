@@ -194,9 +194,9 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
         Some("lineup-save-0001"),
         Some(json!({
-            "formation": "4-3-3",
-            "starter_ids": expected_starters.clone(),
-            "substitute_ids": expected_substitutes.clone()
+            "formation": "4-4-2",
+            "starter_ids": expected_starters.iter().rev().copied().collect::<Vec<_>>(),
+            "substitute_ids": expected_substitutes.iter().rev().copied().collect::<Vec<_>>()
         })),
     )
     .await;
