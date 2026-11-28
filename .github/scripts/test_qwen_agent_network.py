@@ -5,6 +5,10 @@ SPEC = importlib.util.spec_from_file_location("qwen_agent_network", ".github/scr
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
+LOCAL_SPEC = importlib.util.spec_from_file_location("local_model_agent", ".github/scripts/local_model_agent.py")
+LOCAL_MODULE = importlib.util.module_from_spec(LOCAL_SPEC)
+LOCAL_SPEC.loader.exec_module(LOCAL_MODULE)
+
 
 def diff(path="src/features/home/Home.tsx", body="+const ready = true;"):
     return (
@@ -18,6 +22,10 @@ def diff(path="src/features/home/Home.tsx", body="+const ready = true;"):
 
 
 class AgentPatchPolicyTests(unittest.TestCase):
+    def test_local_agent_can_edit_only_fd_integration_tests(self):
+        self.assertTrue(LOCAL_MODULE.allowed("services/football-dynasty/tests/campaign_lifecycle.rs", set()))
+        self.assertFalse(LOCAL_MODULE.allowed("services/football-dynasty/src/api.rs", set()))
+        self.assertFalse(LOCAL_MODULE.allowed("services/football-dynasty/tests/../../src/api.rs", set()))
     def test_frontend_src_is_writable(self):
         self.assertTrue(MODULE.is_allowed_path("src/features/home/Home.tsx"))
 
