@@ -265,6 +265,12 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(foreign_training_status,StatusCode::NOT_FOUND,"another owner cannot assign training to this campaign's players");
     let (invalid_training_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-0001"),Some(json!({"player_ids":[training_player],"focus":"telepathy","intensity":80}))).await;
     assert_eq!(invalid_training_status,StatusCode::BAD_REQUEST);
+    let (invalid_intensity_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-intensity"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":101}))).await;
+    assert_eq!(invalid_intensity_status,StatusCode::BAD_REQUEST,"training intensity above 100 must be rejected");
+    let outfield_player: uuid::Uuid = sqlx::query_scalar("SELECT id FROM fd.players WHERE campaign_id=$1 AND team_id=$2 AND position<>'goalkeeper' ORDER BY shirt_number LIMIT 1")
+        .bind(campaign_uuid).bind(team_id).fetch_one(&pool).await.expect("outfield player for specialist restriction");
+    let (wrong_specialist_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-goalkeeping-target"),Some(json!({"player_ids":[outfield_player],"focus":"goalkeeping","intensity":80}))).await;
+    assert_eq!(wrong_specialist_status,StatusCode::NOT_FOUND,"goalkeeping focus must not be assigned to an outfield player");
 
     let (one_day_status, one_day) = call(
         app.clone(),
