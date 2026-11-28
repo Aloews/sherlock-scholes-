@@ -761,3 +761,13 @@ Required information architecture:
 - Current branch head `c4a0aacef30b66ce4760d81481ab2cf6c1d07a65` is being rechecked after the final training-log and controlled-squad scoping changes. Earlier exact-head evidence above remains tied to its stated SHA and is not substituted for this run.
 
 - Formatting is not currently a CI gate because the existing Rust codebase contains pre-existing rustfmt drift; this is intentionally not reported as a pass. Clippy, compilation, integration tests and release build remain enforced.
+
+
+### FD-UI-02 database readiness — 2026-11-28
+
+- Applied the additive FD migrations to the connected Supabase PostgreSQL 17.6 project in order: fixture-specific formation (0014 mirror), player training plans/log (0015 mirror), training-policy initplan (0016), and the pinned owner-context helper (0017).
+- Live catalog verification: `fd.match_lineups.formation` exists with default `4-3-3`; `fd.player_training_plans` and `fd.player_training_log` exist, both have RLS enabled and one owner policy; both tables currently contain zero rows. No campaign/player data was seeded or modified by migration deployment.
+- The training owner helper is SQL/STABLE, uses `search_path=pg_catalog`, is not SECURITY DEFINER, and EXECUTE is granted to `fd_runtime`; the two training policies use a scalar subquery to evaluate owner context once.
+- Supabase security/performance advisor no longer reports the two training tables under `auth_rls_initplan`; the remaining training-related advisory entries are unused-index INFO notices because the new tables are empty. Existing unrelated project-wide advisor findings remain outside this slice.
+- PostgreSQL lifecycle CI proves actual training-plan persistence, idempotent replay, owner isolation, attribute growth bounded by potential, daily audit logging, and recovery-driven fatigue reduction on an ephemeral PostgreSQL database. The live schema is prepared; application runtime/API deployment is not claimed.
+- Additional API regression coverage rejects intensity above 100 and prevents goalkeeper-specialist training from being assigned to an outfield player. Exact-head CI for the follow-up commits is pending.
