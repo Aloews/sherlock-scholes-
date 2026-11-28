@@ -771,3 +771,21 @@ Required information architecture:
 - Supabase security/performance advisor no longer reports the two training tables under `auth_rls_initplan`; the remaining training-related advisory entries are unused-index INFO notices because the new tables are empty. Existing unrelated project-wide advisor findings remain outside this slice.
 - PostgreSQL lifecycle CI proves actual training-plan persistence, idempotent replay, owner isolation, attribute growth bounded by potential, daily audit logging, and recovery-driven fatigue reduction on an ephemeral PostgreSQL database. The live schema is prepared; application runtime/API deployment is not claimed.
 - Additional API regression coverage rejects intensity above 100 and prevents goalkeeper-specialist training from being assigned to an outfield player. Exact-head CI for the follow-up commits is pending.
+
+
+### Exact-head verification — PR #451 / 2026-11-28
+
+- Candidate code SHA `830f1d87e119023f84175f84b4329df6fdfc2ef8` passed the active Rust engine workflow run [#238 / 46171659520](https://github.com/Aloews/sherlock-scholes-/actions/runs/46171659520): complete PostgreSQL migration-chain smoke, byte-for-byte migration parity through 0017, Clippy with warnings denied, Rust/API/PostgreSQL lifecycle tests, owner-scoped RLS SQL checks, and release compilation.
+- The same candidate SHA passed general CI run [#3078 / 46171659653](https://github.com/Aloews/sherlock-scholes-/actions/runs/46171659653): frontend typecheck/build, frontend unit/property/data-integrity coverage, nine-locale translation check, Edge Function checks, Python tests and Qwen agent-policy tests. Mutation and voice jobs were skipped by workflow conditions.
+- All ten PR-triggered regression workflows associated with this SHA completed successfully: player-stats SQL, room-code, RPL standings, deck/squad filter, smart-deck intent, room-code concurrency, dynamic-player discovery, accumulator settlement and transfer-refresh queue (the fetch returned ten total workflows including Rust and CI).
+- This confirms CI for the exact code SHA above. It does **not** establish browser E2E, a ready Vercel Preview, or production API/UI deployment. The PR remains Draft and unmerged.
+- Production Supabase schema readiness is a separate verified layer: migrations 0014–0017 were applied and catalog/RLS/helper properties were checked; the new training tables remain empty. No player/campaign rows were seeded by these migrations.
+- FD-UI-01/02 are implemented and exact-head CI-verified in this branch, but remain **NOT VERIFIED as complete browser journeys** until browser E2E is run against a real API/database environment.
+
+### Next implementation slice — FD-UI-03 Matchday and tactics
+
+- Build on the persisted fixture-specific XI, bench and formation rather than introducing a second lineup model.
+- Complete the manager journey from upcoming fixture through kickoff to a match report that reads persisted Rust-generated score/events/player statistics; do not calculate match outcomes in TypeScript or render mock events.
+- Reconcile fixture score, match events, scorer/assist attribution, substitutions, player minutes/starts and competition standings in the same idempotent calendar/matchday lifecycle. If any relation is not yet persisted or updated, implement it with owner-scoped API access and transactional PostgreSQL writes.
+- Add PostgreSQL lifecycle tests for replay/idempotency, score/event/stat reconciliation, controlled-team isolation and failure rollback; add frontend API/UI tests and a browser E2E journey.
+- Keep this work on a Draft PR until exact-head CI, browser E2E and deployed runtime evidence all refer to the same immutable candidate SHA. Do not deploy on every commit; batch a reviewed release candidate.
