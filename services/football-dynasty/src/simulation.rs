@@ -807,8 +807,12 @@ async fn tick_living_world(
 
 pub async fn save_lineup(
     State(state): State<AppState>, Extension(identity): Extension<Identity>,
-    Path((campaign_id, fixture_id)): Path<(Uuid, Uuid)>, Json(request): Json<SaveLineupRequest>,
+    Path((campaign_id, fixture_id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(request): Json<SaveLineupRequest>,
 ) -> Result<Json<SaveLineupResponse>, ApiError> {
+    let key = command_key(&headers)?;
+    let hash = request_hash(&(campaign_id, fixture_id, &request))?;
     let (defenders, midfielders, forwards) = match request.formation.as_str() {
         "4-3-3" => (4usize, 3usize, 3usize), "4-4-2" => (4, 4, 2),
         "3-5-2" => (3, 5, 2), "4-2-3-1" => (4, 5, 1), "3-4-3" => (3, 4, 3),
@@ -823,6 +827,10 @@ pub async fn save_lineup(
     }
     let mut tx = state.db.begin().await?;
     set_owner(&mut tx, identity.telegram_id).await?;
+    if let Some(value) = reserve(&mut tx, identity.telegram_id, &key, "save_lineup", &hash).await? {
+        tx.rollback().await?;
+        return replay(value);
+    }
     let team_id = crate::fd_query_scalar!(
         "SELECT t.id FROM fd.teams t JOIN fd.season_fixtures f
          ON f.campaign_id=t.campaign_id AND f.id=$2 AND t.id IN (f.home_team_id,f.away_team_id)
@@ -877,9 +885,11 @@ pub async fn save_lineup(
         .bind(campaign_id).bind(fixture_id).bind(team_id).bind(&request.formation).execute(&mut *tx).await?;
     crate::fd_query!("UPDATE fd.team_tactics SET formation=$3,updated_at=now() WHERE campaign_id=$1 AND team_id=$2")
         .bind(campaign_id).bind(team_id).bind(&request.formation).execute(&mut *tx).await?;
+    let result = SaveLineupResponse { fixture_id, team_id, formation: request.formation,
+        starters_saved: request.starter_ids.len(), substitutes_saved: request.substitute_ids.len() };
+    complete(&mut tx, identity.telegram_id, &key, campaign_id, &result).await?;
     tx.commit().await?;
-    Ok(Json(SaveLineupResponse { fixture_id, team_id, formation: request.formation,
-        starters_saved: request.starter_ids.len(), substitutes_saved: request.substitute_ids.len() }))
+    Ok(Json(result))
 }
 
 
@@ -1060,13 +1070,21 @@ pub async fn get_squad(
         .await?
         .ok_or_else(ApiError::not_found)?;
     let formation = crate::fd_query_scalar!(
-        "SELECT formation FROM fd.team_tactics WHERE campaign_id=$1 AND team_id=$2"
+        "SELECT COALESCE(
+           (SELECT ml.formation
+              FROM fd.match_lineups ml
+              JOIN fd.season_fixtures f
+                ON f.campaign_id=ml.campaign_id AND f.id=ml.fixture_id
+             WHERE ml.campaign_id=$1 AND ml.team_id=$2 AND f.status='scheduled'
+             ORDER BY f.match_date,f.matchday,f.id LIMIT 1),
+           (SELECT tt.formation FROM fd.team_tactics tt WHERE tt.campaign_id=$1 AND tt.team_id=$2),
+           '4-3-3'
+         )"
     )
         .bind(campaign_id)
         .bind(team.0)
-        .fetch_optional(&mut *tx)
-        .await?
-        .unwrap_or_else(|| "4-3-3".to_owned());
+        .fetch_one(&mut *tx)
+        .await?;
     let players = crate::fd_query_as!(CampaignSquadPlayerView,
         "SELECT p.id,p.full_name,p.position,p.shirt_number,p.age,p.pace,p.shooting,p.passing,p.defending,p.physical,
                 p.goalkeeping,p.stamina,p.morale,p.fatigue,p.potential,p.market_value_minor,p.wage_minor,
