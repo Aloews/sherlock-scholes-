@@ -143,20 +143,31 @@ def main():
         ],
         700,
     )
-    patch_response = request_model(
-        [
-            {"role": "system", "content": "You are the implementation role. Return only a unified git diff. Change only allowlisted regular source/test/docs files. No deletes, renames, binaries, symlinks, lockfiles, secrets, workflow files or deployment configuration. " + untrusted},
-            {"role": "user", "content": task + "\nPLAN:\n" + plan + "\nFILES:\n" + context},
-        ],
-        3000,
-    )
-    start = patch_response.find("diff --git ")
-    patch = patch_response[start:] if start >= 0 else ""
-    paths = validate_patch(patch)
-
-    check = subprocess.run(["git", "apply", "--check", "--"], input=patch, text=True, capture_output=True)
-    if check.returncode:
-        raise SystemExit("Patch failed git apply --check: " + check.stderr[-1500:])
+    implementation_messages = [
+        {"role": "system", "content": "You are the implementation role. Return only a unified git diff. Change only allowlisted regular source/test/docs files. No deletes, renames, binaries, symlinks, lockfiles, secrets, workflow files or deployment configuration. Every hunk header must have exact old/new line counts. Do not truncate the diff. " + untrusted},
+        {"role": "user", "content": task + "\nPLAN:\n" + plan + "\nFILES:\n" + context},
+    ]
+    patch = ""
+    paths = []
+    last_error = ""
+    for attempt in range(3):
+        patch_response = request_model(implementation_messages, 3000)
+        start = patch_response.find("diff --git ")
+        patch = patch_response[start:] if start >= 0 else ""
+        try:
+            paths = validate_patch(patch)
+            check = subprocess.run(["git", "apply", "--check", "--"], input=patch, text=True, capture_output=True)
+            if check.returncode:
+                raise ValueError("git apply --check: " + check.stderr[-1200:])
+            break
+        except ValueError as error:
+            last_error = str(error)[:1500]
+            implementation_messages.extend([
+                {"role": "assistant", "content": patch_response[:12000]},
+                {"role": "user", "content": "Your previous diff was rejected: " + last_error + ". Return a complete corrected unified git diff only. Recalculate every @@ hunk line count exactly. Do not omit context or truncate the diff."},
+            ])
+            if attempt == 2:
+                raise SystemExit("Could not produce an applicable patch after 3 attempts: " + last_error)
     subprocess.run(["git", "apply", "--"], input=patch, text=True, check=True)
     subprocess.run(["git", "diff", "--check"], check=True)
     changed = subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()
