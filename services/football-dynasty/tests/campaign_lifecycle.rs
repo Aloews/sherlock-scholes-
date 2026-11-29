@@ -326,6 +326,76 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     ).await;
     assert_eq!(unavailable_lineup_status, StatusCode::CONFLICT,
         "an injured starter cannot be saved for the upcoming fixture");
+    sqlx::query("UPDATE fd.players SET injured_until=NULL WHERE campaign_id=$1 AND id=$2")
+        .bind(campaign_uuid).bind(injured_starter).execute(&pool).await
+        .expect("restore starter availability after save-validation assertion");
+
+    // Concurrent, distinct valid saves must serialize at the fixture lock. The
+    // final database state must be one full submission, never a mixed XI/bench.
+    let concurrent_roster = sqlx::query_as::<_, (uuid::Uuid, String)>(
+        "SELECT id,position FROM fd.players WHERE campaign_id=$1 AND team_id=$2 ORDER BY shirt_number")
+        .bind(campaign_uuid).bind(team_id).fetch_all(&pool).await.expect("roster for concurrent lineup saves");
+    let mut position_ids = std::collections::BTreeMap::<String, Vec<uuid::Uuid>>::new();
+    for (id, position) in concurrent_roster {
+        position_ids.entry(position).or_default().push(id);
+    }
+    let take_position = |position: &str, count: usize| {
+        position_ids.get(position).cloned().unwrap_or_default().into_iter().take(count).collect::<Vec<_>>()
+    };
+    let concurrent_433_starters = [
+        take_position("goalkeeper", 1), take_position("defender", 4),
+        take_position("midfielder", 3), take_position("forward", 3),
+    ].concat();
+    assert_eq!(concurrent_433_starters.len(), 11);
+    let concurrent_433_set: std::collections::HashSet<_> = concurrent_433_starters.iter().copied().collect();
+    let concurrent_433_substitutes: Vec<_> = position_ids.values().flatten().copied()
+        .filter(|id| !concurrent_433_set.contains(id)).take(7).collect();
+    assert_eq!(concurrent_433_substitutes.len(), 7);
+    let concurrent_433_payload = json!({
+        "formation":"4-3-3",
+        "starter_ids":concurrent_433_starters,
+        "substitute_ids":concurrent_433_substitutes
+    });
+    let (save_442, save_433) = tokio::join!(
+        call(app.clone(), "POST",
+            &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+            Some("lineup-race-442-0001"), Some(lineup_payload.clone())),
+        call(app.clone(), "POST",
+            &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+            Some("lineup-race-433-0001"), Some(concurrent_433_payload.clone()))
+    );
+    assert_eq!(save_442.0, StatusCode::OK, "concurrent 4-4-2 save: {}", save_442.1);
+    assert_eq!(save_433.0, StatusCode::OK, "concurrent 4-3-3 save: {}", save_433.1);
+    let concurrent_rows = sqlx::query_as::<_, (uuid::Uuid, String, String)>(
+        "SELECT player_id,role,formation FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 ORDER BY role,player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("final concurrent lineup rows");
+    assert_eq!(concurrent_rows.len(), 18, "concurrent saves cannot leave a partial XI or bench");
+    let committed_formation = concurrent_rows[0].2.as_str();
+    assert!(committed_formation == "4-4-2" || committed_formation == "4-3-3");
+    assert!(concurrent_rows.iter().all(|row| row.2 == committed_formation),
+        "a fixture cannot contain mixed formation versions");
+    let mut committed_starters: Vec<_> = concurrent_rows.iter().filter(|row| row.1 == "starter").map(|row| row.0).collect();
+    let mut committed_substitutes: Vec<_> = concurrent_rows.iter().filter(|row| row.1 == "substitute").map(|row| row.0).collect();
+    committed_starters.sort();
+    committed_substitutes.sort();
+    let mut expected_concurrent_starters: Vec<uuid::Uuid> = serde_json::from_value(
+        if committed_formation == "4-4-2" { lineup_payload["starter_ids"].clone() } else { concurrent_433_payload["starter_ids"].clone() }
+    ).expect("winning starting XI");
+    let mut expected_concurrent_substitutes: Vec<uuid::Uuid> = serde_json::from_value(
+        if committed_formation == "4-4-2" { lineup_payload["substitute_ids"].clone() } else { concurrent_433_payload["substitute_ids"].clone() }
+    ).expect("winning bench");
+    expected_concurrent_starters.sort();
+    expected_concurrent_substitutes.sort();
+    assert_eq!(committed_starters, expected_concurrent_starters);
+    assert_eq!(committed_substitutes, expected_concurrent_substitutes);
+
+    let (restore_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-after-concurrency-01"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(restore_lineup_status, StatusCode::OK,
+        "restore deterministic 4-4-2 after concurrency acceptance test");
 
     let other_owner_app = http::router(
         AppState {
@@ -447,6 +517,33 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         "SELECT COUNT(*) FROM fd.player_training_plans WHERE campaign_id=$1")
         .bind(campaign_uuid).fetch_one(&pool).await.expect("committed team plans");
     assert_eq!(committed_plan_count, 19);
+
+    // Competing team assignments serialize on the campaign row. Both calls
+    // succeed, but every player must have one consistent winner, never a mix.
+    let passing_payload = json!({"player_ids":team_player_ids.clone(),"focus":"passing","intensity":80});
+    let physical_payload = json!({"player_ids":team_player_ids.clone(),"focus":"physical","intensity":60});
+    let (passing_result, physical_result) = tokio::join!(
+        call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/training"),
+            Some("training-race-passing-01"), Some(passing_payload)),
+        call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/training"),
+            Some("training-race-physical-01"), Some(physical_payload))
+    );
+    assert_eq!(passing_result.0, StatusCode::OK, "concurrent passing assignment: {}", passing_result.1);
+    assert_eq!(physical_result.0, StatusCode::OK, "concurrent physical assignment: {}", physical_result.1);
+    let concurrent_training = sqlx::query_as::<_, (i64, i64, i16, String, i16)>(
+        "SELECT COUNT(*),COUNT(DISTINCT focus || ':' || intensity::text),MIN(intensity),MIN(focus),MAX(intensity) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("final concurrent training plan state");
+    assert_eq!(concurrent_training.0, 19, "every controlled player must have one plan");
+    assert_eq!(concurrent_training.1, 1, "concurrent team assignments must not interleave per player");
+    let winning_focus: String = sqlx::query_scalar(
+        "SELECT MIN(focus) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("winning concurrent training focus");
+    assert!(winning_focus == "passing" || winning_focus == "physical");
+    assert_eq!(concurrent_training.3, winning_focus);
+    let expected_intensity = if winning_focus == "passing" { 80 } else { 60 };
+    assert_eq!(concurrent_training.2, expected_intensity);
+    assert_eq!(concurrent_training.4, expected_intensity);
+
     let (restore_individual_status, _) = call(
         app.clone(), "POST",
         &format!("/api/v1/campaigns/{campaign_id}/training"),
