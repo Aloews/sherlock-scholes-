@@ -100,6 +100,7 @@ async function main() {
   let firstContext;
   let secondContext;
   let thirdContext;
+  let fourthContext;
   try {
     const first = await openDynasty(browser);
     firstContext = first.context;
@@ -320,11 +321,81 @@ async function main() {
     assert.equal(advanceResult.status, 'active');
     assert.notEqual(advanceResult.current_date, advanceResult.from_date);
 
+    const firstAdvanceCampaign = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}`);
+    assert.equal(firstAdvanceCampaign.campaign.game_date, advanceResult.current_date);
+    assert.equal(advanceResult.current_date, '2026-01-02');
+
+    // The following date is the first persisted fixture's matchday. Advancing
+    // through the same UI control must run the match engine, not just move a
+    // counter on the client.
+    assert.equal(nextFixture.match_date, '2026-01-03');
+    const matchdayAdvanceResponse = finalPage.waitForResponse((response) =>
+      response.url().includes('/time/advance') && response.request().method() === 'POST');
+    await finalPage.getByRole('button', { name: 'Advance 1 day', exact: true }).click();
+    const matchdayAdvanceResult = await (await matchdayAdvanceResponse).json();
+    assert.equal(matchdayAdvanceResult.status, 'active');
+    assert.equal(matchdayAdvanceResult.from_date, '2026-01-02');
+    assert.equal(matchdayAdvanceResult.current_date, nextFixture.match_date);
+
     const latestSquad = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/squad`);
     assert.ok(latestSquad.players.filter((player) => player.id !== individualPlayer.id).every((player) => player.training_focus === 'passing' && player.training_intensity === 80));
     const latestIndividual = latestSquad.players.find((player) => player.id === individualPlayer.id);
     assert.equal(latestIndividual.training_focus, 'finishing');
     assert.equal(latestIndividual.training_intensity, 60);
+    assert.ok(latestSquad.players.every((player) => Number.isInteger(player.fatigue) && player.fatigue >= 0 && player.fatigue <= 100));
+    assert.ok(latestSquad.players.every((player) => Number.isInteger(player.morale) && player.morale >= 0 && player.morale <= 100));
+
+    const playedSeason = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/season`);
+    const playedFixture = playedSeason.fixtures.find((fixture) => fixture.id === beforeSave.next_fixture_id);
+    assert.ok(playedFixture, 'first fixture must remain in the restored season calendar');
+    assert.equal(playedFixture.status, 'played', 'the calendar tick on matchday must complete the real fixture');
+    assert.ok(Number.isInteger(playedFixture.home_goals) && Number.isInteger(playedFixture.away_goals),
+      'a played fixture must persist its score');
+    const matchDetail = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/fixtures/${beforeSave.next_fixture_id}`);
+    assert.ok(matchDetail.events.some((event) => event.event_type === 'full_time'),
+      'the real match engine must persist a full-time event');
+    assert.ok(matchDetail.spatial_events.length > 0, 'match movement/pass/tackle data must be persisted');
+    assert.ok(matchDetail.heatmaps.length > 0, 'player heatmaps must be persisted');
+    assert.ok(matchdayAdvanceResult.generated_events > 0,
+      'match completion must generate a durable match-result event');
+
+    // Reopen after both calendar and match transactions, proving date, score,
+    // lineup, plans, attributes, fatigue, and morale all come back from storage.
+    const fourth = await openDynasty(browser);
+    fourthContext = fourth.context;
+    const finalReloadPage = fourth.page;
+    await finalReloadPage.getByText(campaignName, { exact: true }).first().waitFor({ timeout: 30_000 });
+    await finalReloadPage.locator('button').filter({ hasText: campaignName }).first().click();
+    await finalReloadPage.getByRole('heading', { name: 'Morgan House', exact: true }).waitFor({ timeout: 30_000 });
+    const finalCampaign = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}`);
+    assert.equal(finalCampaign.campaign.game_date, matchdayAdvanceResult.current_date);
+    assert.equal(finalCampaign.campaign.status, 'active');
+    const finalSeason = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}/season`);
+    const finalFixture = finalSeason.fixtures.find((fixture) => fixture.id === beforeSave.next_fixture_id);
+    assert.equal(finalFixture.status, 'played');
+    assert.equal(finalFixture.home_goals, playedFixture.home_goals);
+    assert.equal(finalFixture.away_goals, playedFixture.away_goals);
+    const finalMatchDetail = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}/fixtures/${beforeSave.next_fixture_id}`);
+    assert.ok(finalMatchDetail.events.some((event) => event.event_type === 'full_time'));
+    assert.ok(finalMatchDetail.spatial_events.length > 0);
+    assert.ok(finalMatchDetail.heatmaps.length > 0);
+    await finalReloadPage.getByRole('button', { name: 'Squad', exact: true }).click();
+    await finalReloadPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
+    const finalSquad = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}/squad`);
+    assert.equal(finalSquad.formation, '4-4-2');
+    assert.deepEqual([...finalSquad.starter_ids].sort(), [...persisted.starter_ids].sort());
+    assert.deepEqual([...finalSquad.substitute_ids].sort(), [...persisted.substitute_ids].sort());
+    assert.equal(finalSquad.players.length, 19);
+    for (const player of finalSquad.players) {
+      const expected = latestSquad.players.find((entry) => entry.id === player.id);
+      assert.ok(expected, `player ${player.id} must survive a fresh context reload`);
+      for (const field of ['pace','shooting','passing','defending','physical','goalkeeping','stamina','fatigue','morale','training_focus','training_intensity']) {
+        assert.equal(player[field], expected[field], `${field} for ${player.full_name} must survive reload`);
+      }
+    }
+    assert.equal(await finalReloadPage.getByLabel('Formation').inputValue(), '4-4-2');
+    assert.equal(await finalReloadPage.locator('article').filter({ hasText: 'Training: Passing' }).count(), 18);
+    assert.equal(await finalReloadPage.locator('article').filter({ hasText: 'Training: Finishing' }).count(), 1);
 
     assert.deepEqual(browserErrors, [], `browser runtime errors: ${browserErrors.join('; ')}`);
     mkdirSync(dirname(stateFile), { recursive: true });
@@ -342,10 +413,18 @@ async function main() {
       individualTrainingFocus: 'finishing',
       individualTrainingIntensity: 60,
       dateBefore: advanceResult.from_date,
-      dateAfter: advanceResult.current_date,
+      dateAfter: matchdayAdvanceResult.current_date,
+      players: finalSquad.players.map((player) => ({
+        id: player.id, pace: player.pace, shooting: player.shooting, passing: player.passing,
+        defending: player.defending, physical: player.physical, goalkeeping: player.goalkeeping,
+        stamina: player.stamina, fatigue: player.fatigue, morale: player.morale,
+        training_focus: player.training_focus, training_intensity: player.training_intensity,
+      })),
+      matchScore: { home: finalFixture.home_goals, away: finalFixture.away_goals },
     }, null, 2));
-    console.log(`FD_UI_BROWSER_E2E_PASS campaign=${campaign.id} players=${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=${advanceResult.from_date}->${advanceResult.current_date}`);
+    console.log(`FD_UI_BROWSER_E2E_PASS campaign=${campaign.id} players=${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=${advanceResult.from_date}->${matchdayAdvanceResult.current_date} match=${finalFixture.home_goals}-${finalFixture.away_goals}`);
   } finally {
+    await fourthContext?.close();
     await thirdContext?.close();
     await secondContext?.close();
     await firstContext?.close();
