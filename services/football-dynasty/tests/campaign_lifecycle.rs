@@ -356,12 +356,11 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         "starter_ids":concurrent_433_starters,
         "substitute_ids":concurrent_433_substitutes
     });
+    let lineup_uri = format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup");
     let (save_442, save_433) = tokio::join!(
-        call(app.clone(), "POST",
-            &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        call(app.clone(), "POST", &lineup_uri,
             Some("lineup-race-442-0001"), Some(lineup_payload.clone())),
-        call(app.clone(), "POST",
-            &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        call(app.clone(), "POST", &lineup_uri,
             Some("lineup-race-433-0001"), Some(concurrent_433_payload.clone()))
     );
     assert_eq!(save_442.0, StatusCode::OK, "concurrent 4-4-2 save: {}", save_442.1);
@@ -528,10 +527,11 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     // succeed, but every player must have one consistent winner, never a mix.
     let passing_payload = json!({"player_ids":team_player_ids.clone(),"focus":"passing","intensity":80});
     let physical_payload = json!({"player_ids":team_player_ids.clone(),"focus":"physical","intensity":60});
+    let training_uri = format!("/api/v1/campaigns/{campaign_id}/training");
     let (passing_result, physical_result) = tokio::join!(
-        call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/training"),
+        call(app.clone(), "POST", &training_uri,
             Some("training-race-passing-01"), Some(passing_payload)),
-        call(app.clone(), "POST", &format!("/api/v1/campaigns/{campaign_id}/training"),
+        call(app.clone(), "POST", &training_uri,
             Some("training-race-physical-01"), Some(physical_payload))
     );
     assert_eq!(passing_result.0, StatusCode::OK, "concurrent passing assignment: {}", passing_result.1);
