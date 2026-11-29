@@ -319,6 +319,122 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(trained_player_view["training_intensity"],80);
     let _ = fatigue_before;
 
+    // Rebuild the API with a new PostgreSQL pool to prove that campaign,
+    // lineup and training state come from committed database rows rather than
+    // the original service instance or its in-memory state.
+    let fresh_pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&database_url)
+        .await
+        .expect("fresh persistence-check pool");
+    let fresh_app = http::router(
+        AppState {
+            db: fresh_pool.clone(),
+            verifier: Arc::new(FixedVerifier(owner_id)),
+        },
+        "http://localhost:5173".parse().expect("origin"),
+    );
+
+    let (fresh_campaign_status, fresh_campaign) = call(
+        fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        fresh_campaign_status,
+        StatusCode::OK,
+        "fresh API instance must restore the campaign: {fresh_campaign}"
+    );
+    assert_eq!(
+        fresh_campaign["campaign"]["game_date"],
+        "2026-01-02",
+        "the committed calendar date must survive a new pool and router"
+    );
+
+    let (fresh_squad_status, fresh_squad) = call(
+        fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        fresh_squad_status,
+        StatusCode::OK,
+        "fresh API instance must restore the squad: {fresh_squad}"
+    );
+    assert_eq!(fresh_squad["formation"], "4-4-2");
+    assert_eq!(fresh_squad["next_fixture_id"], fixture_id);
+    let fresh_starters: Vec<uuid::Uuid> =
+        serde_json::from_value(fresh_squad["starter_ids"].clone())
+            .expect("fresh pool restored starter IDs");
+    let fresh_substitutes: Vec<uuid::Uuid> =
+        serde_json::from_value(fresh_squad["substitute_ids"].clone())
+            .expect("fresh pool restored substitute IDs");
+    assert_eq!(
+        fresh_starters, expected_starters,
+        "the saved fixture starters must reload from PostgreSQL"
+    );
+    assert_eq!(
+        fresh_substitutes, expected_substitutes,
+        "the saved fixture substitutes must reload from PostgreSQL"
+    );
+    let fresh_training_player = fresh_squad["players"]
+        .as_array()
+        .expect("fresh squad players")
+        .iter()
+        .find(|player| player["id"] == training_player.to_string())
+        .expect("trained player in fresh squad response");
+    assert_eq!(
+        fresh_training_player["training_focus"],
+        "balanced",
+        "the saved training focus must reload from PostgreSQL"
+    );
+    assert_eq!(
+        fresh_training_player["training_intensity"],
+        80,
+        "the saved training intensity must reload from PostgreSQL"
+    );
+
+    let foreign_fresh_app = http::router(
+        AppState {
+            db: fresh_pool.clone(),
+            verifier: Arc::new(FixedVerifier(owner_id + 1)),
+        },
+        "http://localhost:5173".parse().expect("origin"),
+    );
+    let (foreign_fresh_campaign_status, _) = call(
+        foreign_fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign_fresh_campaign_status,
+        StatusCode::NOT_FOUND,
+        "a new service instance must retain campaign-owner isolation"
+    );
+    let (foreign_fresh_squad_status, _) = call(
+        foreign_fresh_app,
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign_fresh_squad_status,
+        StatusCode::NOT_FOUND,
+        "a new service instance must not expose another owner's squad"
+    );
+    fresh_pool.close().await;
+
     // A world incident is separate from the legacy calendar inbox. Exercise
     // the authenticated API, persist the player's choice, then verify that
     // the delayed NPC/news reaction is materialized by a later time tick.
