@@ -360,6 +360,61 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let (wrong_specialist_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-goalkeeping-target"),Some(json!({"player_ids":[outfield_player],"focus":"goalkeeping","intensity":80}))).await;
     assert_eq!(wrong_specialist_status,StatusCode::NOT_FOUND,"goalkeeping focus must not be assigned to an outfield player");
 
+    // Exercise atomic team-plan assignment: a failure for one player must
+    // roll back all earlier upserts and the idempotency receipt.
+    let team_player_ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fd.players WHERE campaign_id=$1 AND team_id=$2 ORDER BY shirt_number")
+        .bind(campaign_uuid).bind(team_id).fetch_all(&pool).await.expect("controlled team player IDs");
+    assert_eq!(team_player_ids.len(), 19);
+    let failing_training_player = *team_player_ids.last().expect("player to reject");
+    let fail_training_plan_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_training_plan_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{failing_training_player}''::uuid THEN RAISE EXCEPTION ''injected training plan write failure''; END IF; RETURN NEW; END;'"
+    );
+    sqlx::query(&fail_training_plan_function).execute(&pool).await.expect("create training-plan failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_training_plan_write BEFORE INSERT OR UPDATE ON fd.player_training_plans FOR EACH ROW EXECUTE FUNCTION fd.test_fail_training_plan_write()")
+        .execute(&pool).await.expect("install training-plan failure trigger");
+    let team_training_payload = json!({"player_ids":team_player_ids.clone(),"focus":"passing","intensity":80});
+    let (failed_team_training_status, failed_team_training_body) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-rollback-0001"), Some(team_training_payload.clone()),
+    ).await;
+    assert_eq!(failed_team_training_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected team-plan failure must abort every upsert: {failed_team_training_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_training_plan_write ON fd.player_training_plans")
+        .execute(&pool).await.expect("remove training-plan failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_training_plan_write()")
+        .execute(&pool).await.expect("remove training-plan failure trigger function");
+    let plans_after_failure: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("plan count after failed team assignment");
+    assert_eq!(plans_after_failure, 1, "failed team assignment must not leave partial plans");
+    let preserved_plan: (String, i16) = sqlx::query_as(
+        "SELECT focus,intensity FROM fd.player_training_plans WHERE campaign_id=$1 AND player_id=$2")
+        .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("original individual plan after rollback");
+    assert_eq!(preserved_plan, ("balanced".to_owned(),80), "failed team assignment must preserve the prior individual plan");
+
+    // Retry the same idempotency key after removing the injected fault. All
+    // 19 players must receive one committed plan, with no duplicate receipt.
+    let (team_training_retry_status, team_training_retry) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-rollback-0001"), Some(team_training_payload),
+    ).await;
+    assert_eq!(team_training_retry_status, StatusCode::OK, "team training retry after rollback: {team_training_retry}");
+    assert_eq!(team_training_retry["assigned_players"], 19);
+    let committed_plan_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("committed team plans");
+    assert_eq!(committed_plan_count, 19);
+    let (restore_individual_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-restore-0001"),
+        Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":80})),
+    ).await;
+    assert_eq!(restore_individual_status, StatusCode::OK, "restore the individual training scenario after team-plan rollback coverage");
+
     // A failure while writing the daily training audit log must roll back
     // earlier fatigue/attribute updates and leave the calendar at the old date.
     let fail_training_player = training_player;
