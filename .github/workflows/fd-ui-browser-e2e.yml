@@ -1,0 +1,194 @@
+name: fd-ui-browser-e2e
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/screens/FootballDynastyScreen.tsx"
+      - "src/features/football-dynasty/**"
+      - "services/football-dynasty/**"
+      - ".github/scripts/fd_ui_browser_e2e.mjs"
+      - ".github/workflows/fd-ui-browser-e2e.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  browser-e2e:
+    name: Real browser → Rust API → PostgreSQL → fresh context
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: football_dynasty_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d football_dynasty_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/football_dynasty_e2e
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install pinned Playwright runtime
+        run: npm install --no-save --package-lock=false playwright@1.56.1
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Validate frontend
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+          node scripts/check-i18n.mjs
+
+      - name: Install a disposable Telegram identity verifier
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE OR REPLACE FUNCTION public.tg_validate_init_data(p_init_data text)
+          RETURNS bigint
+          LANGUAGE sql
+          SECURITY DEFINER
+          SET search_path = public
+          AS $$
+            SELECT CASE
+              WHEN p_init_data = 'fd-ui-e2e-valid-init-data' THEN 777000001::bigint
+              ELSE NULL::bigint
+            END
+          $$;
+          SQL
+
+      - name: Apply the complete service migration chain
+        working-directory: services/football-dynasty
+        run: |
+          for migration in migrations/*.sql; do
+            echo "Applying $migration"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/living_world_postgres.sql
+          cmp migrations/0011_match_rosters_events.sql ../../supabase/migrations/20261119160000_football_dynasty_match_engine.sql
+          cmp migrations/0012_match_spatial_events.sql ../../supabase/migrations/20261120170000_football_dynasty_spatial_events.sql
+          cmp migrations/0013_living_world_core.sql ../../supabase/migrations/20261121160000_football_dynasty_living_world.sql
+          cmp migrations/0014_fixture_lineup_formation.sql ../../supabase/migrations/20261127130000_football_dynasty_fixture_lineup_formation.sql
+          cmp migrations/0015_player_training_development.sql ../../supabase/migrations/20261127140000_football_dynasty_player_training_development.sql
+          cmp migrations/0016_training_rls_initplan.sql ../../supabase/migrations/20261128150000_football_dynasty_training_rls_initplan.sql
+          cmp migrations/0017_training_owner_context_function.sql ../../supabase/migrations/20261128160000_football_dynasty_training_owner_context.sql
+
+      - name: Rust lint and database-backed integration tests
+        working-directory: services/football-dynasty
+        env:
+          DATABASE_URL: \${{ env.DATABASE_URL }}
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+          cargo build --release
+
+      - name: Restore the test verifier for the live browser process
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE OR REPLACE FUNCTION public.tg_validate_init_data(p_init_data text)
+          RETURNS bigint
+          LANGUAGE sql
+          SECURITY DEFINER
+          SET search_path = public
+          AS $$
+            SELECT CASE
+              WHEN p_init_data = 'fd-ui-e2e-valid-init-data' THEN 777000001::bigint
+              ELSE NULL::bigint
+            END
+          $$;
+          SQL
+
+      - name: Start the real Rust API
+        working-directory: services/football-dynasty
+        env:
+          FD_DATABASE_URL: \${{ env.DATABASE_URL }}
+          FD_ALLOWED_ORIGIN: http://127.0.0.1:5173
+          FD_BIND_ADDR: 127.0.0.1:8080
+          FD_RUN_MIGRATIONS: "false"
+          FD_MAX_CONNECTIONS: "5"
+        run: |
+          nohup ./target/release/football-dynasty > "$RUNNER_TEMP/fd-api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health/ready; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/fd-api.log"
+          exit 1
+
+      - name: Start the real Vite frontend
+        env:
+          VITE_FD_API_URL: http://127.0.0.1:8080
+          VITE_SUPABASE_URL: http://127.0.0.1:9999
+          VITE_SUPABASE_ANON_KEY: disposable-browser-test-key
+        run: |
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 > "$RUNNER_TEMP/fd-vite.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5173/dynasty > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/fd-vite.log"
+          exit 1
+
+      - name: Exercise campaign, training, lineup, and fresh-context reload in Chromium
+        env:
+          FD_E2E_APP_URL: http://127.0.0.1:5173
+          FD_E2E_API_URL: http://127.0.0.1:8080
+          FD_E2E_INIT_DATA: fd-ui-e2e-valid-init-data
+          FD_E2E_STATE_FILE: \${{ runner.temp }}/fd-ui-e2e-state.json
+        run: node .github/scripts/fd_ui_browser_e2e.mjs
+
+      - name: Verify the browser writes exist in PostgreSQL
+        run: |
+          campaign_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).campaignId)")"
+          plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id'")"
+          lineup="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id'")"
+          training_log="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id'")"
+          echo "training_plans=$plans lineup_rows=$lineup training_log_rows=$training_log"
+          test "$plans" -eq 19
+          test "$lineup" -eq 18
+          test "$training_log" -gt 0
+        env:
+          STATE_FILE: \${{ runner.temp }}/fd-ui-e2e-state.json
+
+      - name: Preserve service logs on failure
+        if: failure()
+        run: |
+          echo "::group::Rust API"
+          cat "$RUNNER_TEMP/fd-api.log" 2>/dev/null || true
+          echo "::endgroup::"
+          echo "::group::Vite"
+          cat "$RUNNER_TEMP/fd-vite.log" 2>/dev/null || true
+          echo "::endgroup::"
