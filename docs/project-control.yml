@@ -1,0 +1,104 @@
+version: 1
+updated_at: "2026-11-29"
+policy: docs/PROJECT_COMPLETION_CONTROL.md
+notes:
+  - "Initial inventory uses repository metadata and project documentation, not a fresh runtime audit."
+  - "Historical CI, deployment, and database claims are not current evidence."
+  - "Only one project may hold the primary execution slot."
+primary_queue:
+  - project_id: sherlock-scholes
+    repository: Aloews/sherlock-scholes-
+    default_branch: main
+    production_url: https://sherlock-scholes.vercel.app
+    status: DISCOVERY
+    priority: P1
+    objective: "Complete and independently verify the Football Dynasty core user journey, including FD-UI-01/02, real persistence, reload, and campaign continuation."
+    active_task: null
+    blockers:
+      - id: SS-AUDIT-001
+        severity: P1
+        state: OPEN
+        summary: "Refresh actual FD-UI-01/02 implementation, CI, deployment, API, and PostgreSQL evidence before choosing the next code change."
+        evidence: "docs/MAP.md has a project execution map; historical metrics and snapshots must be revalidated against current runtime."
+        owner: release-auditor
+        next_action: "Inspect main HEAD, active PRs, relevant source paths, latest CI runs, deployment, and real campaign persistence."
+    next_action: "Complete the reality audit and convert findings into one bounded vertical slice."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+  - project_id: slotbound
+    repository: Aloews/full
+    default_branch: main
+    production_url: null
+    status: DISCOVERY
+    priority: P2
+    objective: "Deliver a genuinely completable roguelite run with persistent progress and independently verified browser gameplay."
+    active_task: null
+    blockers:
+      - id: SLOT-AUDIT-001
+        severity: P1
+        state: OPEN
+        summary: "Project map identifies real-browser E2E and deployed HTTP/API smoke as release gates; refresh exact current evidence."
+        evidence: "README.md and docs/MAP.md describe a first playable slice and list remaining limitations."
+        owner: release-auditor
+        next_action: "Inspect current HEAD, CI, deployed runtime, browser journey, and PostgreSQL persistence."
+    next_action: "Re-audit the candidate before extending gameplay scope."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+  - project_id: universal-service-hub
+    repository: null
+    default_branch: null
+    production_url: null
+    status: DISCOVERY
+    priority: P2
+    objective: "Prove one autonomous task lifecycle from intake through isolated execution, independent verification, checkpoint, recovery, and delivery."
+    active_task: null
+    blockers:
+      - id: USH-AUDIT-001
+        severity: P1
+        state: OPEN
+        summary: "Canonical repository mapping and current runtime evidence are not established in this registry."
+        evidence: null
+        owner: release-auditor
+        next_action: "Identify the canonical Hub repository from actual project files; do not assume Aloews/full is the Hub."
+    next_action: "Resolve canonical repository and perform reality audit."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+  - project_id: aurel
+    repository: null
+    default_branch: null
+    production_url: null
+    status: DISCOVERY
+    priority: P3
+    objective: "Identify the canonical repository and verify one real estate service journey end-to-end."
+    active_task: null
+    blockers:
+      - id: AUREL-AUDIT-001
+        severity: P2
+        state: OPEN
+        summary: "Canonical repository and current release evidence have not been verified in this rollout."
+        evidence: null
+        owner: release-auditor
+        next_action: "Resolve canonical repository, then inspect production, CI, API, and data persistence."
+    next_action: "Resolve repository mapping and preserve existing state."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+future_backlog:
+  - "Build a cross-repository status collector after the manual evidence contract is stable."
+  - "Add CI validation for project-control.yml schema and required evidence fields."
+  - "Add dashboards and notifications only after a real source of truth and worker schedule exist."
