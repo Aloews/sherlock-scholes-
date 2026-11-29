@@ -154,18 +154,41 @@ jobs:
       - name: Verify the browser writes exist in PostgreSQL
         run: |
           campaign_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).campaignId)")"
+          fixture_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).fixtureId)")"
           individual_player_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).individualPlayerId)")"
+          date_after="$(node -e "process.stdout.write(require(process.env.STATE_FILE).dateAfter)")"
+          expected_starters="$(node -e "process.stdout.write(require(process.env.STATE_FILE).starterIds.sort().join(','))")"
+          expected_substitutes="$(node -e "process.stdout.write(require(process.env.STATE_FILE).substituteIds.sort().join(','))")"
+
           plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id'")"
           team_plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id' AND focus='passing' AND intensity=80")"
           individual_plan="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id' AND player_id='$individual_player_id' AND focus='finishing' AND intensity=60")"
-          lineup="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id'")"
+
+          # A new campaign has seeded lineups for every fixture and both teams.
+          # Scope the assertion to the edited player-controlled fixture instead
+          # of accidentally counting every future match in the season.
+          lineup="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled)")"
+          wrong_formation="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND formation <> '4-4-2'")"
+          persisted_starters="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(player_id::text, ',' ORDER BY player_id::text), '') FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND role='starter'")"
+          persisted_substitutes="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(player_id::text, ',' ORDER BY player_id::text), '') FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND role='substitute'")"
+
           training_log="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id'")"
-          echo "training_plans=$plans team_passing=$team_plans individual_finishing=$individual_plan lineup_rows=$lineup training_log_rows=$training_log"
+          today_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date")"
+          today_team_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date AND focus='passing' AND intensity=80")"
+          today_individual_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date AND player_id='$individual_player_id' AND focus='finishing' AND intensity=60")"
+
+          echo "training_plans=$plans team_passing=$team_plans individual_finishing=$individual_plan lineup_rows=$lineup wrong_formation=$wrong_formation training_log_rows=$training_log today_logs=$today_logs today_team_logs=$today_team_logs today_individual_logs=$today_individual_logs"
           test "$plans" -eq 19
           test "$team_plans" -eq 18
           test "$individual_plan" -eq 1
           test "$lineup" -eq 18
-          test "$training_log" -gt 0
+          test "$wrong_formation" -eq 0
+          test "$persisted_starters" = "$expected_starters"
+          test "$persisted_substitutes" = "$expected_substitutes"
+          test "$training_log" -eq 19
+          test "$today_logs" -eq 19
+          test "$today_team_logs" -eq 18
+          test "$today_individual_logs" -eq 1
         env:
           STATE_FILE: ${{ runner.temp }}/fd-ui-e2e-state.json
 
