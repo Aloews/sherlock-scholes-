@@ -283,7 +283,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(json!({
             "formation":"4-4-2",
             "starter_ids":vec![expected_starters[0];11],
-            "substitute_ids":expected_substitutes
+            "substitute_ids":expected_substitutes.clone()
         })),
     ).await;
     assert_eq!(duplicate_lineup_status, StatusCode::BAD_REQUEST,
@@ -320,8 +320,8 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some("lineup-unavailable-player-0001"),
         Some(json!({
             "formation":"4-4-2",
-            "starter_ids":expected_starters,
-            "substitute_ids":expected_substitutes
+            "starter_ids":expected_starters.clone(),
+            "substitute_ids":expected_substitutes.clone()
         })),
     ).await;
     assert_eq!(unavailable_lineup_status, StatusCode::CONFLICT,
