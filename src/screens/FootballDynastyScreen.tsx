@@ -256,9 +256,16 @@ export function FootballDynastyScreen() {
   const advance = (days: number) => {
     if (!campaign) return;
     void run('advance', async () => {
+      // Keep the manager on the squad/matchday screen while the calendar
+      // advances. refreshSelected chooses the default events/club tab for a
+      // fresh campaign load; that default must not interrupt repeated day ticks.
+      const preserveSquadTab = activeTab === 'squad';
       await advanceGameTime(campaign.campaign.id, days);
       await refreshSelected(campaign.campaign.id);
-      if (activeTab === 'squad') setSquad(await getSquad(campaign.campaign.id));
+      if (preserveSquadTab) {
+        setActiveTab('squad');
+        setSquad(await getSquad(campaign.campaign.id));
+      }
       await refreshCampaigns();
     });
   };
