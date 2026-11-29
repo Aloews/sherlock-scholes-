@@ -791,34 +791,42 @@ Required information architecture:
 - Keep this work on a Draft PR until exact-head CI, browser E2E and deployed runtime evidence all refer to the same immutable candidate SHA. Do not deploy on every commit; batch a reviewed release candidate.
 
 
-## Football Dynasty vertical-slice completion gate — 2026-11-28
+## Football Dynasty vertical-slice acceptance — 2026-11-29
 
-**Priority decision:** complete FD-UI-01 and FD-UI-02 end-to-end before starting FD-UI-03 or connecting any additional game systems. This section supersedes earlier roadmap language that suggests moving on to matchday/tactics as the next implementation milestone.
+**FD-UI-01 + FD-UI-02: ACCEPTED at code/CI/browser-E2E level on exact candidate SHA `f9030d273fed06e018bb9511362cff3947e1c2a7`.** This supersedes older gate text above that still labels campaign restore, lineup/training round-trips, calendar progression, rollback coverage, and browser E2E as pending.
 
-### Current evidence (2026-11-29; do not overstate)
+### Exact-head evidence
 
-- The Rust lifecycle integration test exercises campaign create/replay, a persisted fixture lineup, GET /squad reload of starter/substitute IDs, fixture-specific formation, team/individual training-plan persistence and replay, daily PostgreSQL player attribute/fatigue updates, training audit rows, recovery ticks, owner isolation, and played-fixture report reconciliation.
-- The frontend exposes the squad editor and training controls and reloads the campaign aggregate from the API when a campaign is selected. Squad data is loaded when the Squad tab is opened; lineup and training mutations call the Rust API, not direct client SQL.
-- Draft PR [#456](https://github.com/Aloews/sherlock-scholes-/pull/456) adds a real Playwright/Chromium workflow at `.github/workflows/fd-ui-browser-e2e.yml`. It provisions disposable PostgreSQL, applies the actual service migration chain and mirror checks, starts the real Axum API and Vite frontend, and runs browser actions without mocked API/database handlers.
-- The browser path creates a campaign, opens it in separate browser contexts, edits the full 4-3-3 into a 4-4-2, checks exact XI/bench IDs, assigns team passing training, overrides one player with individual finishing training, reloads again, advances one game day, and then checks persisted plan, lineup, and training-log rows directly in PostgreSQL.
-- The browser test exposed and fixes a real UI dead-end: when both the 11-player XI and seven-player bench were full, all selected-player role controls were disabled. A manager can now remove a selected player to create a slot, promote a replacement, and fill the bench without exceeding either limit.
-- Rust lifecycle coverage now also checks HTTP 409 when an idempotency key is reused with a different lineup, training, or calendar payload, in addition to same-payload replay checks.
-- Exact-head CI, Rust Engine, and browser E2E must all be green for the same final PR head before this slice can be accepted. A queued/in-progress or earlier-SHA run is not acceptance evidence. The PR remains Draft and unmerged.
-- Production migrations 0014–0017 were verified as applied by earlier production-schema work. No production migration, DB data, secret, or application deployment was changed by this PR.
+- Draft PR [#456](https://github.com/Aloews/sherlock-scholes-/pull/456), branch `work/fd-ui-browser-acceptance-20261129`, head `f9030d273fed06e018bb9511362cff3947e1c2a7`. The PR is still open, Draft, and unmerged.
+- Browser E2E run [46285310866](https://github.com/Aloews/sherlock-scholes-/actions/runs/46285310866) **passed on this exact SHA**. All workflow stages passed: syntax validation, frontend validation, full migrations, real Rust API startup, real Vite frontend startup, real Chromium user journey, and direct PostgreSQL assertions.
+- Rust engine run [46285310920](https://github.com/Aloews/sherlock-scholes-/actions/runs/46285310920) **passed on this exact SHA**: migration-chain and Supabase parity checks, Clippy with warnings denied, lifecycle/API PostgreSQL tests, owner-scoped RLS checks, and optimized release binary compilation.
+- General CI run [46285310833](https://github.com/Aloews/sherlock-scholes-/actions/runs/46285310833) **passed on this exact SHA**: application build/typecheck, frontend unit/property/data-integrity tests, nine-locale translation validation, Edge Function checks, Python tests, and agent-policy checks. Voice and mutation jobs were skipped by their workflow conditions.
+- All nine PR regression workflows also passed on this candidate SHA: room-code concurrency, room-code regression, accumulator settlement, RPL standings source, transfer refresh queue, deck/squad filter, smart-deck intent, player-stats SQL, and dynamic-player discovery.
+- The Vercel status check for this candidate is green. This does not mean the PR was merged or the production application was released.
 
-### Required closure gates — FD-UI-01 + FD-UI-02
+### What the browser now proves
 
-1. **Campaign restore:** the browser test reopens the created campaign in a fresh browser context and reloads its squad/fixture selection and training plans through the API. Full campaign aggregate restoration still needs explicit assertions for date/status, player attributes, fatigue, morale, fixtures, and events.
-2. **Lineup round-trip:** the browser test edits 4-3-3 → 4-4-2, saves, compares exact 11 starter and seven substitute IDs, and verifies the restored selection from a new browser context. Keep explicit coverage for duplicate IDs, wrong-team/player IDs, unavailable players, concurrent saves, invalid formation, and failed-write rollback.
-3. **Training round-trip:** the browser test persists a whole-team plan and one individual override, then verifies them in separate fresh contexts and directly in PostgreSQL. Remaining acceptance includes recovery, goalkeeper-only focus, intensity bounds, injured/suspended players, concurrent assignment, and failed transaction rollback.
-4. **Calendar transaction:** the browser test advances one day through the UI and verifies the game date changes and training-log rows are written. Full UI-to-DB verification of attribute/fatigue/morale updates, expiry, match completion, multi-day commands, and no partial writes on failure remains required.
-5. **Isolation/security:** the browser rejects invalid Telegram initData; Rust lifecycle tests verify cross-owner squad reads and lineup/training writes return 404, and PostgreSQL RLS/owner-context checks run in Rust Engine CI. Keep production credentials and private `fd` schema inaccessible to the browser.
-6. **Failure/recovery:** verify a real constraint/database failure mid-command rolls back every related row and state mutation, then retry with the same idempotency key and prove exactly one committed outcome. This is not yet demonstrated by the browser path.
-7. **Browser E2E:** execute the complete user path against the real frontend, Axum API, and disposable PostgreSQL; no mocked fetch/API/database responses. The workflow is implemented; acceptance remains pending until it passes on the exact current PR head.
-8. **Release evidence:** exact-head Rust/PostgreSQL CI, frontend CI, browser E2E, migration parity, and live runtime health must all identify the same immutable candidate SHA. Only then mark FD-UI-01/02 complete. This PR has not been merged or deployed.
+The Playwright test starts the actual Vite frontend, actual Axum Rust API and a disposable PostgreSQL instance; it does not mock the API or data layer.
 
-### Explicitly deferred
+1. Create a campaign in the UI and load its real database-backed aggregate.
+2. Open the campaign in fresh browser contexts and verify persisted owner, founder, dynasty, club/accounts, chronicle, events, standings, roster, fixture and player values.
+3. Edit the fixture-specific 4-3-3 into a 4-4-2; persist and reload the exact 11 starters and seven substitutes.
+4. Save whole-team passing training and an individual finishing override; reload both plans in fresh browser contexts.
+5. Advance through the UI from 2026-01-01 to 2026-01-02 and retain the Squad tab. The browser test caught that `refreshSelected` reset the user to the default tab after every tick; the UI now restores the active Squad tab and refreshes the real squad data. The test waits for the control to leave its busy state before issuing the next action.
+6. Advance through 2026-01-03, execute the Rust match engine, and verify a played fixture, final score, full-time event, match/spatial events, player heatmaps, player match stats and the next scheduled fixture.
+7. Open the same campaign in another fresh browser context. Verify the campaign date/status, score, events, heatmaps, fixture lineup, all 19 player attributes, fatigue, morale and training assignments against the API response.
+8. The workflow queries PostgreSQL directly and compares the stored match score/date, exact 18 lineup rows and selected IDs, full-time/match/spatial/heatmap/player-stat rows, 38 daily training-log entries, and all controlled-player attributes/fatigue/morale/training fields to the fresh-context API snapshot.
 
-- FD-UI-03 Matchday/tactics presentation and any new football, economy, staff, rival or world subsystems are deferred until all eight closure gates above pass.
-- Do not interpret existing match-engine integration assertions as acceptance of the full FD-UI-01/02 UI-to-database-to-reload journey.
-- Do not use a successful schema migration, CI workflow, or API-level test as a substitute for real browser/runtime evidence.
+### Transaction, concurrency and isolation evidence
+
+- Rust lifecycle tests inject database trigger failures after partial lineup writes, during team-plan upserts, and during daily training-log inserts. They assert full transaction rollback, retained prior state, no partial logs/rows, and successful same-idempotency-key retry after removing the injected fault.
+- Concurrent lineup changes are checked for a single complete winning formation/XI/bench, never a mixture. Concurrent whole-team training assignments are checked for a single consistent plan across all 19 controlled players.
+- Tests cover duplicate/unknown/unavailable lineup players, invalid formations, player/team ownership, idempotency conflicts and owner isolation. RLS and owner-context policies are tested against the actual PostgreSQL migration chain.
+- These failure/rollback and concurrency checks are Rust/PostgreSQL lifecycle tests; they are not represented as browser-triggered failures.
+
+### Completion boundary and next slice
+
+- FD-UI-01 and FD-UI-02 are accepted as an end-to-end implemented and CI/browser-E2E-verified development slice.
+- PR #456 remains Draft and unmerged. No merge or production-release action is implied by these green checks.
+- Next implementation slice: **FD-UI-03 Matchday report and tactics presentation**. Keep the match engine authoritative in Rust. Render the persisted match score, events, goalscorers, player stats and spatial/heatmap data from API/database reads; do not generate or simulate report data in the frontend.
+- Keep the next slice isolated from unrelated systems. Require an actual browser journey and direct database assertions before acceptance.
