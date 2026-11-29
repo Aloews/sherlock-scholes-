@@ -138,6 +138,45 @@ async function main() {
     const trainingResult = await (await trainingResponse).json();
     assert.equal(trainingResult.assigned_players, 19, 'team training must be assigned to all squad players');
 
+    // Change a full 4-3-3 (11 starters + 7 substitutes) into a 4-4-2.
+    // The full XI/bench case previously disabled every role button, making the
+    // lineup editor impossible to use without first having an empty slot.
+    const players = beforeSave.players;
+    const goalkeepers = players.filter((player) => player.position === 'goalkeeper');
+    const defenders = players.filter((player) => player.position === 'defender');
+    const midfielders = players.filter((player) => player.position === 'midfielder');
+    const forwards = players.filter((player) => player.position === 'forward');
+    assert.ok(goalkeepers.length >= 1 && defenders.length >= 4 && midfielders.length >= 4 && forwards.length >= 3,
+      'seeded squad must support both 4-3-3 and 4-4-2 formations');
+    const originalStarters = [
+      goalkeepers[0], ...defenders.slice(0, 4), ...midfielders.slice(0, 3), ...forwards.slice(0, 3),
+    ];
+    const originalStarterIds = new Set(originalStarters.map((player) => player.id));
+    const originalBench = players.filter((player) => !originalStarterIds.has(player.id)).slice(0, 7);
+    const removedForward = forwards[2];
+    const promotedMidfielder = originalBench.find((player) => player.position === 'midfielder');
+    assert.ok(promotedMidfielder, 'bench must contain a midfielder for the 4-4-2 switch');
+
+    const playerCard = (player) => page.locator('article').filter({ hasText: player.full_name });
+    await page.getByText('Starters: 11/11', { exact: true }).waitFor();
+    await page.getByText('Bench: 7/7', { exact: true }).waitFor();
+
+    await playerCard(removedForward).getByRole('button', { name: 'Remove from lineup', exact: true }).click();
+    await page.getByText('Starters: 10/11', { exact: true }).waitFor();
+    await playerCard(promotedMidfielder).getByRole('button', { name: 'Move to XI', exact: true }).click();
+    await page.getByText('Starters: 11/11', { exact: true }).waitFor();
+    await playerCard(removedForward).getByRole('button', { name: 'Add to bench', exact: true }).click();
+    await page.getByText('Bench: 7/7', { exact: true }).waitFor();
+    await page.getByLabel('Formation').selectOption('4-4-2');
+
+    const expectedStarters = [
+      goalkeepers[0], ...defenders.slice(0, 4), ...midfielders.slice(0, 4), ...forwards.slice(0, 2),
+    ].map((player) => player.id).sort();
+    const expectedSubstitutes = [
+      ...originalBench.filter((player) => player.id !== promotedMidfielder.id).map((player) => player.id),
+      removedForward.id,
+    ].sort();
+
     const lineupResponse = page.waitForResponse((response) =>
       response.url().includes('/lineup') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Save lineup', exact: true }).click();
@@ -146,8 +185,13 @@ async function main() {
     assert.equal(lineupResult.substitutes_saved, 7);
     await page.getByText('Saved', { exact: true }).waitFor({ timeout: 10_000 });
     const persistedAfterSave = await apiJson(page, `/api/v1/campaigns/${campaign.id}/squad`);
+    assert.equal(persistedAfterSave.formation, '4-4-2');
     assert.equal(persistedAfterSave.starter_ids.length, 11);
     assert.equal(persistedAfterSave.substitute_ids.length, 7);
+    assert.deepEqual([...persistedAfterSave.starter_ids].sort(), expectedStarters,
+      'the edited 4-4-2 starting XI must be persisted');
+    assert.deepEqual([...persistedAfterSave.substitute_ids].sort(), expectedSubstitutes,
+      'the edited bench must be persisted');
     assert.equal(new Set([...persistedAfterSave.starter_ids, ...persistedAfterSave.substitute_ids]).size, 18);
 
     // A genuinely new browser context proves this is not React state or local storage.
