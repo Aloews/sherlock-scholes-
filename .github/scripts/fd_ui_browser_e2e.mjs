@@ -382,10 +382,11 @@ async function main() {
     await finalReloadPage.getByRole('button', { name: 'Squad', exact: true }).click();
     await finalReloadPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
     const finalSquad = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}/squad`);
-    assert.equal(finalSquad.formation, '4-4-2');
-    assert.deepEqual([...finalSquad.starter_ids].sort(), [...persisted.starter_ids].sort());
-    assert.deepEqual([...finalSquad.substitute_ids].sort(), [...persisted.substitute_ids].sort());
     assert.equal(finalSquad.players.length, 19);
+    assert.ok(finalSquad.next_fixture_id, 'after the first match the next scheduled fixture must be restored');
+    const nextFixtureAfterMatch = finalSeason.fixtures.find((fixture) => fixture.id === finalSquad.next_fixture_id);
+    assert.ok(nextFixtureAfterMatch && nextFixtureAfterMatch.status === 'scheduled',
+      'the squad editor must advance to the next scheduled fixture after full time');
     for (const player of finalSquad.players) {
       const expected = latestSquad.players.find((entry) => entry.id === player.id);
       assert.ok(expected, `player ${player.id} must survive a fresh context reload`);
