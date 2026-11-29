@@ -30,7 +30,7 @@ primary_queue:
       frontend_and_general_ci: "PASS — run 46284390656, exact candidate SHA"
       browser_e2e: "IN_PROGRESS — run 46284390661"
       rust_engine: "IN_PROGRESS — run 46284390526"
-      vercel_check: "SUCCESS — preview deployment check only; not production runtime proof"
+      vercel_check: "SKIPPED/IGNORED — Vercel PR comment reports deployment ignored; no preview runtime was deployed or tested"
     runtime_evidence: NOT_VERIFIED
     persistence_evidence: "DISPOSABLE_POSTGRES_BROWSER_E2E_PENDING"
     acceptance_evidence: NOT_VERIFIED
