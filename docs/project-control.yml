@@ -10,25 +10,31 @@ primary_queue:
     repository: Aloews/sherlock-scholes-
     default_branch: main
     production_url: https://sherlock-scholes.vercel.app
-    status: DISCOVERY
+    status: VERIFYING
     priority: P1
     objective: "Complete and independently verify the Football Dynasty core user journey, including FD-UI-01/02, real persistence, reload, and campaign continuation."
-    active_task: null
+    active_task: "Finish independent acceptance of PR #456 on exact head SHA cfb5ea7be7f6b528ff1c52a107b4ecf5fe146a64; do not start FD-UI-03 until all FD-UI-01/02 closure gates pass."
+    candidate_branch: work/fd-ui-browser-acceptance-20261129
+    candidate_pr: https://github.com/Aloews/sherlock-scholes-/pull/456
     blockers:
-      - id: SS-AUDIT-001
+      - id: SS-VERIFY-001
         severity: P1
-        state: OPEN
-        summary: "Refresh actual FD-UI-01/02 implementation, CI, deployment, API, and PostgreSQL evidence before choosing the next code change."
-        evidence: "docs/MAP.md has a project execution map; historical metrics and snapshots must be revalidated against current runtime."
+        state: VERIFYING
+        summary: "Exact-head browser E2E and Rust Engine workflows are still in progress; FD-UI-01/02 are not yet accepted."
+        evidence: "PR #456 head cfb5ea7be7f6b528ff1c52a107b4ecf5fe146a64. CI run 46284390656 succeeded; browser E2E run 46284390661 and Rust Engine run 46284390526 were in progress at last inspection. Vercel check succeeded, but this is not production runtime acceptance."
         owner: release-auditor
-        next_action: "Inspect main HEAD, active PRs, relevant source paths, latest CI runs, deployment, and real campaign persistence."
-    next_action: "Complete the reality audit and convert findings into one bounded vertical slice."
-    candidate_sha: null
-    ci_evidence: NOT_VERIFIED
+        next_action: "Recheck runs 46284390661 and 46284390526, inspect every job/log, fix failures, rerun on a new exact SHA, then complete fresh-context browser and deployed runtime acceptance."
+    next_action: "Complete exact-head CI and browser E2E verification before any new feature work."
+    candidate_sha: cfb5ea7be7f6b528ff1c52a107b4ecf5fe146a64
+    ci_evidence:
+      frontend_and_general_ci: "PASS — run 46284390656, exact candidate SHA"
+      browser_e2e: "IN_PROGRESS — run 46284390661"
+      rust_engine: "IN_PROGRESS — run 46284390526"
+      vercel_check: "SUCCESS — preview deployment check only; not production runtime proof"
     runtime_evidence: NOT_VERIFIED
-    persistence_evidence: NOT_VERIFIED
+    persistence_evidence: "DISPOSABLE_POSTGRES_BROWSER_E2E_PENDING"
     acceptance_evidence: NOT_VERIFIED
-    last_audited_at: null
+    last_audited_at: "2026-11-29T19:29:00+03:00"
   - project_id: slotbound
     repository: Aloews/full
     default_branch: main
