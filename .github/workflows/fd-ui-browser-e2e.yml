@@ -61,6 +61,9 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
+      - name: Validate browser test syntax
+        run: node --check .github/scripts/fd_ui_browser_e2e.mjs
+
       - name: Validate frontend
         run: |
           npm run typecheck
