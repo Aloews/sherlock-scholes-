@@ -111,6 +111,7 @@ async function main() {
     await page.getByLabel('Club name').fill('Northbridge United');
     await page.getByRole('button', { name: 'Create campaign', exact: true }).click();
     await page.getByText(campaignName, { exact: true }).first().waitFor({ timeout: 30_000 });
+    await page.getByRole('heading', { name: 'Morgan House', exact: true }).waitFor({ timeout: 30_000 });
 
     await page.getByRole('button', { name: 'Squad', exact: true }).click();
     await page.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
@@ -152,6 +153,7 @@ async function main() {
     secondContext = second.context;
     const reloadedPage = second.page;
     await reloadedPage.getByText(campaignName, { exact: true }).first().waitFor({ timeout: 30_000 });
+    await reloadedPage.getByRole('heading', { name: 'Morgan House', exact: true }).waitFor({ timeout: 30_000 });
     await reloadedPage.getByRole('button', { name: 'Squad', exact: true }).click();
     await reloadedPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
 
