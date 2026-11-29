@@ -276,6 +276,34 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(json!({"formation":"5-5-0","starter_ids":[],"substitute_ids":[]}))).await;
     assert_eq!(invalid_status, StatusCode::BAD_REQUEST);
 
+    let (duplicate_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-duplicate-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":vec![expected_starters[0];11],
+            "substitute_ids":expected_substitutes
+        })),
+    ).await;
+    assert_eq!(duplicate_lineup_status, StatusCode::BAD_REQUEST,
+        "a matchday player cannot occupy multiple lineup positions");
+
+    let mut wrong_team_starters = expected_starters.clone();
+    wrong_team_starters[0] = uuid::Uuid::new_v4();
+    let (wrong_team_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-wrong-team-player-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":wrong_team_starters,
+            "substitute_ids":expected_substitutes
+        })),
+    ).await;
+    assert_eq!(wrong_team_lineup_status, StatusCode::BAD_REQUEST,
+        "a lineup cannot reference a player outside the controlled squad");
+
     // Simulate a late injury after the manager saved the lineup. The engine
     // must promote a same-position substitute rather than abort the fixture.
     let injured_starter = expected_starters[1];
@@ -286,6 +314,18 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     sqlx::query("UPDATE fd.players SET injured_until=$1 WHERE campaign_id=$2 AND id=$3")
         .bind(fixture_date).bind(campaign_uuid).bind(injured_starter).execute(&pool).await
         .expect("mark saved starter unavailable before kickoff");
+    let (unavailable_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-unavailable-player-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":expected_starters,
+            "substitute_ids":expected_substitutes
+        })),
+    ).await;
+    assert_eq!(unavailable_lineup_status, StatusCode::CONFLICT,
+        "an injured starter cannot be saved for the upcoming fixture");
 
     let other_owner_app = http::router(
         AppState {
