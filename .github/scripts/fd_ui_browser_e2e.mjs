@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 const appUrl = process.env.FD_E2E_APP_URL ?? 'http://127.0.0.1:5173';
 const apiUrl = process.env.FD_E2E_API_URL ?? 'http://127.0.0.1:8080';
 const initData = process.env.FD_E2E_INIT_DATA ?? 'fd-ui-e2e-valid-init-data';
-const campaignName = \`FD Browser E2E \${Date.now()}\`;
+const campaignName = `FD Browser E2E ${Date.now()}`;
 const stateFile = resolve(process.env.FD_E2E_STATE_FILE ?? '/tmp/fd-ui-e2e-state.json');
 const browserErrors = [];
 
@@ -80,9 +80,9 @@ async function apiJson(page, path, init = {}) {
     const result = await fetch(url, { ...requestInit, headers });
     const body = await result.json().catch(() => null);
     return { status: result.status, body };
-  }, { url: \`\${apiUrl}\${path}\`, token: initData, requestInit: init });
+  }, { url: `${apiUrl}${path}`, token: initData, requestInit: init });
   assert.equal(response.status >= 200 && response.status < 300, true,
-    \`API \${path} returned \${response.status}: \${JSON.stringify(response.body)}\`);
+    `API ${path} returned ${response.status}: ${JSON.stringify(response.body)}`);
   return response.body;
 }
 
@@ -90,7 +90,7 @@ async function openDynasty(browser) {
   const context = await makeContext(browser);
   const page = await context.newPage();
   page.on('pageerror', (error) => browserErrors.push(error.message));
-  await page.goto(\`\${appUrl}/dynasty\`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${appUrl}/dynasty`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'New campaign', exact: true }).waitFor({ timeout: 45_000 });
   return { context, page };
 }
@@ -119,7 +119,7 @@ async function main() {
     const campaign = initialSquad.find((entry) => entry.name === campaignName);
     assert.ok(campaign, 'campaign must be created through the browser and persisted by the API');
 
-    const beforeSave = await apiJson(page, \`/api/v1/campaigns/\${campaign.id}/squad\`);
+    const beforeSave = await apiJson(page, `/api/v1/campaigns/${campaign.id}/squad`);
     assert.equal(beforeSave.players.length, 19, 'seeded squad must be served by PostgreSQL');
     assert.ok(beforeSave.next_fixture_id, 'campaign must have a persisted next fixture');
 
@@ -203,14 +203,14 @@ async function main() {
     await reloadedPage.getByRole('button', { name: 'Squad', exact: true }).click();
     await reloadedPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
 
-    const persisted = await apiJson(reloadedPage, \`/api/v1/campaigns/\${campaign.id}/squad\`);
+    const persisted = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/squad`);
     assert.equal(persisted.formation, persistedAfterSave.formation, 'formation must be restored from PostgreSQL');
     assert.deepEqual([...persisted.starter_ids].sort(), [...persistedAfterSave.starter_ids].sort(), 'starter IDs must round-trip exactly');
     assert.deepEqual([...persisted.substitute_ids].sort(), [...persistedAfterSave.substitute_ids].sort(), 'bench IDs must round-trip exactly');
     assert.equal(persisted.players.length, 19);
     for (const player of persisted.players) {
-      assert.equal(player.training_focus, 'passing', \`training focus for \${player.full_name}\`);
-      assert.equal(player.training_intensity, 80, \`training intensity for \${player.full_name}\`);
+      assert.equal(player.training_focus, 'passing', `training focus for ${player.full_name}`);
+      assert.equal(player.training_intensity, 80, `training intensity for ${player.full_name}`);
     }
 
     assert.equal(await reloadedPage.getByLabel('Formation').inputValue(), persistedAfterSave.formation);
@@ -227,11 +227,11 @@ async function main() {
     assert.equal(advanceResult.status, 'active');
     assert.notEqual(advanceResult.current_date, advanceResult.from_date);
 
-    const latestSquad = await apiJson(reloadedPage, \`/api/v1/campaigns/\${campaign.id}/squad\`);
+    const latestSquad = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/squad`);
     assert.ok(latestSquad.players.every((player) => player.training_focus === 'passing'));
     assert.ok(latestSquad.players.every((player) => player.training_intensity === 80));
 
-    assert.deepEqual(browserErrors, [], \`browser runtime errors: \${browserErrors.join('; ')}\`);
+    assert.deepEqual(browserErrors, [], `browser runtime errors: ${browserErrors.join('; ')}`);
     mkdirSync(dirname(stateFile), { recursive: true });
     writeFileSync(stateFile, JSON.stringify({
       campaignId: campaign.id,
@@ -246,7 +246,7 @@ async function main() {
       dateBefore: advanceResult.from_date,
       dateAfter: advanceResult.current_date,
     }, null, 2));
-    console.log(\`FD_UI_BROWSER_E2E_PASS campaign=\${campaign.id} players=\${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=\${advanceResult.from_date}->\${advanceResult.current_date}\`);
+    console.log(`FD_UI_BROWSER_E2E_PASS campaign=${campaign.id} players=${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=${advanceResult.from_date}->${advanceResult.current_date}`);
   } finally {
     await secondContext?.close();
     await firstContext?.close();
