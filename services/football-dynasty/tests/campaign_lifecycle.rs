@@ -223,7 +223,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     // command, including its idempotency receipt, must roll back.
     let failing_lineup_player = expected_substitutes.last().copied().expect("bench player for rollback test");
     let fail_lineup_function = format!(
-        "CREATE OR REPLACE FUNCTION fd.test_fail_lineup_insert() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.player_id = '{failing_lineup_player}'::uuid THEN RAISE EXCEPTION 'injected lineup persistence failure'; END IF; RETURN NEW; END $"
+        "CREATE OR REPLACE FUNCTION fd.test_fail_lineup_insert() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{failing_lineup_player}''::uuid THEN RAISE EXCEPTION ''injected lineup persistence failure''; END IF; RETURN NEW; END;'"
     );
     sqlx::query(&fail_lineup_function).execute(&pool).await.expect("create lineup failure trigger function");
     sqlx::query("CREATE TRIGGER fd_test_fail_lineup_insert BEFORE INSERT ON fd.match_lineups FOR EACH ROW EXECUTE FUNCTION fd.test_fail_lineup_insert()")
@@ -364,7 +364,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     // earlier fatigue/attribute updates and leave the calendar at the old date.
     let fail_training_player = training_player;
     let fail_training_function = format!(
-        "CREATE OR REPLACE FUNCTION fd.test_fail_training_log_insert() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.player_id = '{fail_training_player}'::uuid THEN RAISE EXCEPTION 'injected daily training log failure'; END IF; RETURN NEW; END $"
+        "CREATE OR REPLACE FUNCTION fd.test_fail_training_log_insert() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{fail_training_player}''::uuid THEN RAISE EXCEPTION ''injected daily training log failure''; END IF; RETURN NEW; END;'"
     );
     sqlx::query(&fail_training_function).execute(&pool).await.expect("create training-log failure trigger function");
     sqlx::query("CREATE TRIGGER fd_test_fail_training_log_insert BEFORE INSERT ON fd.player_training_log FOR EACH ROW EXECUTE FUNCTION fd.test_fail_training_log_insert()")
