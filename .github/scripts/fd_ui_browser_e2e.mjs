@@ -122,8 +122,6 @@ async function main() {
     const beforeSave = await apiJson(page, \`/api/v1/campaigns/\${campaign.id}/squad\`);
     assert.equal(beforeSave.players.length, 19, 'seeded squad must be served by PostgreSQL');
     assert.ok(beforeSave.next_fixture_id, 'campaign must have a persisted next fixture');
-    assert.equal(beforeSave.starter_ids.length, 11);
-    assert.equal(beforeSave.substitute_ids.length, 7);
 
     await page.getByLabel('Target').selectOption('team');
     await page.getByLabel('Focus').selectOption('passing');
@@ -147,6 +145,10 @@ async function main() {
     assert.equal(lineupResult.starters_saved, 11);
     assert.equal(lineupResult.substitutes_saved, 7);
     await page.getByText('Saved', { exact: true }).waitFor({ timeout: 10_000 });
+    const persistedAfterSave = await apiJson(page, `/api/v1/campaigns/${campaign.id}/squad`);
+    assert.equal(persistedAfterSave.starter_ids.length, 11);
+    assert.equal(persistedAfterSave.substitute_ids.length, 7);
+    assert.equal(new Set([...persistedAfterSave.starter_ids, ...persistedAfterSave.substitute_ids]).size, 18);
 
     // A genuinely new browser context proves this is not React state or local storage.
     const second = await openDynasty(browser);
@@ -158,9 +160,9 @@ async function main() {
     await reloadedPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
 
     const persisted = await apiJson(reloadedPage, \`/api/v1/campaigns/\${campaign.id}/squad\`);
-    assert.equal(persisted.formation, beforeSave.formation, 'formation must be restored from PostgreSQL');
-    assert.deepEqual(persisted.starter_ids, beforeSave.starter_ids, 'starter IDs must round-trip exactly');
-    assert.deepEqual(persisted.substitute_ids, beforeSave.substitute_ids, 'bench IDs must round-trip exactly');
+    assert.equal(persisted.formation, persistedAfterSave.formation, 'formation must be restored from PostgreSQL');
+    assert.deepEqual(persisted.starter_ids, persistedAfterSave.starter_ids, 'starter IDs must round-trip exactly');
+    assert.deepEqual(persisted.substitute_ids, persistedAfterSave.substitute_ids, 'bench IDs must round-trip exactly');
     assert.equal(persisted.players.length, 19);
     for (const player of persisted.players) {
       assert.equal(player.training_focus, 'passing', \`training focus for \${player.full_name}\`);
