@@ -99,6 +99,7 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   let firstContext;
   let secondContext;
+  let thirdContext;
   try {
     const first = await openDynasty(browser);
     firstContext = first.context;
@@ -223,19 +224,60 @@ async function main() {
     await reloadedPage.getByText('Starters: 11/11', { exact: true }).waitFor();
     await reloadedPage.getByText('Bench: 7/7', { exact: true }).waitFor();
     assert.equal(await reloadedPage.locator('article').filter({ hasText: 'Plan: Passing' }).count(), 19,
-      'the UI must render the training plan restored in a fresh browser context');
+      'the UI must render the team training plan restored in a fresh browser context');
+
+    // Override one player's team plan with an individual plan through the UI.
+    const individualPlayer = persisted.players.find((player) => player.position !== 'goalkeeper');
+    assert.ok(individualPlayer, 'the squad must contain an outfield player for individual training');
+    await reloadedPage.getByLabel('Target').selectOption(individualPlayer.id);
+    await reloadedPage.getByLabel('Focus').selectOption('finishing');
+    await reloadedPage.getByLabel('Training intensity').evaluate((element) => {
+      const slider = element;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(slider, '60');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const individualTrainingResponse = reloadedPage.waitForResponse((response) =>
+      response.url().includes('/training') && response.request().method() === 'POST');
+    await reloadedPage.getByRole('button', { name: 'Assign plan', exact: true }).click();
+    const individualTrainingResult = await (await individualTrainingResponse).json();
+    assert.equal(individualTrainingResult.assigned_players, 1, 'individual training must affect exactly one player');
+
+    // A second fresh browser context proves the individual override also survives reload.
+    const third = await openDynasty(browser);
+    thirdContext = third.context;
+    const finalPage = third.page;
+    await finalPage.getByText(campaignName, { exact: true }).first().waitFor({ timeout: 30_000 });
+    await finalPage.locator('button').filter({ hasText: campaignName }).first().click();
+    await finalPage.getByRole('heading', { name: 'Morgan House', exact: true }).waitFor({ timeout: 30_000 });
+    await finalPage.getByRole('button', { name: 'Squad', exact: true }).click();
+    await finalPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
+
+    const individuallyPersisted = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/squad`);
+    for (const player of individuallyPersisted.players) {
+      if (player.id === individualPlayer.id) {
+        assert.equal(player.training_focus, 'finishing');
+        assert.equal(player.training_intensity, 60);
+      } else {
+        assert.equal(player.training_focus, 'passing');
+        assert.equal(player.training_intensity, 80);
+      }
+    }
 
     // Advance a day through the actual UI. Training outcomes must be committed to the log.
-    const advanceResponse = reloadedPage.waitForResponse((response) =>
+    const advanceResponse = finalPage.waitForResponse((response) =>
       response.url().includes('/time/advance') && response.request().method() === 'POST');
-    await reloadedPage.getByRole('button', { name: 'Advance 1 day', exact: true }).click();
+    await finalPage.getByRole('button', { name: 'Advance 1 day', exact: true }).click();
     const advanceResult = await (await advanceResponse).json();
     assert.equal(advanceResult.status, 'active');
     assert.notEqual(advanceResult.current_date, advanceResult.from_date);
 
-    const latestSquad = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/squad`);
-    assert.ok(latestSquad.players.every((player) => player.training_focus === 'passing'));
-    assert.ok(latestSquad.players.every((player) => player.training_intensity === 80));
+    const latestSquad = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/squad`);
+    assert.ok(latestSquad.players.filter((player) => player.id !== individualPlayer.id).every((player) => player.training_focus === 'passing' && player.training_intensity === 80));
+    const latestIndividual = latestSquad.players.find((player) => player.id === individualPlayer.id);
+    assert.equal(latestIndividual.training_focus, 'finishing');
+    assert.equal(latestIndividual.training_intensity, 60);
 
     assert.deepEqual(browserErrors, [], `browser runtime errors: ${browserErrors.join('; ')}`);
     mkdirSync(dirname(stateFile), { recursive: true });
@@ -247,13 +289,17 @@ async function main() {
       starterIds: persisted.starter_ids,
       substituteIds: persisted.substitute_ids,
       playerCount: persisted.players.length,
-      trainingFocus: 'passing',
-      trainingIntensity: 80,
+      teamTrainingFocus: 'passing',
+      teamTrainingIntensity: 80,
+      individualPlayerId: individualPlayer.id,
+      individualTrainingFocus: 'finishing',
+      individualTrainingIntensity: 60,
       dateBefore: advanceResult.from_date,
       dateAfter: advanceResult.current_date,
     }, null, 2));
     console.log(`FD_UI_BROWSER_E2E_PASS campaign=${campaign.id} players=${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=${advanceResult.from_date}->${advanceResult.current_date}`);
   } finally {
+    await thirdContext?.close();
     await secondContext?.close();
     await firstContext?.close();
     await browser.close();
