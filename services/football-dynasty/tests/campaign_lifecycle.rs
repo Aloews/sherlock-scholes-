@@ -396,6 +396,13 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(restore_lineup_status, StatusCode::OK,
         "restore deterministic 4-4-2 after concurrency acceptance test");
 
+    // A real-world injury may happen after a valid lineup was saved. Keep this
+    // injury active through kickoff so advance_time must promote the persisted
+    // same-position substitute rather than relying on a client-side edit.
+    sqlx::query("UPDATE fd.players SET injured_until=$1 WHERE campaign_id=$2 AND id=$3")
+        .bind(fixture_date).bind(campaign_uuid).bind(injured_starter)
+        .execute(&pool).await.expect("injure saved starter after lineup acceptance");
+
     let other_owner_app = http::router(
         AppState {
             db: pool.clone(),
