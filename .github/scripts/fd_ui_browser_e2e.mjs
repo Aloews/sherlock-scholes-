@@ -246,7 +246,11 @@ async function main() {
     assert.equal(restoredCampaign.dynasty.head_character_id, initialCampaign.dynasty.head_character_id);
     assert.deepEqual(restoredCampaign.cash_accounts.map((account) => account.balance_minor).sort((a, b) => a - b),
       initialCampaign.cash_accounts.map((account) => account.balance_minor).sort((a, b) => a - b));
-    assert.deepEqual(restoredCampaign.chronicle.map((entry) => entry.event_type), initialCampaign.chronicle.map((entry) => entry.event_type));
+    const restoredChronicleIds = restoredCampaign.chronicle.map((entry) => entry.id);
+    assert.ok(initialCampaign.chronicle.every((entry) => restoredChronicleIds.includes(entry.id)),
+      'pre-existing chronicle records must survive a fresh-context reload');
+    assert.equal(restoredCampaign.chronicle.filter((entry) => entry.event_type === 'training_plan_updated').length, 1,
+      'the whole-team training mutation must add one durable chronicle entry');
     const restoredEvents = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/events`);
     assert.deepEqual(restoredEvents.map((event) => event.id).sort(), initialEvents.map((event) => event.id).sort());
     const restoredSeason = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/season`);
@@ -370,6 +374,10 @@ async function main() {
     const finalCampaign = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}`);
     assert.equal(finalCampaign.campaign.game_date, matchdayAdvanceResult.current_date);
     assert.equal(finalCampaign.campaign.status, 'active');
+    assert.equal(finalCampaign.chronicle.filter((entry) => entry.event_type === 'training_plan_updated').length, 2,
+      'team and individual training mutations must both survive the final campaign reload');
+    assert.ok(initialCampaign.chronicle.every((entry) => finalCampaign.chronicle.some((restored) => restored.id === entry.id)),
+      'the original campaign chronicle must remain intact after later writes');
     const finalSeason = await apiJson(finalReloadPage, `/api/v1/campaigns/${campaign.id}/season`);
     const finalFixture = finalSeason.fixtures.find((fixture) => fixture.id === beforeSave.next_fixture_id);
     assert.equal(finalFixture.status, 'played');
