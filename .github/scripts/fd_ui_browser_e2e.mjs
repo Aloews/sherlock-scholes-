@@ -121,6 +121,28 @@ async function main() {
     const campaign = initialSquad.find((entry) => entry.name === campaignName);
     assert.ok(campaign, 'campaign must be created through the browser and persisted by the API');
 
+    const initialCampaign = await apiJson(page, `/api/v1/campaigns/${campaign.id}`);
+    assert.equal(initialCampaign.campaign.name, campaignName);
+    assert.equal(initialCampaign.campaign.status, 'active');
+    assert.equal(initialCampaign.campaign.game_date, '2026-01-01');
+    assert.equal(initialCampaign.campaign.current_year, 2026);
+    assert.equal(initialCampaign.founder.full_name, 'Alex Morgan');
+    assert.equal(initialCampaign.dynasty.name, 'Morgan House');
+    assert.equal(initialCampaign.player_character_id, initialCampaign.founder.id);
+    assert.equal(initialCampaign.characters.length, 1);
+    assert.equal(initialCampaign.clubs.length, 1);
+    assert.equal(initialCampaign.clubs[0].name, 'Northbridge United');
+    assert.deepEqual(initialCampaign.cash_accounts.map((account) => account.balance_minor).sort((a, b) => a - b),
+      [1_000_000_000, 2_500_000_000], 'opening cash balances must be loaded from the double-entry ledger');
+    assert.ok(initialCampaign.chronicle.some((entry) => entry.event_type === 'campaign_founded'));
+
+    const initialEvents = await apiJson(page, `/api/v1/campaigns/${campaign.id}/events`);
+    assert.equal(initialEvents.length, 3, 'all three launch decisions must be restored from PostgreSQL');
+    assert.ok(initialEvents.every((event) => event.status === 'pending'));
+    const initialSeason = await apiJson(page, `/api/v1/campaigns/${campaign.id}/season`);
+    assert.ok(initialSeason.fixtures.length >= 12, 'the campaign must restore its generated round-robin calendar');
+    assert.equal(initialSeason.standings.length, 4, 'all seeded teams must appear in league standings');
+
     const beforeSave = await apiJson(page, `/api/v1/campaigns/${campaign.id}/squad`);
     assert.equal(beforeSave.players.length, 19, 'seeded squad must be served by PostgreSQL');
     assert.ok(beforeSave.next_fixture_id, 'campaign must have a persisted next fixture');
@@ -217,6 +239,19 @@ async function main() {
     await reloadedPage.getByText(campaignName, { exact: true }).first().waitFor({ timeout: 30_000 });
     await reloadedPage.locator('button').filter({ hasText: campaignName }).first().click();
     await reloadedPage.getByRole('heading', { name: 'Morgan House', exact: true }).waitFor({ timeout: 30_000 });
+    const restoredCampaign = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}`);
+    assert.equal(restoredCampaign.campaign.game_date, initialCampaign.campaign.game_date);
+    assert.equal(restoredCampaign.founder.id, initialCampaign.founder.id);
+    assert.equal(restoredCampaign.dynasty.head_character_id, initialCampaign.dynasty.head_character_id);
+    assert.deepEqual(restoredCampaign.cash_accounts.map((account) => account.balance_minor).sort((a, b) => a - b),
+      initialCampaign.cash_accounts.map((account) => account.balance_minor).sort((a, b) => a - b));
+    assert.deepEqual(restoredCampaign.chronicle.map((entry) => entry.event_type), initialCampaign.chronicle.map((entry) => entry.event_type));
+    const restoredEvents = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/events`);
+    assert.deepEqual(restoredEvents.map((event) => event.id).sort(), initialEvents.map((event) => event.id).sort());
+    const restoredSeason = await apiJson(reloadedPage, `/api/v1/campaigns/${campaign.id}/season`);
+    assert.equal(restoredSeason.fixtures.length, initialSeason.fixtures.length);
+    assert.deepEqual(restoredSeason.standings, initialSeason.standings);
+
     await reloadedPage.getByRole('button', { name: 'Squad', exact: true }).click();
     await reloadedPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
 
