@@ -188,6 +188,23 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(lineup_payload)).await;
     assert_eq!(lineup_replay_status, StatusCode::OK);
     assert_eq!(lineup_replay, saved, "same idempotency key must replay the committed lineup result");
+    let (lineup_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-save-0001"),
+        Some(json!({
+            "formation": "4-4-2",
+            "starter_ids": expected_starters.iter().rev().copied().collect::<Vec<_>>(),
+            "substitute_ids": expected_substitutes.iter().rev().copied().collect::<Vec<_>>()
+        })),
+    )
+    .await;
+    assert_eq!(
+        lineup_conflict_status,
+        StatusCode::CONFLICT,
+        "an idempotency key cannot be reused for a different lineup payload"
+    );
     let persisted = sqlx::query_as::<_, (String, String, i64)>(
         "SELECT tt.formation,min(ml.formation),count(ml.player_id) FROM fd.team_tactics tt JOIN fd.match_lineups ml ON ml.campaign_id=tt.campaign_id AND ml.team_id=tt.team_id WHERE tt.campaign_id=$1 AND tt.team_id=$2 AND ml.fixture_id=$3 GROUP BY tt.formation")
         .bind(campaign_uuid).bind(team_id).bind(fixture_id).fetch_one(&pool).await.expect("persisted lineup");
@@ -272,6 +289,18 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let (training_replay_status,training_replay)=call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("training-plan-0001"),Some(training_payload)).await;
     assert_eq!(training_replay_status,StatusCode::OK);
     assert_eq!(training_replay,training_result,"training assignment replay must not duplicate state");
+    let (training_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-0001"),
+        Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":60})),
+    ).await;
+    assert_eq!(
+        training_conflict_status,
+        StatusCode::CONFLICT,
+        "a training idempotency key cannot be reused with a different intensity"
+    );
     let (foreign_training_status,_) = call(other_owner_app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("foreign-training-0001"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":80}))).await;
     assert_eq!(foreign_training_status,StatusCode::NOT_FOUND,"another owner cannot assign training to this campaign's players");
     let (invalid_training_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-0001"),Some(json!({"player_ids":[training_player],"focus":"telepathy","intensity":80}))).await;
@@ -294,6 +323,31 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(one_day_status, StatusCode::OK);
     assert_eq!(one_day["current_date"], "2026-01-02");
     assert_eq!(one_day["generated_events"], 0);
+    let (calendar_replay_status, calendar_replay) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":1})),
+    ).await;
+    assert_eq!(calendar_replay_status, StatusCode::OK);
+    assert_eq!(
+        calendar_replay,
+        one_day,
+        "replaying a calendar command must return its original result without advancing time twice"
+    );
+    let (calendar_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":2})),
+    ).await;
+    assert_eq!(
+        calendar_conflict_status,
+        StatusCode::CONFLICT,
+        "a calendar idempotency key cannot be reused with a different number of days"
+    );
     let (training_after, fatigue_after): (i16,i16)=sqlx::query_as(
         "SELECT LEAST(pace,shooting,passing,defending,physical,stamina),fatigue FROM fd.players WHERE campaign_id=$1 AND id=$2")
         .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("persisted trained player");
