@@ -185,7 +185,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(saved["starters_saved"], 11); assert_eq!(saved["substitutes_saved"], 7);
     let (lineup_replay_status, lineup_replay) = call(app.clone(), "POST",
         &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), Some("lineup-save-0001"),
-        Some(lineup_payload)).await;
+        Some(lineup_payload.clone())).await;
     assert_eq!(lineup_replay_status, StatusCode::OK);
     assert_eq!(lineup_replay, saved, "same idempotency key must replay the committed lineup result");
     let (lineup_conflict_status, _) = call(
