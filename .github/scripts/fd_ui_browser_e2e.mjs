@@ -394,7 +394,8 @@ async function main() {
         assert.equal(player[field], expected[field], `${field} for ${player.full_name} must survive reload`);
       }
     }
-    assert.equal(await finalReloadPage.getByLabel('Formation').inputValue(), '4-4-2');
+    assert.equal(await finalReloadPage.getByLabel('Formation').inputValue(), finalSquad.formation,
+      'after the fixture is played, the squad editor must restore the next scheduled fixture formation');
     assert.equal(await finalReloadPage.locator('article').filter({ hasText: 'Training: Passing' }).count(), 18);
     assert.equal(await finalReloadPage.locator('article').filter({ hasText: 'Training: Finishing' }).count(), 1);
 
