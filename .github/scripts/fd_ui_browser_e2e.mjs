@@ -329,8 +329,17 @@ async function main() {
     assert.equal(firstAdvanceCampaign.campaign.game_date, advanceResult.current_date);
     assert.equal(advanceResult.current_date, '2026-01-02');
     await finalPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 10_000 });
-    assert.ok(await finalPage.getByRole('button', { name: 'Advance 1 day', exact: true }).isVisible(),
-      'the squad tab must remain active after a calendar tick so the manager can continue to matchday');
+    const advanceButton = finalPage.getByRole('button', { name: 'Advance 1 day', exact: true });
+    // The API response can arrive before the React handler finishes refreshing
+    // the season/squad and clears its busy state. Wait for the real control to
+    // become enabled instead of asserting during that legitimate transition.
+    await finalPage.waitForFunction(() => {
+      const button = Array.from(document.querySelectorAll('button'))
+        .find((element) => element.textContent?.trim() === 'Advance 1 day');
+      return Boolean(button && button.getClientRects().length > 0 && !button.disabled);
+    }, null, { timeout: 15_000 });
+    assert.ok(await advanceButton.isVisible() && await advanceButton.isEnabled(),
+      'the squad tab must remain active and usable after a calendar tick so the manager can continue to matchday');
 
     // The following date is the first persisted fixture's matchday. Advancing
     // through the same UI control must run the match engine, not just move a
