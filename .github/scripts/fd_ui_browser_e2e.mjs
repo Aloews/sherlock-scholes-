@@ -139,29 +139,26 @@ async function main() {
     const trainingResult = await (await trainingResponse).json();
     assert.equal(trainingResult.assigned_players, 19, 'team training must be assigned to all squad players');
 
-    // Change a full 4-3-3 (11 starters + 7 substitutes) into a 4-4-2.
-    // The full XI/bench case previously disabled every role button, making the
-    // lineup editor impossible to use without first having an empty slot.
+    // Change the persisted, fixture-eligible 4-3-3 into a 4-4-2.
+    // Use the API's actual lineup as the baseline instead of guessing how the
+    // service seeded its initial player ordering.
     const season = await apiJson(page, `/api/v1/campaigns/${campaign.id}/season`);
     const nextFixture = season.fixtures.find((fixture) => fixture.id === beforeSave.next_fixture_id);
     assert.ok(nextFixture, 'next fixture must be present in the real campaign calendar');
-    const players = beforeSave.players.filter((player) =>
+    const eligiblePlayers = beforeSave.players.filter((player) =>
       !(player.injured_until && player.injured_until >= nextFixture.match_date)
       && !(player.suspended_until && player.suspended_until >= nextFixture.match_date));
-    assert.ok(players.length >= 18, 'at least 18 players must be available for the next fixture');
-    const goalkeepers = players.filter((player) => player.position === 'goalkeeper');
-    const defenders = players.filter((player) => player.position === 'defender');
-    const midfielders = players.filter((player) => player.position === 'midfielder');
-    const forwards = players.filter((player) => player.position === 'forward');
-    assert.ok(goalkeepers.length >= 1 && defenders.length >= 4 && midfielders.length >= 4 && forwards.length >= 3,
-      'seeded squad must support both 4-3-3 and 4-4-2 formations');
-    const originalStarters = [
-      goalkeepers[0], ...defenders.slice(0, 4), ...midfielders.slice(0, 3), ...forwards.slice(0, 3),
-    ];
-    const originalStarterIds = new Set(originalStarters.map((player) => player.id));
-    const originalBench = players.filter((player) => !originalStarterIds.has(player.id)).slice(0, 7);
-    const removedForward = forwards[2];
+    const playerById = new Map(eligiblePlayers.map((player) => [player.id, player]));
+    const originalStarters = beforeSave.starter_ids.map((id) => playerById.get(id));
+    const originalBench = beforeSave.substitute_ids.map((id) => playerById.get(id));
+    assert.equal(beforeSave.formation, '4-3-3');
+    assert.equal(originalStarters.length, 11);
+    assert.equal(originalBench.length, 7);
+    assert.ok(originalStarters.every(Boolean), 'all persisted starters must be eligible for the fixture');
+    assert.ok(originalBench.every(Boolean), 'all persisted substitutes must be eligible for the fixture');
+    const removedForward = originalStarters.filter((player) => player.position === 'forward')[2];
     const promotedMidfielder = originalBench.find((player) => player.position === 'midfielder');
+    assert.ok(removedForward, 'starting XI must have a third forward to remove');
     assert.ok(promotedMidfielder, 'bench must contain a midfielder for the 4-4-2 switch');
 
     const playerCard = (player) => page.locator('article').filter({ hasText: player.full_name });
@@ -177,12 +174,13 @@ async function main() {
     await page.getByLabel('Formation').selectOption('4-4-2');
 
     const expectedStarters = [
-      goalkeepers[0], ...defenders.slice(0, 4), ...midfielders.slice(0, 4), ...forwards.slice(0, 2),
+      ...originalStarters.filter((player) => player.id !== removedForward.id),
+      promotedMidfielder,
     ].map((player) => player.id).sort();
     const expectedSubstitutes = [
-      ...originalBench.filter((player) => player.id !== promotedMidfielder.id).map((player) => player.id),
-      removedForward.id,
-    ].sort();
+      ...originalBench.filter((player) => player.id !== promotedMidfielder.id),
+      removedForward,
+    ].map((player) => player.id).sort();
 
     const lineupResponse = page.waitForResponse((response) =>
       response.url().includes('/lineup') && response.request().method() === 'POST');
