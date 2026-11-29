@@ -126,7 +126,13 @@ async function main() {
 
     await page.getByLabel('Target').selectOption('team');
     await page.getByLabel('Focus').selectOption('passing');
-    await page.getByLabel('Training intensity').fill('80');
+    await page.getByLabel('Training intensity').evaluate((element) => {
+      const slider = element;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(slider, '80');
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     const trainingResponse = page.waitForResponse((response) =>
       response.url().includes('/training') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Assign plan', exact: true }).click();
