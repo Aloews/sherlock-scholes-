@@ -103,7 +103,7 @@ jobs:
       - name: Rust lint and database-backed integration tests
         working-directory: services/football-dynasty
         env:
-          DATABASE_URL: \${{ env.DATABASE_URL }}
+          DATABASE_URL: ${{ env.DATABASE_URL }}
         run: |
           # This slice changes no Rust source. The repository baseline contains
           # unformatted legacy Rust modules; avoid a repository-wide rewrite here.
@@ -130,7 +130,7 @@ jobs:
       - name: Start the real Rust API
         working-directory: services/football-dynasty
         env:
-          FD_DATABASE_URL: \${{ env.DATABASE_URL }}
+          FD_DATABASE_URL: ${{ env.DATABASE_URL }}
           FD_ALLOWED_ORIGIN: http://127.0.0.1:5173
           FD_BIND_ADDR: 127.0.0.1:8080
           FD_RUN_MIGRATIONS: "false"
@@ -168,7 +168,7 @@ jobs:
           FD_E2E_APP_URL: http://127.0.0.1:5173
           FD_E2E_API_URL: http://127.0.0.1:8080
           FD_E2E_INIT_DATA: fd-ui-e2e-valid-init-data
-          FD_E2E_STATE_FILE: \${{ runner.temp }}/fd-ui-e2e-state.json
+          FD_E2E_STATE_FILE: ${{ runner.temp }}/fd-ui-e2e-state.json
         run: node .github/scripts/fd_ui_browser_e2e.mjs
 
       - name: Verify the browser writes exist in PostgreSQL
@@ -182,7 +182,7 @@ jobs:
           test "$lineup" -eq 18
           test "$training_log" -gt 0
         env:
-          STATE_FILE: \${{ runner.temp }}/fd-ui-e2e-state.json
+          STATE_FILE: ${{ runner.temp }}/fd-ui-e2e-state.json
 
       - name: Preserve service logs on failure
         if: failure()
