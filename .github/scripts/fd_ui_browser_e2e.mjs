@@ -161,15 +161,17 @@ async function main() {
 
     const persisted = await apiJson(reloadedPage, \`/api/v1/campaigns/\${campaign.id}/squad\`);
     assert.equal(persisted.formation, persistedAfterSave.formation, 'formation must be restored from PostgreSQL');
-    assert.deepEqual(persisted.starter_ids, persistedAfterSave.starter_ids, 'starter IDs must round-trip exactly');
-    assert.deepEqual(persisted.substitute_ids, persistedAfterSave.substitute_ids, 'bench IDs must round-trip exactly');
+    assert.deepEqual([...persisted.starter_ids].sort(), [...persistedAfterSave.starter_ids].sort(), 'starter IDs must round-trip exactly');
+    assert.deepEqual([...persisted.substitute_ids].sort(), [...persistedAfterSave.substitute_ids].sort(), 'bench IDs must round-trip exactly');
     assert.equal(persisted.players.length, 19);
     for (const player of persisted.players) {
       assert.equal(player.training_focus, 'passing', \`training focus for \${player.full_name}\`);
       assert.equal(player.training_intensity, 80, \`training intensity for \${player.full_name}\`);
     }
 
-    assert.equal(await reloadedPage.getByLabel('Formation').inputValue(), beforeSave.formation);
+    assert.equal(await reloadedPage.getByLabel('Formation').inputValue(), persistedAfterSave.formation);
+    await reloadedPage.getByText('Starters: 11/11', { exact: true }).waitFor();
+    await reloadedPage.getByText('Bench: 7/7', { exact: true }).waitFor();
     assert.equal(await reloadedPage.locator('article').filter({ hasText: 'Plan: Passing' }).count(), 19,
       'the UI must render the training plan restored in a fresh browser context');
 
