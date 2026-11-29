@@ -17,7 +17,7 @@ permissions:
 jobs:
   browser-e2e:
     name: Real browser → Rust API → PostgreSQL → fresh context
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
       postgres:
