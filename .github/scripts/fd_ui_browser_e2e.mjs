@@ -233,7 +233,7 @@ async function main() {
     assert.equal(await reloadedPage.getByLabel('Formation').inputValue(), persistedAfterSave.formation);
     await reloadedPage.getByText('Starters: 11/11', { exact: true }).waitFor();
     await reloadedPage.getByText('Bench: 7/7', { exact: true }).waitFor();
-    assert.equal(await reloadedPage.locator('article').filter({ hasText: 'Plan: Passing' }).count(), 19,
+    assert.equal(await reloadedPage.locator('article').filter({ hasText: 'Training: Passing' }).count(), 19,
       'the UI must render the team training plan restored in a fresh browser context');
 
     // Override one player's team plan with an individual plan through the UI.
@@ -265,6 +265,8 @@ async function main() {
     await finalPage.getByText('Training & recovery', { exact: true }).waitFor({ timeout: 30_000 });
 
     const individuallyPersisted = await apiJson(finalPage, `/api/v1/campaigns/${campaign.id}/squad`);
+    assert.equal(await finalPage.locator('article').filter({ hasText: 'Training: Passing' }).count(), 18);
+    assert.equal(await finalPage.locator('article').filter({ hasText: 'Training: Finishing' }).count(), 1);
     for (const player of individuallyPersisted.players) {
       if (player.id === individualPlayer.id) {
         assert.equal(player.training_focus, 'finishing');
