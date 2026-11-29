@@ -141,7 +141,13 @@ async function main() {
     // Change a full 4-3-3 (11 starters + 7 substitutes) into a 4-4-2.
     // The full XI/bench case previously disabled every role button, making the
     // lineup editor impossible to use without first having an empty slot.
-    const players = beforeSave.players;
+    const season = await apiJson(page, `/api/v1/campaigns/${campaign.id}/season`);
+    const nextFixture = season.fixtures.find((fixture) => fixture.id === beforeSave.next_fixture_id);
+    assert.ok(nextFixture, 'next fixture must be present in the real campaign calendar');
+    const players = beforeSave.players.filter((player) =>
+      !(player.injured_until && player.injured_until >= nextFixture.match_date)
+      && !(player.suspended_until && player.suspended_until >= nextFixture.match_date));
+    assert.ok(players.length >= 18, 'at least 18 players must be available for the next fixture');
     const goalkeepers = players.filter((player) => player.position === 'goalkeeper');
     const defenders = players.filter((player) => player.position === 'defender');
     const midfielders = players.filter((player) => player.position === 'midfielder');
