@@ -217,6 +217,54 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let reloaded_substitutes: Vec<uuid::Uuid> = serde_json::from_value(reloaded["substitute_ids"].clone()).expect("restored substitutes");
     assert_eq!(reloaded_starters, expected_starters);
     assert_eq!(reloaded_substitutes, expected_substitutes);
+
+    // Force a late PostgreSQL insert failure after the existing lineup has been
+    // deleted and several replacement rows have been inserted. The entire
+    // command, including its idempotency receipt, must roll back.
+    let failing_lineup_player = expected_substitutes.last().copied().expect("bench player for rollback test");
+    let fail_lineup_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_lineup_insert() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.player_id = '{failing_lineup_player}'::uuid THEN RAISE EXCEPTION 'injected lineup persistence failure'; END IF; RETURN NEW; END $"
+    );
+    sqlx::query(&fail_lineup_function).execute(&pool).await.expect("create lineup failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_lineup_insert BEFORE INSERT ON fd.match_lineups FOR EACH ROW EXECUTE FUNCTION fd.test_fail_lineup_insert()")
+        .execute(&pool).await.expect("install lineup failure trigger");
+    let (failed_lineup_status, failed_lineup_body) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-rollback-0001"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(failed_lineup_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected late lineup write failure must surface as a server error: {failed_lineup_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_lineup_insert ON fd.match_lineups")
+        .execute(&pool).await.expect("remove lineup failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_lineup_insert()")
+        .execute(&pool).await.expect("remove lineup failure trigger function");
+
+    let rollback_starters: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT player_id FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 AND role='starter' ORDER BY player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("lineup remains intact after rollback");
+    let rollback_substitutes: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT player_id FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 AND role='substitute' ORDER BY player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("bench remains intact after rollback");
+    let mut sorted_expected_starters = expected_starters.clone();
+    let mut sorted_expected_substitutes = expected_substitutes.clone();
+    sorted_expected_starters.sort();
+    sorted_expected_substitutes.sort();
+    assert_eq!(rollback_starters, sorted_expected_starters, "failed lineup save must not delete committed starters");
+    assert_eq!(rollback_substitutes, sorted_expected_substitutes, "failed lineup save must not leave a partial bench");
+
+    // Retrying the identical command with the same key must be accepted because
+    // the failed transaction did not leave an idempotency receipt behind.
+    let (lineup_retry_status, lineup_retry) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-rollback-0001"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(lineup_retry_status, StatusCode::OK, "lineup retry after rollback: {lineup_retry}");
+    let retry_formation: String = sqlx::query_scalar(
+        "SELECT min(formation) FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_one(&pool).await.expect("formation after lineup retry");
+    assert_eq!(retry_formation, "4-4-2");
     // A later team-level tactic change must not override this fixture's saved formation.
     sqlx::query("UPDATE fd.team_tactics SET formation='4-3-3' WHERE campaign_id=$1 AND team_id=$2")
         .bind(campaign_uuid).bind(team_id).execute(&pool).await.expect("set a different global formation");
@@ -312,6 +360,44 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let (wrong_specialist_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-goalkeeping-target"),Some(json!({"player_ids":[outfield_player],"focus":"goalkeeping","intensity":80}))).await;
     assert_eq!(wrong_specialist_status,StatusCode::NOT_FOUND,"goalkeeping focus must not be assigned to an outfield player");
 
+    // A failure while writing the daily training audit log must roll back
+    // earlier fatigue/attribute updates and leave the calendar at the old date.
+    let fail_training_player = training_player;
+    let fail_training_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_training_log_insert() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.player_id = '{fail_training_player}'::uuid THEN RAISE EXCEPTION 'injected daily training log failure'; END IF; RETURN NEW; END $"
+    );
+    sqlx::query(&fail_training_function).execute(&pool).await.expect("create training-log failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_training_log_insert BEFORE INSERT ON fd.player_training_log FOR EACH ROW EXECUTE FUNCTION fd.test_fail_training_log_insert()")
+        .execute(&pool).await.expect("install training-log failure trigger");
+    let (failed_advance_status, failed_advance_body) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":1})),
+    ).await;
+    assert_eq!(failed_advance_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected daily log failure must abort the calendar transaction: {failed_advance_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_training_log_insert ON fd.player_training_log")
+        .execute(&pool).await.expect("remove training-log failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_training_log_insert()")
+        .execute(&pool).await.expect("remove training-log failure trigger function");
+    let date_after_failed_advance: chrono::NaiveDate = sqlx::query_scalar(
+        "SELECT game_date FROM fd.campaigns WHERE id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("calendar date after failed transaction");
+    assert_eq!(date_after_failed_advance, chrono::NaiveDate::from_ymd_opt(2026,1,1).expect("start date"),
+        "failed advance must not move campaign time");
+    let fatigue_after_failed_advance: i16 = sqlx::query_scalar(
+        "SELECT fatigue FROM fd.players WHERE campaign_id=$1 AND id=$2")
+        .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("fatigue after failed transaction");
+    assert_eq!(fatigue_after_failed_advance, 30, "failed advance must roll back passive recovery and training fatigue");
+    let logs_after_failed_advance: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_log WHERE campaign_id=$1 AND game_date=DATE '2026-01-02'")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("training logs after failed transaction");
+    assert_eq!(logs_after_failed_advance, 0, "failed advance must not leave partial daily training logs");
+
+    // Reusing the same idempotency key after removing the injected failure must
+    // commit exactly one day because the failed transaction left no receipt.
     let (one_day_status, one_day) = call(
         app.clone(),
         "POST",
