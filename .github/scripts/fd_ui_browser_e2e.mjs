@@ -149,12 +149,18 @@ async function main() {
     const eligiblePlayers = beforeSave.players.filter((player) =>
       !(player.injured_until && player.injured_until >= nextFixture.match_date)
       && !(player.suspended_until && player.suspended_until >= nextFixture.match_date));
-    const playerById = new Map(eligiblePlayers.map((player) => [player.id, player]));
-    const originalStarters = beforeSave.starter_ids.map((id) => playerById.get(id));
-    const originalStarterIds = new Set(beforeSave.starter_ids);
-    // The raw seed initially marks all eight non-starters as substitutes;
-    // the UI's resolveLineupSelection normalizes that invalid legacy set to
-    // the seven-player matchday bench before the manager can save a lineup.
+    const selectPosition = (position, count) =>
+      eligiblePlayers.filter((player) => player.position === position).slice(0, count);
+    // Mirror resolveLineupSelection exactly: the seeded raw fixture lineup
+    // contains eight substitutes, so the UI rebuilds the default 4-3-3 and
+    // normalizes the matchday bench to the first seven remaining eligible players.
+    const originalStarters = [
+      ...selectPosition('goalkeeper', 1),
+      ...selectPosition('defender', 4),
+      ...selectPosition('midfielder', 3),
+      ...selectPosition('forward', 3),
+    ];
+    const originalStarterIds = new Set(originalStarters.map((player) => player.id));
     const originalBench = eligiblePlayers.filter((player) => !originalStarterIds.has(player.id)).slice(0, 7);
     assert.equal(beforeSave.formation, '4-3-3');
     assert.equal(originalStarters.length, 11);
