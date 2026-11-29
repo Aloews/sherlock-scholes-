@@ -298,7 +298,7 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(json!({
             "formation":"4-4-2",
             "starter_ids":wrong_team_starters,
-            "substitute_ids":expected_substitutes
+            "substitute_ids":expected_substitutes.clone()
         })),
     ).await;
     assert_eq!(wrong_team_lineup_status, StatusCode::BAD_REQUEST,
