@@ -195,15 +195,20 @@ export function FootballDynastyScreen() {
   const toggleLineupRole = (playerId: string) => {
     setLineupSaved(false);
     if (starterIds.includes(playerId)) {
-      if (substituteIds.length >= 7) return;
       setStarterIds((ids) => ids.filter((id) => id !== playerId));
-      setSubstituteIds((ids) => [...ids, playerId]);
+      if (substituteIds.length < 7) {
+        setSubstituteIds((ids) => [...ids, playerId]);
+      }
     } else if (substituteIds.includes(playerId)) {
-      if (starterIds.length >= 11) return;
       setSubstituteIds((ids) => ids.filter((id) => id !== playerId));
+      if (starterIds.length < 11) {
+        setStarterIds((ids) => [...ids, playerId]);
+      }
+    } else if (starterIds.length < 11) {
       setStarterIds((ids) => [...ids, playerId]);
-    } else if (starterIds.length < 11) setStarterIds((ids) => [...ids, playerId]);
-    else if (substituteIds.length < 7) setSubstituteIds((ids) => [...ids, playerId]);
+    } else if (substituteIds.length < 7) {
+      setSubstituteIds((ids) => [...ids, playerId]);
+    }
   };
   const persistTraining = () => {
     if (!campaign || !squad) return;
@@ -715,7 +720,7 @@ export function FootballDynastyScreen() {
                             </div>
                             <span className="shrink-0 rounded-lg bg-brand-surface px-2.5 py-1 text-xs font-semibold">#{player.shirt_number}</span>
                           </div>
-                          <div className="mb-3 flex items-center justify-between gap-2"><span className="text-xs text-brand-muted">{starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Старт' : 'Starter') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Запасной' : 'Substitute') : (i18n.language.startsWith('ru') ? 'Не выбран' : 'Not selected')}</span><button type="button" className={quietButtonClass + ' px-2 py-1 text-xs'} disabled={busy !== '' || Boolean(injured || suspended) || (starterIds.includes(player.id) && substituteIds.length >= 7) || (substituteIds.includes(player.id) && starterIds.length >= 11) || (!starterIds.includes(player.id) && !substituteIds.includes(player.id) && starterIds.length >= 11 && substituteIds.length >= 7)} onClick={() => toggleLineupRole(player.id)}>{injured || suspended ? (i18n.language.startsWith('ru') ? 'Недоступен' : 'Unavailable') : starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'На скамейку' : 'Move to bench') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'В старт' : 'Move to XI') : starterIds.length < 11 ? (i18n.language.startsWith('ru') ? 'В старт' : 'Add to XI') : (i18n.language.startsWith('ru') ? 'В запас' : 'Add to bench')}</button></div>
+                          <div className="mb-3 flex items-center justify-between gap-2"><span className="text-xs text-brand-muted">{starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Старт' : 'Starter') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Запасной' : 'Substitute') : (i18n.language.startsWith('ru') ? 'Не выбран' : 'Not selected')}</span><button type="button" className={quietButtonClass + ' px-2 py-1 text-xs'} disabled={busy !== '' || Boolean(injured || suspended) || (!starterIds.includes(player.id) && !substituteIds.includes(player.id) && starterIds.length >= 11 && substituteIds.length >= 7)} onClick={() => toggleLineupRole(player.id)}>{injured || suspended ? (i18n.language.startsWith('ru') ? 'Недоступен' : 'Unavailable') : starterIds.includes(player.id) ? (substituteIds.length >= 7 ? (i18n.language.startsWith('ru') ? 'Убрать из заявки' : 'Remove from lineup') : (i18n.language.startsWith('ru') ? 'На скамейку' : 'Move to bench')) : substituteIds.includes(player.id) ? (starterIds.length >= 11 ? (i18n.language.startsWith('ru') ? 'Убрать из заявки' : 'Remove from lineup') : (i18n.language.startsWith('ru') ? 'В старт' : 'Move to XI')) : starterIds.length < 11 ? (i18n.language.startsWith('ru') ? 'В старт' : 'Add to XI') : (i18n.language.startsWith('ru') ? 'В запас' : 'Add to bench')}</button></div>
                           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                             {attributes.map(([label, value]) => (
                               <div key={label} className="rounded-lg border border-brand-border/60 px-2 py-1.5 text-center">
