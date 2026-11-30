@@ -66,7 +66,7 @@ The current Vercel status on PR #456 links to deployment `dpl_AwBN7dKjJsufQCAbXP
 
 There are also recent canceled preview deployments. Other PRs had successful-looking Vercel status links while the corresponding deployment records were canceled. A status badge or deployment URL alone therefore cannot establish that the reviewed code is running.
 
-**Correction applied:** the completion policy now requires checking Vercel deployment state, environment target, and exact Git SHA. A different SHA, canceled deployment, missing target, or mere green status is not accepted as runtime proof.
+**Correction applied:** the completion policy now requires checking Vercel deployment state and exact Git SHA. Vercel's `target: null` denotes the default Preview environment; it is not itself a missing-target failure. A different SHA, canceled deployment, or mere green status is not accepted as candidate runtime proof.
 
 ### 4. Code acceptance and production acceptance were conflated
 
@@ -116,7 +116,7 @@ The project-control policy and registry now enforce:
 
 The Vercel team is on the Hobby plan. The combined status for PR #456 is `failure` and links to the build-rate-limit upgrade page. An exact-SHA search for candidate `a93bdc3b41d4a822665d79323827feaf40294159` returned no deployment.
 
-The linked deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x` is `READY`, but its target is `null` and its Git SHA is `7d6d18dcac838b3ce3c1409be79c967777e4a98a`, not the PR #456 candidate. Main has a separate `READY` Production deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j` for SHA `467cccf51ccf97283c4005defce397014eb06de5`; it does not contain candidate #456. `READY` describes the Vercel deployment state, not the health of the API container.
+The linked deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x` is `READY`; `target: null` represents the default Preview environment, not a missing-target error. Its Git SHA is `7d6d18dcac838b3ce3c1409be79c967777e4a98a`, not the PR #456 candidate. Main has a separate `READY` Production deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j` for SHA `467cccf51ccf97283c4005defce397014eb06de5`; it does not contain candidate #456. `READY` describes deployment state, not API health.
 
 Aggregated Vercel runtime errors show two `Application exited with code 1` events on `/container` (latest `2026-11-30T16:41:31Z`, last deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x`) and one `Task timed out after 300 seconds` event (latest `2026-11-29T19:53:52Z`, last deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j`). The requested 24-hour log retrieval was unavailable under Hobby retention; the aggregated clusters remain real, while the root cause remains unknown. No production container health claim is made.
 
@@ -148,3 +148,14 @@ This SQL was **not run**. RLS without a deliberate policy/owner design can chang
 ### Duplicate PR cleanup
 
 PR #451 was closed without deleting its branch after an exact comparison showed its head was 0 commits ahead and 1 behind `main`, with no changed files. PR #453 had already been closed and not merged. PR #456 remains the single canonical FD-UI-01/02 acceptance candidate.
+
+
+### Shared Vercel Hobby capacity incident — cross-repository root cause
+
+A team-wide Vercel deployment query for 2026-11-30 14:30–16:30 UTC returned 52 records: 49 for `sherlock-game`, two for `universal-service-hub`, and one for `sherlock-scholes`. The busiest rolling 60-minute window contained 50 records from 14:34:56 to 15:22:47 UTC. The 49 `sherlock-game` records were 49 distinct SHAs on `feat/fd-cloud-backend-rebased`; overall statuses were 16 READY, 35 CANCELED and one ERROR. These are deployment-record counts, not a claim that every cancellation consumed a build slot.
+
+The branch belongs to the separate repository `Aloews/Sherlock`, Draft PR #22, which is 98 commits ahead of `main`. GitHub returned 166 workflow runs for that branch. PR #22's own Vercel status explicitly reports `build-rate-limit`. Vercel's official Hobby limit is 32 built deployments per 3,600 seconds with one concurrent build ([official limits](https://vercel.com/docs/limits)); Git pushes and pull requests on connected repositories trigger Preview deployments ([deployment environments](https://vercel.com/docs/deployments/environments)). The evidence establishes a shared capacity incident associated with the rapid PR #22 updates, while per-canceled-record build accounting remains unavailable.
+
+A later query for the hour beginning 2026-11-30 17:31 UTC returned only seven `sherlock-scholes` records and no new `sherlock-game` deployments. The burst had stopped by that check. A review comment was added to PR #22 requiring the branch to remain Draft and changes to be pushed as coherent checkpoints; its implementation and branch were preserved.
+
+Do not use Ignored Build Step as a quota workaround: Vercel documents that canceled builds initiated by that mechanism still count toward deployment quotas and concurrent build slots ([project settings](https://vercel.com/docs/project-configuration/project-settings)).
