@@ -1,5 +1,11 @@
 use std::{env, error::Error, io, net::SocketAddr};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthMode {
+    Postgres,
+    TelegramHmac,
+}
+
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub database_url: String,
@@ -7,6 +13,8 @@ pub struct Config {
     pub max_connections: u32,
     pub allowed_origin: String,
     pub run_migrations: bool,
+    pub auth_mode: AuthMode,
+    pub telegram_bot_token: Option<String>,
 }
 
 impl Config {
@@ -47,6 +55,15 @@ impl Config {
             .into());
         }
 
+        let auth_mode = parse_auth_mode(&env::var("FD_AUTH_MODE").unwrap_or_else(|_| "postgres".to_owned()))?;
+        let telegram_bot_token = match auth_mode {
+            AuthMode::Postgres => None,
+            AuthMode::TelegramHmac => Some(resolve_telegram_bot_token(
+                env::var("FD_TELEGRAM_BOT_TOKEN").ok(),
+                env::var("BOT_TOKEN").ok(),
+            )?),
+        };
+
         Ok(Self {
             bind_addr,
             database_url,
@@ -54,8 +71,37 @@ impl Config {
             max_connections,
             allowed_origin,
             run_migrations,
+            auth_mode,
+            telegram_bot_token,
         })
     }
+}
+
+fn parse_auth_mode(value: &str) -> Result<AuthMode, io::Error> {
+    match value.trim() {
+        "" | "postgres" => Ok(AuthMode::Postgres),
+        "telegram_hmac" => Ok(AuthMode::TelegramHmac),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "FD_AUTH_MODE must be 'postgres' or 'telegram_hmac'",
+        )),
+    }
+}
+
+fn resolve_telegram_bot_token(
+    explicit: Option<String>,
+    project_token: Option<String>,
+) -> Result<String, io::Error> {
+    explicit
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| project_token.filter(|value| !value.trim().is_empty()))
+        .map(|value| value.trim().to_owned())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "FD_TELEGRAM_BOT_TOKEN or BOT_TOKEN is required for telegram_hmac auth",
+            )
+        })
 }
 
 fn resolve_database_url(
@@ -86,7 +132,9 @@ fn required(name: &str) -> Result<String, io::Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{required, resolve_database_url};
+    use super::{
+        AuthMode, parse_auth_mode, required, resolve_database_url, resolve_telegram_bot_token,
+    };
 
     #[test]
     fn explicit_fd_database_url_takes_precedence() {
@@ -122,5 +170,43 @@ mod tests {
     fn missing_required_setting_fails_closed() {
         let error = required("FD_TEST_SETTING_THAT_DOES_NOT_EXIST").unwrap_err();
         assert!(error.to_string().contains("required environment variable"));
+    }
+
+    #[test]
+    fn postgres_auth_remains_the_default() {
+        assert_eq!(parse_auth_mode("").unwrap(), AuthMode::Postgres);
+        assert_eq!(parse_auth_mode("postgres").unwrap(), AuthMode::Postgres);
+    }
+
+    #[test]
+    fn telegram_hmac_auth_is_explicit() {
+        assert_eq!(parse_auth_mode("telegram_hmac").unwrap(), AuthMode::TelegramHmac);
+    }
+
+    #[test]
+    fn unknown_auth_modes_fail_closed() {
+        assert!(parse_auth_mode("disabled").is_err());
+    }
+
+    #[test]
+    fn explicit_telegram_token_takes_precedence() {
+        assert_eq!(
+            resolve_telegram_bot_token(Some(" explicit-token ".into()), Some("project-token".into()))
+                .unwrap(),
+            "explicit-token"
+        );
+    }
+
+    #[test]
+    fn project_bot_token_is_used_when_no_override_exists() {
+        assert_eq!(
+            resolve_telegram_bot_token(None, Some("project-token".into())).unwrap(),
+            "project-token"
+        );
+    }
+
+    #[test]
+    fn telegram_hmac_auth_requires_a_bot_token() {
+        assert!(resolve_telegram_bot_token(Some(" ".into()), None).is_err());
     }
 }
