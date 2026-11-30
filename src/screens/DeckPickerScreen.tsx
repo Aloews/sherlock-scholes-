@@ -39,6 +39,7 @@ import { filterSquadsByLeagues } from '@/features/game/squadFilters';
 import { trackEvent } from '@/shared/lib/analytics';
 import { hapticImpact } from '@/shared/lib/telegram';
 import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
+import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { ALL_CONTINENT_FILTERS, type CardCategory, type ContinentFilter } from '@/shared/types/database';
 import {
