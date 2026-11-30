@@ -29,6 +29,7 @@ standard for humans and AI agents alike. Start with the constitution.
 | [ROADMAP.md](./ROADMAP.md) | Engineering phases & evolution rules |
 
 ## Product modules
+- [Local AI content pipeline](./LOCAL_AI_CONTENT_PIPELINE.md) — local Ollama worker, digest/deck queue, data boundaries, and release gates.
 - [Football Dynasty](./football-dynasty/README.md) — GDD, verified host integration architecture, logical data model, and implementation gates.
 
 ## Working material
