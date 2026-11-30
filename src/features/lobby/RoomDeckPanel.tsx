@@ -15,7 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { Chip } from '@/shared/ui/Chip';
 import { OptionRow } from '@/shared/ui/OptionRow';
 import { SelectRow } from '@/shared/ui/SelectRow';
-import { getRawInitData, hapticImpact } from '@/shared/lib/telegram';
+import { hapticImpact } from '@/shared/lib/telegram';
 import { supabase } from '@/shared/lib/supabase';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { fetchSquads, formatSquadAsOf, type Squad } from '@/features/game/squads';
@@ -177,31 +177,16 @@ export function RoomDeckPanel({ filter, count, isHost, failed, onChange }: Props
     event.preventDefault();
     const prompt = deckPrompt.trim();
     if (prompt.length < 3 || buildingDeck) return;
-    const initData = getRawInitData();
-    if (!initData) {
-      setDeckPromptError(i18n.language.startsWith('ru') ? 'Открой приложение через Telegram.' : 'Open the app through Telegram.');
-      return;
-    }
-
     setBuildingDeck(true);
     setDeckPromptError('');
     setDeckPromptMessage('');
     try {
-      const { data, error } = await supabase.functions.invoke('smart-deck-builder', {
-        body: {
-          prompt,
-          language: i18n.language.startsWith('ru') ? 'ru' : 'en',
-          init_data: initData,
-          current_card_ids: filter.card_ids ?? [],
-        },
-      });
-      if (error) throw error;
-      if (data?.error) {
-        setDeckPromptError(typeof data.message === 'string' ? data.message : (
-          i18n.language.startsWith('ru') ? 'Не удалось собрать колоду. Уточни запрос.' : 'Could not build the deck. Refine the request.'
-        ));
-        return;
-      }
+      const data = await buildSmartDeck(
+        prompt,
+        i18n.language.startsWith('ru') ? 'ru' : 'en',
+        filter.card_ids ?? [],
+        100,
+      );
       const resolved = parseAIResolvedDeck(data, 100);
       if (!resolved) {
         setDeckPromptError(i18n.language.startsWith('ru')
