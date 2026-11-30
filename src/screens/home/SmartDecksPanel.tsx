@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconArrowUpRight, IconBolt, IconCalendarEvent, IconCrown, IconX, IconCheck, IconLoader2 } from '@tabler/icons-react';
 import { supabase } from '@/shared/lib/supabase';
-import { getRawInitData, openLink } from '@/shared/lib/telegram';
-import { aiDeckErrorMessage, edgeFunctionErrorCode } from '@/features/decks/aiDeckError';
+import { openLink } from '@/shared/lib/telegram';
+import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
 import { PlayerPhoto } from '@/shared/ui/PlayerPhoto';
+import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
 import type { DeckFilter } from '@/shared/types/deck';
 import { ALL_CATEGORIES, type CardCategory } from '@/shared/types/database';
 import { buildGoldenEra, hasCurrentClubEvidence, isFootballNewsUrl, matchNewsToPlayers, normalizeFootballText, selectBreakoutPlayers, type CanonicalPlayer, type NewsHeadline, type NewsCardMatch, type GoldenEra, type RatingMatchEvidence, type PlayerTrendCandidate } from '@/features/decks/smartDecks';
@@ -211,20 +212,7 @@ export function SmartDecksPanel({ onStart }: Props) {
     setChatMessages((current) => [...current, { role: 'user', content: prompt }]);
     setDeckPrompt('');
     try {
-      const initData = getRawInitData();
-      if (!initData) throw new Error('auth');
-      const { data, error } = await supabase.functions.invoke('smart-deck-builder', {
-        body: {
-          prompt,
-          language: ru ? 'ru' : 'en',
-          init_data: initData,
-          current_card_ids: selectedCardIds,
-        },
-      });
-      if (error) throw new Error(await edgeFunctionErrorCode(error) || 'request_failed');
-      if (!data) throw new Error('request_failed');
-      if (data.error) throw new Error(String(data.error));
-      const result = data as { message?: string; title?: string; cards?: DeckPlayerRow[] };
+      const result = await buildSmartDeck(prompt, ru ? 'ru' : 'en', selectedCardIds);
       const cards = Array.isArray(result.cards) ? result.cards.filter((card) =>
         typeof card.id === 'string' && typeof card.name === 'string' && ALL_CATEGORIES.includes(card.category as CardCategory)
       ) : [];
