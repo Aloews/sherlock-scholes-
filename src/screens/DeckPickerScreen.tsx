@@ -262,19 +262,7 @@ export function DeckPickerScreen({ isPro, gamesPlayed, onClose, onNeedPro, onSta
     setAiBuilding(true);
     setAiError('');
     try {
-      const initData = getRawInitData();
-      if (!initData) throw new Error('telegram_auth_required');
-      const { data, error } = await supabase.functions.invoke('smart-deck-builder', {
-        body: {
-          prompt,
-          language: lang === 'ru' ? 'ru' : 'en',
-          init_data: initData,
-          current_card_ids: [],
-          target_card_count: 20,
-        },
-      });
-      if (error) throw new Error(await edgeFunctionErrorCode(error) || 'request_failed');
-      if (!data || data.error) throw new Error(String(data?.error ?? 'request_failed'));
+      const data = await buildSmartDeck(prompt, lang === 'ru' ? 'ru' : 'en', [], 20);
       const resolved = parseAIResolvedDeck(data, 20);
       if (!resolved) throw new Error('not_enough_cards');
       onStart(resolved.filter, 'ai-prompt');
