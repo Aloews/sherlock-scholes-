@@ -20,7 +20,7 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL = os.environ.get("LOCAL_AI_MODEL", "qwen2.5:3b")
-MAX_JOBS = int(os.environ.get("LOCAL_AI_MAX_JOBS", "8"))
+MAX_JOBS = int(os.environ.get("LOCAL_AI_MAX_JOBS", "4"))
 TIMEOUT_SECONDS = int(os.environ.get("LOCAL_AI_TIMEOUT_SECONDS", "150"))
 
 
