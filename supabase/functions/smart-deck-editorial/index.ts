@@ -207,6 +207,7 @@ Deno.serve(async (req: Request) => {
     // Hash only server-validated facts. Identical inputs reuse the same editorial
     // packet for six hours instead of spending tokens on every home-screen open.
     const cacheKey = await sha256(JSON.stringify({
+      model_version: "ollama-qwen2.5-3b-v1",
       language,
       candidates: verified.map((d) => ({
         id: d.id, family: d.family, card_ids: d.card_ids, names: d.names,
@@ -241,7 +242,7 @@ Deno.serve(async (req: Request) => {
     const { data: jobId, error: enqueueError } = await supabase.rpc("enqueue_local_ai_job", {
       p_kind: "smart_deck_editorial",
       p_owner_telegram_id: null,
-      p_dedupe_key: `deck-editorial:${cacheKey}:${Math.floor(Date.now() / WINDOW_MS)}` ,
+      p_dedupe_key: `deck-editorial:${cacheKey}:${Math.floor(Date.now() / WINDOW_MS)}`,
       p_payload: {
         cache_key: cacheKey,
         language,
