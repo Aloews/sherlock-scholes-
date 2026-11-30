@@ -36,6 +36,8 @@ For production, apply reviewed migrations through the controlled migration path 
 - `FD_ALLOWED_ORIGIN`: exact frontend origin allowed by CORS.
 - `FD_MAX_CONNECTIONS`: SQLx pool size; default 2 for horizontally scaled instances.
 - `FD_RUN_MIGRATIONS`: default false.
+- `FD_AUTH_MODE`: `postgres` by default; this calls the existing Vault-backed `public.tg_validate_init_data(text)` function. `telegram_hmac` verifies Telegram's documented HMAC-SHA-256 initData signature in the Rust process and requires `FD_TELEGRAM_BOT_TOKEN` or the existing server-side `BOT_TOKEN` environment variable. Use the latter only with a dedicated preview database; production remains on the Postgres verifier unless explicitly changed.
+- `FD_TELEGRAM_BOT_TOKEN`: optional token override for `telegram_hmac`; never expose it to Vite or the browser.
 
 ## API v1
 
