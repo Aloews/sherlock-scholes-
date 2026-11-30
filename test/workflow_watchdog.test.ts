@@ -79,6 +79,7 @@ describe('сторож у прогонов по расписанию', () => {
         'soccerwiki-roster-refresh.yml',
         'supabase-production-backup.yml',
         'women-stats-backfill.yml',
+        'local-ai-content.yml',
       ]);
   });
 
