@@ -226,10 +226,11 @@ export type DigestSummary =
   | { status: 'refused' };
 
 export async function fetchDigestSummary(lang: string): Promise<LoadState<DigestSummary>> {
+  const requestId = crypto.randomUUID();
   const deadline = Date.now() + 12 * 60_000;
   do {
     const { data, error } = await supabase.functions.invoke('digest-summary', {
-      body: { lang },
+      body: { lang, request_id: requestId },
     });
     if (error) {
       console.error('[digest] local digest-summary failed:', error.message);
