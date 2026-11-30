@@ -94,11 +94,17 @@ Deno.serve(async (req: Request) => {
       console.error("[digest-summary] local queue failed", enqueueError?.message ?? "missing job id");
       return json({ error: "local_ai_unavailable" }, 503);
     }
+    const { data: jobState, error: stateError } = await db.from("local_ai_jobs")
+      .select("status")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (stateError) return json({ error: "local_ai_status_unavailable" }, 503);
+    if (jobState?.status === "failed") return json({ status: "failed" }, 502);
 
     return json({
       status: "pending",
       job_id: jobId,
-      model: "ollama/qwen2.5:1.5b",
+      model: "ollama/qwen2.5:3b",
     }, 202);
   } catch (error) {
     console.error("[digest-summary] failed", error instanceof Error ? error.message : "unknown");
