@@ -103,8 +103,48 @@ The project-control policy and registry now enforce:
 
 **Code/CI/browser acceptance:** PASS on PR #456 SHA `a93bdc3b41d4a822665d79323827feaf40294159`.
 
-**Candidate deployment and live runtime:** NOT VERIFIED. The available Vercel deployment is for a different SHA. Main's Production deployment is healthy at the older main SHA, but does not contain this candidate.
+**Candidate deployment and live runtime:** NOT VERIFIED. The available Vercel deployment is for a different SHA. Main's Production deployment record is `READY` at the older main SHA, but this deployment state does not establish API/container health and does not contain this candidate.
 
-**Production persistence and Telegram smoke:** NOT VERIFIED in this audit. No production writes or migrations were performed.
+**Production persistence and Telegram smoke:** functional read-after-write and authenticated Telegram flows are NOT VERIFIED. A read-only count snapshot found 1 campaign, 4 teams, 76 players, 12 fixtures, 0 training plans and 0 training logs. No production writes or migrations were performed.
 
 **Next action:** keep FD-UI-01/02 as the only active product objective. Resolve the exact-SHA preview deployment, then have an independent reviewer exercise the deployed Telegram Mini App, validate API routing and owner isolation, and verify PostgreSQL read-after-write/reload. Only after that should the candidate be accepted and FD-UI-03 enter scope.
+
+
+## Production verification addendum — 2026-11-30
+
+### Deployment and runtime are separate gates
+
+The Vercel team is on the Hobby plan. The combined status for PR #456 is `failure` and links to the build-rate-limit upgrade page. An exact-SHA search for candidate `a93bdc3b41d4a822665d79323827feaf40294159` returned no deployment.
+
+The linked deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x` is `READY`, but its target is `null` and its Git SHA is `7d6d18dcac838b3ce3c1409be79c967777e4a98a`, not the PR #456 candidate. Main has a separate `READY` Production deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j` for SHA `467cccf51ccf97283c4005defce397014eb06de5`; it does not contain candidate #456. `READY` describes the Vercel deployment state, not the health of the API container.
+
+Aggregated Vercel runtime errors show two `Application exited with code 1` events on `/container` (latest `2026-11-30T16:41:31Z`, last deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x`) and one `Task timed out after 300 seconds` event (latest `2026-11-29T19:53:52Z`, last deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j`). The requested 24-hour log retrieval was unavailable under Hobby retention; the aggregated clusters remain real, while the root cause remains unknown. No production container health claim is made.
+
+### Production PostgreSQL snapshot (read-only)
+
+| Table | Rows |
+|---|---:|
+| `fd.campaigns` | 1 |
+| `fd.teams` | 4 |
+| `fd.players` | 76 |
+| `fd.season_fixtures` | 12 |
+| `fd.player_training_plans` | 0 |
+| `fd.player_training_log` | 0 |
+
+No production writes or migrations were performed. Zero plan/log rows mean no training state is currently stored in those tables; this is not evidence that a production training write failed because no such write was attempted. The successful browser E2E writes were against disposable CI PostgreSQL.
+
+### Supabase RLS advisory, qualified by ACL verification
+
+Supabase flags `public.profile_backfill_claim_cursor` because RLS is disabled. The migration `20261107091847_20261107080000_fair_profile_backfill_job_claims.sql` explicitly revokes table grants from `PUBLIC`, `anon`, `authenticated` and `service_role`. Read-only production ACL checks confirmed that `anon`, `authenticated` and `service_role` have no direct SELECT/INSERT/UPDATE/DELETE privileges. The `SECURITY DEFINER` function `public.claim_profile_backfill_jobs(integer,integer)` is owned by `postgres`; its live EXECUTE grants are limited to `postgres` and `service_role`.
+
+Thus the Supabase warning must be recorded, but current evidence does **not** show anonymous/authenticated direct table exposure. Treat this as a P2 defense-in-depth item, not a confirmed public data leak. The advisor's suggested command is:
+
+```sql
+ALTER TABLE "public"."profile_backfill_claim_cursor" ENABLE ROW LEVEL SECURITY;
+```
+
+This SQL was **not run**. RLS without a deliberate policy/owner design can change worker behavior. Do not apply it blindly; review the service-only execution path and decide the policy before production DDL.
+
+### Duplicate PR cleanup
+
+PR #451 was closed without deleting its branch after an exact comparison showed its head was 0 commits ahead and 1 behind `main`, with no changed files. PR #453 had already been closed and not merged. PR #456 remains the single canonical FD-UI-01/02 acceptance candidate.
