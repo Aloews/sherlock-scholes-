@@ -830,3 +830,30 @@ The Playwright test starts the actual Vite frontend, actual Axum Rust API and a 
 - PR #456 remains Draft and unmerged. No merge or production-release action is implied by these green checks.
 - Next implementation slice: **FD-UI-03 Matchday report and tactics presentation**. Keep the match engine authoritative in Rust. Render the persisted match score, events, goalscorers, player stats and spatial/heatmap data from API/database reads; do not generate or simulate report data in the frontend.
 - Keep the next slice isolated from unrelated systems. Require an actual browser journey and direct database assertions before acceptance.
+
+
+## Operational release audit — 2026-11-30
+
+### Development-slice acceptance (exact candidate)
+
+- Candidate code SHA: `af7e24a97d99d0ccf99225f1f0be670a88701d75` on PR #456.
+- Rust Engine workflow run [#288 / 46463379940](https://github.com/Aloews/sherlock-scholes-/actions/runs/46463379940) passed: full service migration chain, service/Supabase parity for migrations 0011–0017, Clippy with warnings denied, all Rust/API/PostgreSQL lifecycle tests, owner-scoped RLS SQL checks, and release compilation. The Rust library unit suite reported 60 passed and 0 failed; the campaign persistence/succession integration test passed.
+- General CI run [#3151 / 46463379209](https://github.com/Aloews/sherlock-scholes-/actions/runs/46463379209) passed: frontend typecheck/build/tests, Python tests, Edge Function checks, translations and Qwen agent-policy tests. Mutation and voice checks were **skipped**, not passed.
+- Real-browser workflow [#50 / 46463379695](https://github.com/Aloews/sherlock-scholes-/actions/runs/46463379695) passed on this exact SHA. It ran the actual Vite frontend and Rust/Axum API against a disposable PostgreSQL 16 database, with a fresh Chromium context and direct SQL assertions. Final database evidence: 19 training plans (18 team passing + 1 individual finishing), 18 fixture lineup rows, zero wrong-formation rows, 38 training log rows, fixture score 1–1, one full-time event, 70 match events, 1,058 spatial events, 28 heatmaps and 37 player-match-stat rows.
+- The Rust unit suite also validated Telegram's documented HMAC initData example vector, tampered/stale/future/duplicate input rejection, explicit auth-mode selection and fail-closed missing-token configuration. Production defaults to the existing PostgreSQL/Vault verifier; HMAC mode is explicitly enabled only in the branch-scoped Preview environment.
+- These checks prove the FD-UI-01/02 development journey on disposable CI infrastructure. They do not prove a real Telegram user's campaign mutation and reload against the deployed Preview or production.
+
+### Staging database reconciliation
+
+- The isolated Neon staging database for Football Dynasty has the current service schema through migrations 0014–0017: fixture formation, player training plans/log, optimized training RLS and the owner-context helper.
+- The SQLx migration ledger contains successful entries for versions 14–17 with the expected 48-byte SHA-384 checksums. The `fd_app` login is non-superuser and uses the `fd_runtime` group role; the role can read the training tables and execute the owner-context function.
+- No production campaign data was copied or seeded into this staging database. Production Supabase was not repointed.
+
+### Vercel deployment findings and remaining release gate
+
+- The prior Preview cancellation was caused by the project's Ignore Build Step returning exit code 0 for feature branches. The ignore rule was corrected so pull-request builds are allowed while retaining the existing production/main policy.
+- Preview deployment `dpl_HA9KG6JvacczVhqGM83oUdADUqyk` for the older SHA `9f25e6218786a670a0eb6536a9ff428992e7e735` built to READY, but its Rust container failed at runtime because that deployment did not have `FD_DATABASE_URL`: `FD_DATABASE_URL, POSTGRES_URL, or POSTGRES_URL_NON_POOLING is required`. This is a stale deployment, not a successful runtime.
+- Branch-scoped Preview variables have since been configured for PR #456: sensitive Neon `FD_DATABASE_URL`, `FD_AUTH_MODE=telegram_hmac`, and the exact branch-preview `FD_ALLOWED_ORIGIN`. A fresh deployment is required before these variables can affect runtime.
+- Vercel rejected that fresh deployment with HTTP 402 `api-deployments-free-per-day` (more than 100 deployments; retry-after 24 hours). No alternate project, production deployment, or merge was used to bypass the limit.
+- Production deployment `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j` remains on main SHA `467cccf51ccf97283c4005defce397014eb06de5`. On 2026-11-30 it returned HTTP 200 from both `/health/live` and `/health/ready`; readiness returned `database=ok`. This proves that the production Rust process is listening and can reach its configured database, but not that a real Telegram-authenticated campaign command or browser save/reload has passed.
+- **Release status:** FD-UI-01/02 development acceptance is green on the exact candidate SHA. Deployed Preview acceptance and a real Telegram-authenticated save/reload remain open until a fresh Preview deploy can run with the branch-scoped settings. PR #456 remains Draft and unmerged.
