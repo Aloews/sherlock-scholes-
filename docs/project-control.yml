@@ -7,6 +7,11 @@ notes:
   - "A READY or successful Vercel status is not candidate runtime proof unless the deployment Git SHA matches candidate_sha."
   - "No production database writes or production migrations were performed during this audit."
   - "Only one project may hold the primary execution slot."
+  - "Vercel team plan is Hobby. The PR #456 Vercel status is failure with a build-rate-limit upgrade URL; open_deployments returned no record for the exact candidate SHA."
+  - "The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is not candidate evidence: target is null and its Git SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate a93bdc3b41d4a822665d79323827feaf40294159."
+  - "Production runtime error clusters include two Application exited with code 1 events on /container (last 2026-11-30T16:41:31Z) and one 300-second timeout (last 2026-11-29T19:53:52Z); Hobby retention prevented reading the requested 24-hour runtime logs, so root cause remains unknown."
+  - "Read-only production DB snapshot: fd.campaigns=1, teams=4, players=76, season_fixtures=12, player_training_plans=0, player_training_log=0. This is a count snapshot, not a production user-flow test."
+  - "Supabase flagged RLS disabled on public.profile_backfill_claim_cursor. Live ACL queries show anon/authenticated/service_role have no direct SELECT/INSERT/UPDATE/DELETE grants; claim_profile_backfill_jobs is SECURITY DEFINER and EXECUTE is granted only to postgres and service_role. Treat as P2 hardening, not confirmed anonymous data exposure; no production DDL was run."
 primary_queue:
   - project_id: sherlock-scholes
     repository: Aloews/sherlock-scholes-
@@ -23,10 +28,26 @@ primary_queue:
         severity: P1
         state: VERIFYING
         dependency: external
-        summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the current PR head, but no Vercel deployment record has been verified for that exact SHA and no deployed Telegram/runtime smoke has been performed."
-        evidence: "Candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. GitHub Actions: ci run 46465159620 success; rust-engine run 46465159684 success; fd-ui-browser-e2e run 46465159900 success. Browser job 142011731087 exercised Vite + real Axum API + disposable PostgreSQL and verified database writes/fresh-context reload. Mutation job was skipped because the PR is Draft; voice-check was skipped because no live endpoint was configured. Current Vercel status links to deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x, but its deployment metadata identifies SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. No deployment record for the candidate SHA was returned. Main production is separately READY at dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j for main SHA 467cccf51ccf97283c4005defce397014eb06de5."
+        summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the current PR head, but Vercel has no deployment for that exact SHA; the provider status is blocked by the Hobby build-rate limit and no deployed Telegram/runtime smoke has been performed."
+        evidence: "Candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. GitHub Actions: ci run 46465159620 success; rust-engine run 46465159684 success; fd-ui-browser-e2e run 46465159900 success. Browser job 142011731087 exercised Vite + real Axum API + disposable PostgreSQL and verified database writes/fresh-context reload. Mutation job was skipped because the PR is Draft; voice-check was skipped because no live endpoint was configured. Combined Vercel status is failure and links to the team upgrade URL for build-rate-limit; the team plan is Hobby. No deployment record exists for candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x has target=null and Git SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, so it is not acceptance evidence. Main production is separately READY at dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j for main SHA 467cccf51ccf97283c4005defce397014eb06de5."
         owner: release-auditor
-        next_action: "Obtain one deployment whose Vercel metadata SHA exactly equals a93bdc3b41d4a822665d79323827feaf40294159; then verify the deployed /dynasty journey with real Telegram initData, API health, owner isolation, PostgreSQL read-after-write/reload, and rollback readiness. If deployment is still rate-limited, record the exact provider response and do not claim runtime acceptance."
+        next_action: "After the Hobby build quota permits a deployment, batch one reviewed build and obtain a Vercel deployment whose metadata Git SHA exactly equals a93bdc3b41d4a822665d79323827feaf40294159 and whose target is preview or production as intended. Then independently verify /dynasty using real Telegram initData, API health, owner isolation and PostgreSQL read-after-write/reload. Do not rerun or deploy intermediate commits to chase status badges."
+      - id: SS-RUNTIME-001
+        severity: P1
+        state: OPEN
+        dependency: internal
+        summary: "The production Football Dynasty container has recent runtime failures/timeouts; the real deployed API journey has not passed independent smoke verification."
+        evidence: "Vercel runtime error clusters for project prj_zPmwoDaqeK57VzUBzFxTJGMjUm65: Application exited with code 1 on /container (count=2; latest 2026-11-30T16:41:31Z; last deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x) and Task timed out after 300 seconds (count=1; latest 2026-11-29T19:53:52Z; last deployment dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j). The requested 24-hour runtime logs could not be retrieved because the Hobby plan retention window is shorter; no root cause is asserted."
+        owner: release-auditor
+        next_action: "Inspect the exact deployed container revision and health/readiness behavior; reproduce the failure using the real deployed API, then fix and retest /health/live, /health/ready, authenticated campaign load, events read, and one event resolution. Do not equate Vercel deployment READY with container runtime healthy."
+      - id: SS-SEC-001
+        severity: P2
+        state: REPRODUCED
+        dependency: internal
+        summary: "Supabase reports RLS disabled on public.profile_backfill_claim_cursor. Current grants prevent direct access by anon, authenticated and service_role, and the SECURITY DEFINER claim function is executable only by postgres/service_role; this remains a defense-in-depth gap, not a verified public data exposure."
+        evidence: "Supabase list_tables advisory: rls_disabled, critical. Read-only live ACL verification: anon/authenticated/service_role have can_select=false, can_insert=false, can_update=false, can_delete=false on the table; routine_privileges and has_function_privilege confirm only postgres and service_role can execute public.claim_profile_backfill_jobs(integer,integer). Migration 20261107091847 explicitly revokes table grants from PUBLIC, anon, authenticated and service_role. No production DDL was executed."
+        owner: security-auditor
+        next_action: "Review and document the intended policy boundary for this worker cursor. Consider enabling RLS with a reviewed service-only execution design; do not apply the one-line advisor SQL without deciding policy/owner behavior and obtaining approval for production DDL."
       - id: SS-DOC-001
         severity: P2
         state: OPEN
@@ -43,12 +64,12 @@ primary_queue:
       browser_e2e: "PASS — fd-ui-browser-e2e run 46465159900, job 142011731087, exact candidate SHA; real Chromium + Vite + Axum + disposable PostgreSQL"
       mutation: "NOT VERIFIED — skipped because PR #456 is Draft"
       voice_check: "NOT VERIFIED — skipped because no live endpoint was configured"
-      vercel_status: "NOT ACCEPTANCE EVIDENCE — current status target deployment metadata SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, which differs from candidate SHA"
+      vercel_status: "FAIL / BLOCKED — Vercel reports build-rate-limit on Hobby; no deployment exists for exact candidate SHA. The READY dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x has target=null and SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, so it cannot satisfy the candidate gate."
     deployment_evidence:
       production_main: "READY — dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j; target production; SHA 467cccf51ccf97283c4005defce397014eb06de5"
-      candidate_preview: "NOT_VERIFIED — no deployment record for exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159"
-    runtime_evidence: NOT_VERIFIED
-    persistence_evidence: "PASS in disposable PostgreSQL only — browser E2E run 46465159900 wrote and re-read campaign, 18 lineup rows, 19 team training plans and training logs; production persistence/read-after-write was not tested."
+      candidate_preview: "NOT_VERIFIED — no deployment record for exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159; Vercel build-rate-limit blocks a new candidate deployment."
+    runtime_evidence: "NOT_VERIFIED — recent /container exit-code-1 and 300-second timeout clusters exist; the exact candidate has no deployment and no production Telegram smoke was performed."
+    persistence_evidence: "PASS in disposable PostgreSQL only — browser E2E run 46465159900 wrote and re-read campaign, 18 lineup rows, 19 team training plans and training logs. Production read-only snapshot: 1 campaign, 4 teams, 76 players, 12 fixtures, 0 training plans, 0 training logs; no production read-after-write test or mutation was performed."
     acceptance_evidence: NOT_VERIFIED
     last_audited_at: "2026-11-30"
   - project_id: slotbound
