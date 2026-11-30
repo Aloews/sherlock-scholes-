@@ -75,3 +75,21 @@ jobs:
       - name: Preserve local model diagnostics on failure
         if: failure()
         run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
+  watch:
+    needs: [unit-tests, process]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail the scheduled worker on a failed job
+        env:
+          UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
+          PROCESS_RESULT: ${{ needs.process.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+        run: |
+          test "$UNIT_TESTS_RESULT" = "success"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$REF_NAME" = "refs/heads/main" ]; then
+            test "$PROCESS_RESULT" = "success"
+          elif [ "$PROCESS_RESULT" != "success" ] && [ "$PROCESS_RESULT" != "skipped" ]; then
+            exit 1
+          fi
