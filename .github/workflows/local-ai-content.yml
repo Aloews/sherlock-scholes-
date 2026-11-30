@@ -1,0 +1,83 @@
+name: local-ai-content
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - ".github/scripts/local_content_ai_worker.py"
+      - ".github/scripts/test_local_content_ai_worker.py"
+      - ".github/workflows/local-ai-content.yml"
+      - "supabase/functions/smart-deck-builder/**"
+      - "supabase/functions/digest-summary/**"
+      - "supabase/functions/football-digest/index.ts"
+      - "supabase/functions/smart-deck-editorial/index.ts"
+      - "supabase/migrations/20261130180000_local_ai_content_jobs.sql"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-ai-content-worker
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Local worker contract tests (no network, no model)
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
+
+  process:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      LOCAL_AI_MODEL: qwen2.5:1.5b
+      LOCAL_AI_MAX_JOBS: "8"
+      OLLAMA_HOST: http://127.0.0.1:11434
+      OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache local model weights
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ollama-models
+          key: ollama-qwen2.5-1.5b-linux-v1
+
+      - name: Install Ollama runtime
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+
+      - name: Load local Qwen model
+        run: ollama pull "$LOCAL_AI_MODEL"
+
+      - name: Validate worker contracts
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
+
+      - name: Process local AI queue
+        run: python .github/scripts/local_content_ai_worker.py
+
+      - name: Preserve local model diagnostics on failure
+        if: failure()
+        run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
