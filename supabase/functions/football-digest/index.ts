@@ -946,7 +946,7 @@ async function run(): Promise<Response> {
 
   // AI enrichment is performed asynchronously by the local Ollama worker.
   // This collector only persists source material and never calls a hosted model.
-  report.local_ai_enrichment = "queued_for_local_worker";
+  report.local_ai_enrichment = "pending_worker_scan";
 
   // Сколько источников вообще было взято — иначе «молчащих нет» может значить
   // и «все ответили», и «спрашивать было некого».
