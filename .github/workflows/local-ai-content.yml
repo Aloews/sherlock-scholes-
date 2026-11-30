@@ -4,28 +4,6 @@ on:
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch: {}
-  push:
-    branches:
-      - feat/local-ai-digest-deck-20261130
-    paths:
-      - ".github/scripts/local_content_ai_worker.py"
-      - ".github/scripts/test_local_content_ai_worker.py"
-      - ".github/workflows/local-ai-content.yml"
-      - "supabase/functions/smart-deck-builder/**"
-      - "supabase/functions/digest-summary/**"
-      - "supabase/functions/football-digest/index.ts"
-      - "supabase/functions/smart-deck-editorial/index.ts"
-      - "supabase/migrations/**"
-  pull_request:
-    paths:
-      - ".github/scripts/local_content_ai_worker.py"
-      - ".github/scripts/test_local_content_ai_worker.py"
-      - ".github/workflows/local-ai-content.yml"
-      - "supabase/functions/smart-deck-builder/**"
-      - "supabase/functions/digest-summary/**"
-      - "supabase/functions/football-digest/index.ts"
-      - "supabase/functions/smart-deck-editorial/index.ts"
-      - "supabase/migrations/**"
 
 permissions:
   contents: read
@@ -35,19 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  unit-tests:
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Local worker contract tests (no network, no model)
-        working-directory: .github/scripts
-        run: python -m unittest -v test_local_content_ai_worker.py
-
   process:
     if: ${{ github.event_name == 'schedule' || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
@@ -61,6 +26,14 @@ jobs:
       OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Local worker contract tests (offline)
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
 
       - name: Cache local model weights
         uses: actions/cache@v4
@@ -82,10 +55,6 @@ jobs:
 
       - name: Load local Qwen model
         run: ollama pull "$LOCAL_AI_MODEL"
-
-      - name: Validate worker contracts
-        working-directory: .github/scripts
-        run: python -m unittest -v test_local_content_ai_worker.py
 
       - name: Process local AI queue
         run: python .github/scripts/local_content_ai_worker.py
