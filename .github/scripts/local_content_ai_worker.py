@@ -79,7 +79,7 @@ def enqueue_digest_content() -> int:
     news_rows = rest_get(
         "news_items?select=url,title,description,lang"
         "&summary_short=is.null&description=not.is.null"
-        "&order=published_at.desc&limit=12"
+        "&order=published_at.desc&limit=2"
     ) or []
     for row in news_rows:
         description = str(row.get("description") or "").strip()
@@ -94,7 +94,7 @@ def enqueue_digest_content() -> int:
         }, f"news:{url}")
         queued += 1
 
-    clips = rpc("goal_clips_needing_title", {"p_limit": 12}) or []
+    clips = rpc("goal_clips_needing_title", {"p_limit": 2}) or []
     for row in clips:
         video_id = str(row.get("video_id") or "")
         title = str(row.get("title") or "").strip()
