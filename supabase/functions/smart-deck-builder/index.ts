@@ -174,9 +174,12 @@ Deno.serve(async (req: Request) => {
       const { data: currentRows, error: cardsError } = await supabase.from("cards")
         .select(fields).eq("active", true).in("id", selectedIds);
       if (cardsError) return json({ status: "failed", error: "catalog_unavailable" }, 503);
-      const byId = new Map((currentRows ?? []).map((card) => [card.id, card] as const));
+      type SelectedCard = Pick<CardRow, "id" | "name" | "name_en" | "photo_url" | "category" | "position_ru" | "tags">;
+      const byId = new Map<string, SelectedCard>(
+        (currentRows ?? []).map((card: SelectedCard): [string, SelectedCard] => [card.id, card]),
+      );
       const verified = selectedIds.map((id) => byId.get(id))
-        .filter((card) => Boolean(card && matchesExplicitIntent(card, prompt)));
+        .filter((card): card is SelectedCard => Boolean(card && matchesExplicitIntent(card, prompt)));
       if (verified.length < 3) {
         return json({ status: "failed", error: "not_enough_cards" }, 422);
       }
