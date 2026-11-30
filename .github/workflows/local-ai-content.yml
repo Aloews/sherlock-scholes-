@@ -13,7 +13,7 @@ on:
       - "supabase/functions/digest-summary/**"
       - "supabase/functions/football-digest/index.ts"
       - "supabase/functions/smart-deck-editorial/index.ts"
-      - "supabase/migrations/20261130180000_local_ai_content_jobs.sql"
+      - "supabase/migrations/**"
 
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       LOCAL_AI_MODEL: qwen2.5:3b
-      LOCAL_AI_MAX_JOBS: "8"
+      LOCAL_AI_MAX_JOBS: "4"
       OLLAMA_HOST: http://127.0.0.1:11434
       OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
     steps:
