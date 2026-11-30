@@ -167,6 +167,7 @@ export function SmartDecksPanel({ onStart }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (!decks.length) { setEditorials({}); return; }
     const candidates = decks.map((deck) => ({
       id: deck.id,
@@ -179,24 +180,37 @@ export function SmartDecksPanel({ onStart }: Props) {
       era: deck.era,
       stats: deck.stats ?? [],
     }));
-    void supabase.functions.invoke('smart-deck-editorial', {
-      body: { language: ru ? 'ru' : 'en', candidates },
-    }).then(({ data, error }) => {
-      if (cancelled) return;
-      if (error || !data || typeof data !== 'object') {
-        setEditorials({});
-        return;
-      }
-      const next: Record<string, SmartDeckEditorial> = {};
-      for (const row of (data.editorials ?? []) as SmartDeckEditorial[]) {
-        if (decks.some((deck) => deck.id === row.id) && row.title && row.hook) next[row.id] = row;
-      }
-      setEditorials(next);
-    }).catch(() => {
-      if (cancelled) return;
-      setEditorials({});
+    const loadEditorials = async () => {
+      const deadline = Date.now() + 10 * 60_000;
+      do {
+        const { data, error } = await supabase.functions.invoke('smart-deck-editorial', {
+          body: { language: ru ? 'ru' : 'en', candidates },
+        });
+        if (cancelled) return;
+        if (error || !data || typeof data !== 'object') {
+          setEditorials({});
+          return;
+        }
+        const next: Record<string, SmartDeckEditorial> = {};
+        for (const row of (data.editorials ?? []) as SmartDeckEditorial[]) {
+          if (decks.some((deck) => deck.id === row.id) && row.title && row.hook) next[row.id] = row;
+        }
+        if (Object.keys(next).length > 0 || data.mode !== 'local-ai-pending') {
+          setEditorials(next);
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 30_000);
+        });
+      } while (!cancelled && Date.now() < deadline);
+    };
+    void loadEditorials().catch(() => {
+      if (!cancelled) setEditorials({});
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [decks, ru]);
 
   const orderedDecks = useMemo(() => [...decks].sort((a, b) =>
