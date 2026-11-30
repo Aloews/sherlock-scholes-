@@ -37,8 +37,8 @@ import { fameFloor, fameStartLevel } from '@/features/game/onboarding';
 import { fetchSquads, formatSquadAsOf, type Squad } from '@/features/game/squads';
 import { filterSquadsByLeagues } from '@/features/game/squadFilters';
 import { trackEvent } from '@/shared/lib/analytics';
-import { getRawInitData, hapticImpact } from '@/shared/lib/telegram';
-import { aiDeckErrorMessage, edgeFunctionErrorCode } from '@/features/decks/aiDeckError';
+import { hapticImpact } from '@/shared/lib/telegram';
+import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { ALL_CONTINENT_FILTERS, type CardCategory, type ContinentFilter } from '@/shared/types/database';
 import {
