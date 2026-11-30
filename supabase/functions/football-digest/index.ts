@@ -311,8 +311,8 @@ interface NewsRow {
   /**
    * Краткое описание из ленты, ЕСЛИ ОНО ЕСТЬ. Не колонка — используется только
    * внутри этого прогона, чтобы решить, для какой заметки суть вообще есть из
-   * чего писать. См. шапку digest_llm_content.sql: без описания суть значила
-   * бы пересказ заголовка заголовком или выдумку.
+   * чего писать. Локальный worker не отправляет в модель заголовок без
+   * содержательного description, чтобы не перефразировать заголовок заголовком.
    */
   description: string | null;
 }
@@ -835,8 +835,9 @@ function silent(sources: Source[], got: unknown[][]): string[] {
  * выключенной модели читатель видит НАЧАЛО САМОЙ СТАТЬИ из RSS, бесплатно и
  * на языке заметки. Пересказ был удобством, а не условием работы.
  *
- * Включается только явно, телом запроса `{"llm": true}` — так его зовёт
- * недельная сборка. Крон раз в десять минут тела не шлёт и модель не трогает.
+ * Сбор RSS и видеозаписей всегда бесплатен и независим от модели. После
+ * записи строк локальный Ollama worker формирует краткие сути и очищает
+ * заголовки роликов асинхронно; этот Edge Function сам не запускает inference.
  */
 async function run(): Promise<Response> {
   const report: Record<string, unknown> = {};
@@ -931,13 +932,9 @@ async function run(): Promise<Response> {
     [...clips.flat(), ...rutubeClips.flat(), ...vkClips.flat()], (row) => row.video_id);
 
   report.news_seen = newsRows.length;
-  // ⚠️ `description` ТЕПЕРЬ КОЛОНКА, И ЕЁ НАДО ПИСАТЬ. Раньше текст заметки
-  // снимался прямо здесь и выбрасывался: он нужен был только чтобы решить,
-  // кому заказывать пересказ. В итоге при ненастроенной модели (а она не
-  // настроена: NEWS_LLM_MODEL пуст, суть есть у 0 заметок из 881) на экран не
-  // доезжало НИЧЕГО, кроме заголовка — хотя первые две строки самой статьи
-  // RSS отдаёт даром и на всех языках сразу. См.
-  // supabase/migrations/news_items_description_and_lead_text.sql.
+  // Keep the source description in PostgreSQL. The local worker uses it as
+  // the only evidence for short summaries; missing descriptions are not sent
+  // for inference and leave the UI's source-backed lead as the fallback.
   const insertedNews = await insert("news_items", "url", newsRows);
   report.news_new = insertedNews.length;
   report.clips_seen = clipRows.length;
