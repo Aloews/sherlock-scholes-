@@ -53,7 +53,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
         try:
-            worker.ollama_chat = lambda *args, **kwargs: "Madrid won. Arsenal drew. The next round will be decisive."
+            worker.ollama_chat = lambda *args, **kwargs: (
+                "Madrid won after a disciplined performance. Arsenal drew in a difficult "
+                "away match. Several European sides advanced to the next round. The coming "
+                "fixtures will decide the group standings."
+            )
             result = make_digest_summary({"lang": "en", "topics": [], "results": []})
             self.assertNotRegex(result["summary"], r"\b\d+\s*[:–-]\s*\d+\b")
         finally:
