@@ -32,6 +32,11 @@ export function aiDeckErrorMessage(code: string, russian: boolean): string {
       ? 'Слишком много запросов подряд. Подожди немного и попробуй снова.'
       : 'Too many requests in a row. Wait a moment and try again.';
   }
+  if (['local_ai_timeout', 'local_ai_unavailable', 'invalid_local_ai_job', 'invalid_local_ai_job_status'].includes(code)) {
+    return russian
+      ? 'Локальная модель занята или временно недоступна. Попробуй ещё раз немного позже.'
+      : 'The local model is busy or temporarily unavailable. Try again shortly.';
+  }
   if (code === 'not_enough_cards') {
     return russian
       ? 'Не найдено достаточно подходящих карточек. Уточни тему, клуб или период.'
