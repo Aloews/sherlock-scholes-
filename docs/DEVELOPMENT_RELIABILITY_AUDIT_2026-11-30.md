@@ -159,3 +159,10 @@ The branch belongs to the separate repository `Aloews/Sherlock`, Draft PR #22, w
 A later query for the hour beginning 2026-11-30 17:31 UTC returned only seven `sherlock-scholes` records and no new `sherlock-game` deployments. The burst had stopped by that check. A review comment was added to PR #22 requiring the branch to remain Draft and changes to be pushed as coherent checkpoints; its implementation and branch were preserved.
 
 Do not use Ignored Build Step as a quota workaround: Vercel documents that canceled builds initiated by that mechanism still count toward deployment quotas and concurrent build slots ([project settings](https://vercel.com/docs/project-configuration/project-settings)).
+
+
+### Exact-SHA Preview attempt and daily quota response
+
+After the cross-repository burst had stopped, one controlled Preview creation was attempted for the unchanged candidate SHA `a93bdc3b41d4a822665d79323827feaf40294159` on branch `work/fd-ui-browser-acceptance-20261129`. Vercel rejected `POST /v13/deployments` before creating a deployment with HTTP `402 payment_required`, code `api-deployments-free-per-day`, message `Resource is limited - try again in 24 hours (more than 100)`, and `retryAfter=86400`. This is direct evidence that the Hobby daily deployment-creation quota is exhausted, in addition to the prior hourly `build-rate-limit` status.
+
+Vercel's official Hobby plan documents 100 deployments created per day and 32 deployments built per 3,600 seconds ([limits](https://vercel.com/docs/limits)). No deployment was created by this request. No retry or alternate CLI path was attempted: the connected tools do not expose an authenticated Vercel CLI session, and a CLI deployment would still create a Vercel deployment subject to the same team quota. The candidate SHA and production environment remain unchanged.
