@@ -6,11 +6,12 @@ notes:
   - "CI and browser evidence below belongs only to the exact candidate SHA recorded for that evidence."
   - "A READY or successful Vercel status is not candidate runtime proof unless the deployment Git SHA matches candidate_sha."
   - "No production database writes or production migrations were performed during this audit."
-  - "Only one project may hold the primary execution slot."
+  - "Shared Vercel Hobby incident on 2026-11-30: a bounded team query for 14:30–16:30 UTC returned 52 deployment records: sherlock-game 49, universal-service-hub 2, sherlock-scholes 1. The busiest rolling 60-minute window contained 50 records (14:34:56–15:22:47 UTC). The 49 sherlock-game records were 49 distinct SHAs on PR #22 branch feat/fd-cloud-backend-rebased; overall outcomes were 16 READY, 35 CANCELED and 1 ERROR. This count is deployment-record volume, not a claim that every cancellation consumed a build slot. Vercel's current Hobby docs state 32 deployments built per 3600 seconds and one concurrent build; PR #22's own Vercel status explicitly reports build-rate-limit. By the later 17:31–18:31 UTC check, only 7 deployment records existed and all were sherlock-scholes; no new sherlock-game deployments were returned, so the storm had stopped. https://vercel.com/docs/limits"
+
   - "Vercel project universal-service-hub is linked to GitHub repository Aloews/russian-dev-projects (main). Its READY Production deployment is SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58 while current main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26; project metadata currently reports live=false. Repository identity is verified, current production/runtime alignment is not."
 
   - "Vercel team plan is Hobby. The PR #456 Vercel status is failure with a build-rate-limit upgrade URL; open_deployments returned no record for the exact candidate SHA."
-  - "The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is not candidate evidence: target is null and its Git SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate a93bdc3b41d4a822665d79323827feaf40294159."
+  - "The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is a Preview (Vercel target=null); its Git SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate a93bdc3b41d4a822665d79323827feaf40294159. The candidate itself has no deployment record."
   - "Production runtime error clusters include two Application exited with code 1 events on /container (last 2026-11-30T16:41:31Z) and one 300-second timeout (last 2026-11-29T19:53:52Z); Hobby retention prevented reading the requested 24-hour runtime logs, so root cause remains unknown."
   - "Read-only production DB snapshot: fd.campaigns=1, teams=4, players=76, season_fixtures=12, player_training_plans=0, player_training_log=0. This is a count snapshot, not a production user-flow test."
   - "Supabase flagged RLS disabled on public.profile_backfill_claim_cursor. Live ACL queries show anon/authenticated/service_role have no direct SELECT/INSERT/UPDATE/DELETE grants; claim_profile_backfill_jobs is SECURITY DEFINER and EXECUTE is granted only to postgres and service_role. Treat as P2 hardening, not confirmed anonymous data exposure; no production DDL was run."
@@ -30,10 +31,18 @@ primary_queue:
         severity: P1
         state: VERIFYING
         dependency: external
-        summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the current PR head, but Vercel has no deployment for that exact SHA; the provider status is blocked by the Hobby build-rate limit and no deployed Telegram/runtime smoke has been performed."
+        summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the current PR head, but Vercel has no deployment for that exact SHA; the provider status is blocked by shared Hobby build capacity, and no deployed Telegram/runtime smoke has been performed."
         evidence: "Candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. GitHub Actions: ci run 46465159620 success; rust-engine run 46465159684 success; fd-ui-browser-e2e run 46465159900 success. Browser job 142011731087 exercised Vite + real Axum API + disposable PostgreSQL and verified database writes/fresh-context reload. Mutation job was skipped because the PR is Draft; voice-check was skipped because no live endpoint was configured. Combined Vercel status is failure and links to the team upgrade URL for build-rate-limit; the team plan is Hobby. No deployment record exists for candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x has target=null and Git SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, so it is not acceptance evidence. Main production is separately READY at dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j for main SHA 467cccf51ccf97283c4005defce397014eb06de5."
         owner: release-auditor
         next_action: "After the Hobby build quota permits a deployment, batch one reviewed build and obtain a Vercel deployment whose metadata Git SHA exactly equals a93bdc3b41d4a822665d79323827feaf40294159 and whose target is preview or production as intended. Then independently verify /dynasty using real Telegram initData, API health, owner isolation and PostgreSQL read-after-write/reload. Do not rerun or deploy intermediate commits to chase status badges."
+      - id: SS-VERCEL-001
+        severity: P1
+        state: REPRODUCED
+        dependency: internal
+        summary: "Shared Vercel Hobby build capacity was consumed during a burst of Git-connected Preview deployments from Aloews/Sherlock PR #22, blocking exact-SHA deploy attempts for Sherlock Scholes."
+        evidence: "Vercel team project query for 2026-11-30 14:30–16:30 UTC returned 52 deployment records (sherlock-game 49, universal-service-hub 2, sherlock-scholes 1); 50 records fell within the busiest rolling 60-minute window. The 49 sherlock-game records were distinct SHAs on feat/fd-cloud-backend-rebased; overall states were 16 READY, 35 CANCELED, 1 ERROR. GitHub PR #22 is Draft and has 98 commits ahead of main; GitHub returned 166 workflow runs for that branch. PR #22 Vercel status itself reports build-rate-limit. Vercel Hobby limits are 32 built deployments per 3600 seconds and one concurrent build. We do not assume every CANCELED deployment consumed a build. A later one-hour query after 17:31 UTC returned only seven sherlock-scholes deployments and no sherlock-game activity, so the burst was no longer active at the time of the later check."
+        owner: release-lead
+        next_action: "Keep PR #22 Draft and its branch stable; batch related corrections into a single checkpoint instead of pushing one commit per small fix. Do not disable deployments or alter the other project's settings automatically. Retry one exact-SHA Preview for PR #456 only after confirming current shared quota is clear and the candidate remains unchanged."
       - id: SS-RUNTIME-001
         severity: P1
         state: OPEN
@@ -66,7 +75,7 @@ primary_queue:
       browser_e2e: "PASS — fd-ui-browser-e2e run 46465159900, job 142011731087, exact candidate SHA; real Chromium + Vite + Axum + disposable PostgreSQL"
       mutation: "NOT VERIFIED — skipped because PR #456 is Draft"
       voice_check: "NOT VERIFIED — skipped because no live endpoint was configured"
-      vercel_status: "FAIL / BLOCKED — Vercel reports build-rate-limit on Hobby; no deployment exists for exact candidate SHA. The READY dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x has target=null and SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, so it cannot satisfy the candidate gate."
+      vercel_status: "FAIL / BLOCKED — Vercel reports build-rate-limit on Hobby; no deployment exists for exact candidate SHA. The READY dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is a Preview (target=null) with SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a; the candidate gate fails only because this SHA differs from a93bdc3b41d4a822665d79323827feaf40294159."
     deployment_evidence:
       production_main: "READY — dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j; target production; SHA 467cccf51ccf97283c4005defce397014eb06de5"
       candidate_preview: "NOT_VERIFIED — no deployment record for exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159; Vercel build-rate-limit blocks a new candidate deployment."
