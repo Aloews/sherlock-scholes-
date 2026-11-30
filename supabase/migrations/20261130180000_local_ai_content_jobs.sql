@@ -106,41 +106,56 @@ security definer
 set search_path = pg_catalog, public
 as $$
 begin
-  update public.local_ai_jobs
-     set status = case when attempt_count >= max_attempts then 'failed' else 'queued' end,
-         error_code = case when attempt_count >= max_attempts then 'worker_lease_expired' else error_code end,
+  -- Keep the queue bounded; finished dedupe records are useful for 30 days.
+  delete from public.local_ai_jobs as old
+   where old.status in ('completed', 'failed')
+     and old.created_at < now() - interval '30 days';
+
+  update public.local_ai_jobs as expired
+     set status = case
+           when expired.attempt_count >= expired.max_attempts then 'failed'
+           else 'queued'
+         end,
+         error_code = case
+           when expired.attempt_count >= expired.max_attempts then 'worker_lease_expired'
+           else expired.error_code
+         end,
          started_at = null,
-         completed_at = case when attempt_count >= max_attempts then now() else null end,
+         completed_at = case
+           when expired.attempt_count >= expired.max_attempts then now()
+           else null
+         end,
          updated_at = now()
-   where status = 'running'
-     and started_at < now() - interval '20 minutes';
+   where expired.status = 'running'
+     and expired.started_at < now() - interval '20 minutes';
 
   return query
   with candidate as (
-    select j.id
-      from public.local_ai_jobs j
-     where j.status = 'queued'
-       and j.attempt_count < j.max_attempts
+    select queued.id
+      from public.local_ai_jobs as queued
+     where queued.status = 'queued'
+       and queued.attempt_count < queued.max_attempts
      order by
-       case j.kind
+       case queued.kind
          when 'smart_deck_build' then 0
          when 'digest_summary' then 1
          when 'smart_deck_editorial' then 2
          when 'digest_news_summary' then 3
          else 4
        end,
-       j.created_at
+       queued.created_at
      for update skip locked
      limit 1
   )
-  update public.local_ai_jobs j
+  update public.local_ai_jobs as claimed
      set status = 'running',
-         attempt_count = j.attempt_count + 1,
+         attempt_count = claimed.attempt_count + 1,
          started_at = now(),
          updated_at = now()
-    from candidate c
-   where j.id = c.id
-  returning j.id, j.kind, j.owner_telegram_id, j.payload, j.attempt_count;
+    from candidate
+   where claimed.id = candidate.id
+  returning claimed.id, claimed.kind, claimed.owner_telegram_id,
+            claimed.payload, claimed.attempt_count;
 end;
 $$;
 
