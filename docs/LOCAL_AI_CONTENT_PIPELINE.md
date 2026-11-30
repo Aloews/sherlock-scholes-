@@ -1,6 +1,6 @@
 # Local AI — football digest and card decks
 
-**Status:** implementation candidate; deployment and production migration are not yet verified.  
+**Status:** code and exact-head CI verified; production deployment, migration, and live inference remain NOT VERIFIED.  
 **Branch:** `feat/local-ai-digest-deck-20261130`.
 
 ## Decision
@@ -69,6 +69,37 @@ Smart Deck editorial copy is also queued locally. The server validates card IDs,
 - Jobs retry at most three times. Failed article/video enrichment is marked as attempted with an empty value so the same bad item is not retried on every five-minute run.
 - Failed digest or deck jobs return a visible error; they are not reported as successfully generated.
 - If the worker is delayed, digest source ingestion still works and the deck/digest UI continues to show its loading/error state rather than invented data.
+
+## Candidate verification — 2026-11-30
+
+**Exact candidate SHA:** `9c89f46106802f216fb3a86f16b49a559d5d68f4`  
+**PR:** [#459](https://github.com/Aloews/sherlock-scholes-/pull/459) (Draft; not merged).
+
+| Gate | Workflow run | Result |
+|---|---:|---|
+| General CI: TypeScript build, frontend tests, translations, Deno Edge Function checks, Python tests | [46490267710](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267710) | PASS |
+| Rust Engine: PostgreSQL migration chain/parity, Clippy, API/lifecycle tests, RLS, release binary | [46490267675](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267675) | PASS |
+| Deck/squad filter regression | [46490267656](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267656) | PASS |
+| Smart Deck intent regression | [46490267593](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267593) | PASS |
+| Player stats SQL regression | [46490267584](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267584) | PASS |
+| Transfer refresh queue regression | [46490267713](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267713) | PASS |
+| Accumulator settlement regression | [46490268025](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490268025) | PASS |
+| Room code concurrency regression | [46490268094](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490268094) | PASS |
+| Room code regression | [46490267685](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267685) | PASS |
+| Dynamic player discovery regression | [46490267607](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267607) | PASS |
+| RPL standings source regression | [46490267837](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267837) | PASS |
+
+The offline worker contract tests passed in the Python CI job; they do not call Ollama and do not prove a live model inference. Mutation testing and the voice check were skipped by their configured workflow conditions, so neither is counted as PASS.
+
+### Still required before users are served by local inference
+
+- [ ] Merge the reviewed code to the default branch.
+- [ ] Apply migrations `20261130180000_local_ai_content_jobs.sql` and `20261130183000_digest_schedule_independent_of_model.sql` through the controlled migration process.
+- [ ] Deploy the changed Edge Functions.
+- [ ] Observe a scheduled worker run that installs/loads `qwen2.5:3b`, claims a real queued job, and writes a result.
+- [ ] Verify a real digest request and a real Telegram-authenticated Smart Deck request, including PostgreSQL read-after-write and owner isolation.
+
+No deployment, migration, production write, or live inference was performed by the PR verification above.
 
 ## Verification required before production
 
