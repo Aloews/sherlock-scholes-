@@ -24,9 +24,13 @@ Deno.serve(async (req: Request) => {
 
   try {
     let lang = "ru";
+    let requestId = crypto.randomUUID();
     try {
       const body = await req.json();
       if (typeof body?.lang === "string") lang = body.lang;
+      if (typeof body?.request_id === "string" && /^[a-zA-Z0-9-]{8,80}$/.test(body.request_id)) {
+        requestId = body.request_id;
+      }
     } catch {
       // An omitted body defaults to Russian, matching the prior endpoint.
     }
@@ -87,7 +91,7 @@ Deno.serve(async (req: Request) => {
     const { data: jobId, error: enqueueError } = await db.rpc("enqueue_local_ai_job", {
       p_kind: "digest_summary",
       p_owner_telegram_id: null,
-      p_dedupe_key: dedupeKey,
+      p_dedupe_key: `${dedupeKey}:${requestId}`,
       p_payload: { lang, cache_key: cacheKey, topics, results },
     });
     if (enqueueError || !jobId) {
