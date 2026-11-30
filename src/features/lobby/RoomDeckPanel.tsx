@@ -17,6 +17,7 @@ import { OptionRow } from '@/shared/ui/OptionRow';
 import { SelectRow } from '@/shared/ui/SelectRow';
 import { hapticImpact } from '@/shared/lib/telegram';
 import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
+import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { fetchSquads, formatSquadAsOf, type Squad } from '@/features/game/squads';
 import { filterSquadsByLeagues, reconcileSquadSelection } from '@/features/game/squadFilters';
@@ -208,10 +209,9 @@ export function RoomDeckPanel({ filter, count, isHost, failed, onChange }: Props
           ? `Готово: ${resolved.cardCount} карточек`
           : `Ready: ${resolved.cardCount} cards`
       ));
-    } catch {
-      setDeckPromptError(i18n.language.startsWith('ru')
-        ? 'Не удалось собрать колоду. Попробуй ещё раз.'
-        : 'Could not build the deck. Try again.');
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      setDeckPromptError(aiDeckErrorMessage(code, i18n.language.startsWith('ru')));
     } finally {
       setBuildingDeck(false);
     }
