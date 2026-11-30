@@ -220,7 +220,7 @@ Deno.serve(async (req: Request) => {
     // Queue the already server-validated editorial facts for local Ollama.
     // The local worker caches the result for six hours; if it is still pending,
     // the UI keeps deterministic copy and can retry on its next refresh.
-    const { data: recentGenerations, error: limiterError } = await supabase
+    const { count: recentGenerations, error: limiterError } = await supabase
       .from("smart_deck_editorial_cache")
       .select("cache_key", { count: "exact", head: true })
       .gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
@@ -241,7 +241,7 @@ Deno.serve(async (req: Request) => {
     const { data: jobId, error: enqueueError } = await supabase.rpc("enqueue_local_ai_job", {
       p_kind: "smart_deck_editorial",
       p_owner_telegram_id: null,
-      p_dedupe_key: `deck-editorial:${cacheKey}`,
+      p_dedupe_key: `deck-editorial:${cacheKey}:${Math.floor(Date.now() / WINDOW_MS)}` ,
       p_payload: {
         cache_key: cacheKey,
         language,
