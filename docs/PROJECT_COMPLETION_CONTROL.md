@@ -3,7 +3,7 @@
 Status: active operating standard, initial rollout.
 Owner: repository maintainer.
 Scope: all Aloews product repositories; this repository is the first integration target.
-Last inventory review: 2026-11-29. Runtime and CI evidence must be refreshed before any status is promoted.
+Last inventory review: 2026-11-30. Runtime and CI evidence must be refreshed before any status is promoted.
 
 ## Mission
 
@@ -54,6 +54,8 @@ If a fix fails, return to OPEN with new evidence. BLOCKED_EXTERNAL requires the 
 - Parallel work only for non-overlapping files/contracts with explicit integration ownership.
 - At most one integration/release candidate per project.
 - Do not start a second vertical slice until the first is accepted or formally blocked by an external dependency with a documented safe stopping point.
+- Do not create a replacement PR for an existing objective. Extend the canonical candidate or close/supersede it explicitly after preserving its useful changes.
+- Avoid stacked PRs for release-critical work. A candidate intended for main must target main, or its dependency chain and merge order must be explicit and tested.
 
 ## Agent responsibilities
 
@@ -63,7 +65,7 @@ If a fix fails, return to OPEN with new evidence. BLOCKED_EXTERNAL requires the 
 - **Fix owner:** resolve reproduced defects without disabling gates.
 - **Release auditor:** verify the exact candidate SHA, CI run/job logs, runtime, deployed URL, API behavior, database writes/reads, and user flow. Reject unsupported claims.
 
-Agent handoff must include repository, branch, base SHA, candidate SHA, changed paths, commands/results, known failures, and next action. Do not hand off only a narrative summary.
+Agent handoff must include repository, branch, base SHA, candidate SHA, changed paths, commands/results, known failures, and next action. Do not hand off only a narrative summary. Delegate read-only reviews or non-overlapping tasks; one accountable owner integrates the result.
 
 ## Quality gates
 
@@ -81,6 +83,15 @@ A release candidate must pass all applicable gates:
 10. **Evidence bundle:** commands, logs, SHA, run IDs, deployment ID/URL, API observations, and persistence observations are recorded.
 
 A gate may be marked NOT APPLICABLE only with a written reason. Missing evidence is NOT VERIFIED, never PASS.
+
+### Evidence identity and freshness
+
+- Treat the candidate SHA as the immutable identity of an acceptance attempt. A later commit invalidates all checks that did not run against that later SHA; do not carry green results forward from a parent or sibling commit.
+- Record each check by workflow name, run ID, conclusion, and exact SHA. Record skipped jobs separately; skipped is NOT VERIFIED, not PASS.
+- Separate at least four evidence layers: code/CI, disposable-database integration, deployed Preview/production runtime, and production persistence. Passing one layer does not imply another.
+- A Git provider status check is not deployment evidence. For Vercel, inspect the deployment record and verify that its Git commit SHA equals the candidate SHA, its state is READY, and its environment target is the intended Preview or Production target. A READY deployment for a different SHA, a deployment with no target, a canceled deployment, or a green status linked to a different commit does not satisfy the candidate deployment gate.
+- Do not infer production readiness from a preview build, a schema migration, a local smoke test, or a successful CI database fixture. State the environment and identity provider used by each test.
+- When a build quota or deployment provider blocks the candidate, record it as an external blocker with the provider's observed response. Do not spend deployment capacity on every commit: batch a reviewed release candidate and deploy once the code gates are stable.
 
 ## Definition of project completion
 
