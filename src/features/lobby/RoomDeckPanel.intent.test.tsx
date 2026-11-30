@@ -169,6 +169,7 @@ describe('AI deck intent in the room lobby', () => {
         language: 'ru',
         init_data: 'signed-init-data',
         current_card_ids: [],
+        target_card_count: 100,
       }),
     });
     expect((await screen.findByRole('status')).textContent).toContain('Готово');
