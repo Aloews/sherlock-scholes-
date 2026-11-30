@@ -17,7 +17,12 @@ export async function edgeFunctionErrorCode(error: unknown): Promise<string> {
 }
 
 export function aiDeckErrorMessage(code: string, russian: boolean): string {
-  if (['auth', 'telegram_auth_required', 'telegram_auth_invalid'].includes(code)) {
+  if (code === 'telegram_auth_required') {
+    return russian
+      ? 'Открой приложение через Telegram.'
+      : 'Open the app through Telegram.';
+  }
+  if (['auth', 'telegram_auth_invalid'].includes(code)) {
     return russian
       ? 'Не удалось подтвердить данные Telegram. Закрой и заново открой приложение через Telegram.'
       : 'Could not verify Telegram data. Close and reopen the app through Telegram.';
