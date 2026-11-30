@@ -176,7 +176,7 @@ Deno.serve(async (req: Request) => {
       if (cardsError) return json({ status: "failed", error: "catalog_unavailable" }, 503);
       const byId = new Map((currentRows ?? []).map((card) => [card.id, card] as const));
       const verified = selectedIds.map((id) => byId.get(id))
-        .filter((card): card is CardRow => Boolean(card && matchesExplicitIntent(card, prompt)));
+        .filter((card) => Boolean(card && matchesExplicitIntent(card, prompt)));
       if (verified.length < 3) {
         return json({ status: "failed", error: "not_enough_cards" }, 422);
       }
