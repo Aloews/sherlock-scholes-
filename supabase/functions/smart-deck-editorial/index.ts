@@ -34,13 +34,6 @@ interface CardDbRow {
   legend_career: { clubs?: Array<{ club?: string; years?: string }> } | null;
 }
 interface NewsDbRow { title: string; url: string; source: string; published_at: string; description?: string | null; summary_short?: string | null }
-interface Editorial {
-  id: string;
-  title: string;
-  hook: string;
-  why: string;
-  rank: number;
-}
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
