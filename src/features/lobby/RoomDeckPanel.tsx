@@ -16,7 +16,7 @@ import { Chip } from '@/shared/ui/Chip';
 import { OptionRow } from '@/shared/ui/OptionRow';
 import { SelectRow } from '@/shared/ui/SelectRow';
 import { hapticImpact } from '@/shared/lib/telegram';
-import { supabase } from '@/shared/lib/supabase';
+import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { fetchSquads, formatSquadAsOf, type Squad } from '@/features/game/squads';
 import { filterSquadsByLeagues, reconcileSquadSelection } from '@/features/game/squadFilters';
