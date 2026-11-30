@@ -164,7 +164,10 @@ def make_news_summary(payload: dict[str, Any]) -> str:
         "description": str(payload.get("description") or "")[:5000],
     }, ensure_ascii=False)
     text = ollama_chat(system, user, num_predict=180)
-    return text[:700].strip()
+    summary = text[:700].strip()
+    if len(summary) < 20:
+        raise ValueError("news_summary_too_short")
+    return summary
 
 
 def make_clip_title(payload: dict[str, Any]) -> str:
