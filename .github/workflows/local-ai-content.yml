@@ -1,6 +1,18 @@
 name: local-ai-content
 
 on:
+  push:
+    branches:
+      - feat/local-ai-digest-deck-20261130
+    paths:
+      - ".github/scripts/local_content_ai_worker.py"
+      - ".github/scripts/test_local_content_ai_worker.py"
+      - ".github/workflows/local-ai-content.yml"
+      - "supabase/functions/smart-deck-builder/**"
+      - "supabase/functions/digest-summary/**"
+      - "supabase/functions/football-digest/index.ts"
+      - "supabase/functions/smart-deck-editorial/index.ts"
+      - "supabase/migrations/**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch: {}
