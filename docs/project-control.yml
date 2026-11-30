@@ -7,6 +7,8 @@ notes:
   - "A READY or successful Vercel status is not candidate runtime proof unless the deployment Git SHA matches candidate_sha."
   - "No production database writes or production migrations were performed during this audit."
   - "Only one project may hold the primary execution slot."
+  - "Vercel project universal-service-hub is linked to GitHub repository Aloews/russian-dev-projects (main). Its READY Production deployment is SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58 while current main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26; project metadata currently reports live=false. Repository identity is verified, current production/runtime alignment is not."
+
   - "Vercel team plan is Hobby. The PR #456 Vercel status is failure with a build-rate-limit upgrade URL; open_deployments returned no record for the exact candidate SHA."
   - "The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is not candidate evidence: target is null and its Git SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate a93bdc3b41d4a822665d79323827feaf40294159."
   - "Production runtime error clusters include two Application exited with code 1 events on /container (last 2026-11-30T16:41:31Z) and one 300-second timeout (last 2026-11-29T19:53:52Z); Hobby retention prevented reading the requested 24-hour runtime logs, so root cause remains unknown."
@@ -96,9 +98,9 @@ primary_queue:
     acceptance_evidence: NOT_VERIFIED
     last_audited_at: null
   - project_id: universal-service-hub
-    repository: null
-    default_branch: null
-    production_url: null
+    repository: Aloews/russian-dev-projects
+    default_branch: main
+    production_url: https://universal-service-hub-aloews-projects.vercel.app
     status: DISCOVERY
     priority: P2
     objective: "Prove one autonomous task lifecycle from intake through isolated execution, independent verification, checkpoint, recovery, and delivery."
@@ -107,14 +109,14 @@ primary_queue:
       - id: USH-AUDIT-001
         severity: P1
         state: OPEN
-        summary: "Canonical repository mapping and current runtime evidence are not established in this registry."
-        evidence: null
+        summary: "Canonical repository is confirmed, but production deployment is behind the current main SHA and project metadata reports live=false; actual Hub runtime and task lifecycle remain unverified."
+        evidence: "Vercel project prj_Dim2V1HqrSbyoQKW7qcrkCQSpPCA is linked to Aloews/russian-dev-projects. GitHub main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26. Latest Vercel Production deployment dpl_BDVM2e57JUqKqEQDCtQhjmeRLELi is READY but runs older SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58; Vercel project metadata says live=false. This inventory confirms repo identity only, not Hub functionality."
         owner: release-auditor
-        next_action: "Identify the canonical Hub repository from actual project files; do not assume Aloews/full is the Hub."
-    next_action: "Resolve canonical repository and perform reality audit."
+        next_action: "Audit Aloews/russian-dev-projects at exact main SHA, reconcile the Vercel deployment, then prove one task from intake through isolated execution, independent verification, checkpoint, recovery, and delivered output. Do not infer the Hub is Aloews/full."
+    next_action: "Audit the confirmed canonical repository and prove one exact-SHA task lifecycle."
     candidate_sha: null
     ci_evidence: NOT_VERIFIED
-    runtime_evidence: NOT_VERIFIED
+    runtime_evidence: "NOT_VERIFIED — latest READY production deployment is SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58, while current main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26; Vercel project metadata reports live=false."
     persistence_evidence: NOT_VERIFIED
     acceptance_evidence: NOT_VERIFIED
     last_audited_at: null
