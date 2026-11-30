@@ -17,6 +17,11 @@ describe('AI deck errors', () => {
     expect(aiDeckErrorMessage('telegram_auth_invalid', true)).toContain('заново открой');
   });
 
+  it('explains local model timeout and queue failures', () => {
+    expect(aiDeckErrorMessage('local_ai_timeout', true)).toContain('Локальная модель');
+    expect(aiDeckErrorMessage('local_ai_unavailable', false)).toContain('local model');
+  });
+
   it('keeps provider and catalog errors actionable without exposing internal details', () => {
     expect(aiDeckErrorMessage('catalog_unavailable', true)).toContain('временно недоступен');
     expect(aiDeckErrorMessage('player_lookup_unavailable', true)).toContain('временно недоступен');
