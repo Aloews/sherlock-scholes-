@@ -166,3 +166,18 @@ Do not use Ignored Build Step as a quota workaround: Vercel documents that cance
 After the cross-repository burst had stopped, one controlled Preview creation was attempted for the unchanged candidate SHA `a93bdc3b41d4a822665d79323827feaf40294159` on branch `work/fd-ui-browser-acceptance-20261129`. Vercel rejected `POST /v13/deployments` before creating a deployment with HTTP `402 payment_required`, code `api-deployments-free-per-day`, message `Resource is limited - try again in 24 hours (more than 100)`, and `retryAfter=86400`. This is direct evidence that the Hobby daily deployment-creation quota is exhausted, in addition to the prior hourly `build-rate-limit` status.
 
 Vercel's official Hobby plan documents 100 deployments created per day and 32 deployments built per 3,600 seconds ([limits](https://vercel.com/docs/limits)). No deployment was created by this request. No retry or alternate CLI path was attempted: the connected tools do not expose an authenticated Vercel CLI session, and a CLI deployment would still create a Vercel deployment subject to the same team quota. The candidate SHA and production environment remain unchanged.
+
+
+
+### Current Production smoke and Preview environment-timing diagnosis — 2026-11-30 18:39 UTC
+
+The production alias `https://sherlock-scholes.vercel.app` was fetched through the Vercel connector:
+- `GET /health/live` → HTTP 200, `{"service":"football-dynasty","status":"ok"}`.
+- `GET /health/ready` → HTTP 200, `{"database":"ok","status":"ready"}`.
+- `GET /api/v1/campaigns` without Telegram initData → HTTP 401, `telegram_auth_required` (expected auth rejection, not an authenticated user-flow test).
+
+The old Preview deployment `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x` (SHA `7d6d18dcac838b3ce3c1409be79c967777e4a98a`) returned HTTP 500 `FUNCTION_INVOCATION_FAILED` from `/health/ready`; its runtime log at `2026-11-30T18:39:13.379Z` says `Application exited with code 1`. The deployment was created at `2026-11-30T16:33:31.796Z`. The branch-specific Preview `FD_DATABASE_URL` variable for `work/fd-ui-browser-acceptance-20261129` was created at `2026-11-30T16:35:22.041Z`, 110.245 seconds later. `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING` are Production-only; `FD_ALLOWED_ORIGIN` already existed for Preview.
+
+Rust `Config::from_env()` resolves the database URL from `FD_DATABASE_URL`, `POSTGRES_URL`, or `POSTGRES_URL_NON_POOLING` and returns an error if none is present. Vercel's official documentation confirms environment-variable changes do not apply retroactively to prior deployments; only new deployments receive the updated values ([environment-variable docs](https://vercel.com/docs/environment-variables), [managing variables](https://vercel.com/docs/environment-variables/managing-environment-variables)). The timestamps, scope inventory, Rust configuration, and exit log strongly indicate the old Preview started before its DB URL was available. This is a high-confidence configuration diagnosis, not a recovered application stack trace. Validate it through one new candidate Preview after the daily quota reset.
+
+No production DB write, migration, environment secret read, or Production redeployment was performed. Secret values were not decrypted.
