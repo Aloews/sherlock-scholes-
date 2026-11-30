@@ -88,22 +88,47 @@ Deno.serve(async (req: Request) => {
     // Edge Function never calls a hosted model or accepts model output from
     // the browser.
     const dedupeKey = `digest-summary:${lang}:${cacheKey}`;
-    const { data: jobId, error: enqueueError } = await db.rpc("enqueue_local_ai_job", {
-      p_kind: "digest_summary",
-      p_owner_telegram_id: null,
-      p_dedupe_key: `${dedupeKey}:${requestId}`,
-      p_payload: { lang, cache_key: cacheKey, topics, results },
-    });
-    if (enqueueError || !jobId) {
-      console.error("[digest-summary] local queue failed", enqueueError?.message ?? "missing job id");
+    const payload = { lang, cache_key: cacheKey, topics, results };
+    const enqueue = async (key: string) => {
+      const result = await db.rpc("enqueue_local_ai_job", {
+        p_kind: "digest_summary",
+        p_owner_telegram_id: null,
+        p_dedupe_key: key,
+        p_payload: payload,
+      });
+      return result;
+    };
+
+    // Everyone viewing the same language/source snapshot shares one local
+    // inference job. A fresh request ID is used only to create a deliberate
+    // retry after the shared job has reached a terminal failure.
+    let queued = await enqueue(dedupeKey);
+    if (queued.error || !queued.data) {
+      console.error("[digest-summary] local queue failed", queued.error?.message ?? "missing job id");
       return json({ error: "local_ai_unavailable" }, 503);
     }
-    const { data: jobState, error: stateError } = await db.from("local_ai_jobs")
+    let jobId = queued.data as string;
+    let { data: jobState, error: stateError } = await db.from("local_ai_jobs")
       .select("status")
       .eq("id", jobId)
       .maybeSingle();
-    if (stateError) return json({ error: "local_ai_status_unavailable" }, 503);
-    if (jobState?.status === "failed") return json({ status: "failed" }, 502);
+    if (stateError || !jobState) return json({ error: "local_ai_status_unavailable" }, 503);
+
+    if (jobState.status === "failed") {
+      queued = await enqueue(`${dedupeKey}:retry:${requestId}`);
+      if (queued.error || !queued.data) {
+        console.error("[digest-summary] local retry enqueue failed", queued.error?.message ?? "missing job id");
+        return json({ error: "local_ai_unavailable" }, 503);
+      }
+      jobId = queued.data as string;
+      const retryState = await db.from("local_ai_jobs")
+        .select("status")
+        .eq("id", jobId)
+        .maybeSingle();
+      if (retryState.error || !retryState.data) return json({ error: "local_ai_status_unavailable" }, 503);
+      jobState = retryState.data;
+    }
+    if (jobState.status === "failed") return json({ status: "failed" }, 502);
 
     return json({
       status: "pending",
