@@ -297,7 +297,32 @@ Deno.serve(async (req: Request) => {
       const score = terms.reduce((sum, term) => sum + (text.includes(term) ? 1 : 0), 0);
       return { card, score };
     }).sort((a, b) => b.score - a.score || (b.card.fame ?? -1) - (a.card.fame ?? -1));
-    const modelCatalog = ranked.slice(0, 120).map(({ card }) => card);
+    const currentSet = new Set(currentIds);
+    const currentCatalog = catalog.filter((card) => currentSet.has(card.id));
+    const rankedCatalog = ranked
+      .filter(({ card }) => !currentSet.has(card.id))
+      .slice(0, 100)
+      .map(({ card }) => card);
+    // Keep an edit request's current cards in the allowlist. Compact the
+    // model context to canonical identifiers and relevant football metadata;
+    // photos and unused fields are fetched again only after selection.
+    const modelCatalog = [
+      ...currentCatalog,
+      ...rankedCatalog,
+    ].slice(0, 100).map((card) => ({
+      id: card.id,
+      name: card.name,
+      name_en: card.name_en,
+      category: card.category,
+      country: card.country,
+      position_ru: card.position_ru,
+      fame: card.fame,
+      tags: (card.tags ?? []).slice(0, 8),
+      legend_career: {
+        clubs: (card.legend_career?.clubs ?? []).slice(0, 3)
+          .map((club) => ({ club: club.club, years: club.years })),
+      },
+    }));
     if (modelCatalog.length < 3) return json({ error: "not_enough_cards" }, 422);
 
     const { data: jobId, error: enqueueError } = await supabase.rpc("enqueue_local_ai_job", {
