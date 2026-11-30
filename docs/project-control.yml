@@ -22,7 +22,7 @@ primary_queue:
       - id: SS-VERIFY-001
         severity: P1
         state: VERIFYING
-        dependency: external_and_internal
+        dependency: external
         summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the current PR head, but no Vercel deployment record has been verified for that exact SHA and no deployed Telegram/runtime smoke has been performed."
         evidence: "Candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. GitHub Actions: ci run 46465159620 success; rust-engine run 46465159684 success; fd-ui-browser-e2e run 46465159900 success. Browser job 142011731087 exercised Vite + real Axum API + disposable PostgreSQL and verified database writes/fresh-context reload. Mutation job was skipped because the PR is Draft; voice-check was skipped because no live endpoint was configured. Current Vercel status links to deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x, but its deployment metadata identifies SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. No deployment record for the candidate SHA was returned. Main production is separately READY at dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j for main SHA 467cccf51ccf97283c4005defce397014eb06de5."
         owner: release-auditor
