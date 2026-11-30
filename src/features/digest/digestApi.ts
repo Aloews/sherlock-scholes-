@@ -226,23 +226,30 @@ export type DigestSummary =
   | { status: 'refused' };
 
 export async function fetchDigestSummary(lang: string): Promise<LoadState<DigestSummary>> {
-  const { data, error } = await supabase.functions.invoke('digest-summary', {
-    body: { lang },
-  });
-  if (error) {
-    console.error('[digest] digest-summary failed:', error.message);
-    return failed('invoke_failed');
-  }
-  if (data?.status === 'no_topics') return ok({ status: 'no_topics' });
-  if (data?.status === 'refused') return ok({ status: 'refused' });
-  if (typeof data?.summary !== 'string' || !data.summary) return failed('malformed');
+  const deadline = Date.now() + 12 * 60_000;
+  do {
+    const { data, error } = await supabase.functions.invoke('digest-summary', {
+      body: { lang },
+    });
+    if (error) {
+      console.error('[digest] local digest-summary failed:', error.message);
+      return failed('invoke_failed');
+    }
+    if (data?.status === 'no_topics') return ok({ status: 'no_topics' });
+    if (data?.status === 'refused') return ok({ status: 'refused' });
+    if (typeof data?.summary === 'string' && data.summary) {
+      return ok({
+        status: 'ok',
+        summary: data.summary as string,
+        cached: Boolean(data.cached),
+        generatedAt: (data.generated_at as string) ?? new Date().toISOString(),
+      });
+    }
+    if (data?.status !== 'pending') return failed('malformed');
+    await new Promise((resolve) => window.setTimeout(resolve, 4_000));
+  } while (Date.now() < deadline);
 
-  return ok({
-    status: 'ok',
-    summary: data.summary as string,
-    cached: Boolean(data.cached),
-    generatedAt: (data.generated_at as string) ?? new Date().toISOString(),
-  });
+  return failed('local_ai_timeout');
 }
 
 /**
