@@ -265,7 +265,13 @@ Deno.serve(async (req: Request) => {
     let catalog = await loadCatalog(supabase, prompt, [...discoveredCardIds, ...currentIds], targetCardCount);
     if (discoveryConstrained) {
       const discoveredIds = new Set(discoveredCardIds);
-      catalog = catalog.filter((card) => discoveredIds.has(card.id));
+      const currentIdSet = new Set(currentIds);
+      // A prompt that adds a source-discovered player must not silently erase
+      // the manager's existing deck. Existing IDs remain canonical and are
+      // still subject to the same category/position validation below.
+      catalog = catalog.filter((card) =>
+        discoveredIds.has(card.id) || currentIdSet.has(card.id)
+      );
     }
     if (catalog.length < 3) return json({ error: "catalog_unavailable" }, 503);
 
