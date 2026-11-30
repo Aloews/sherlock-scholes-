@@ -253,6 +253,13 @@ Deno.serve(async (req: Request) => {
       console.error("[smart-deck-editorial] local queue failed", enqueueError?.message ?? "missing job id");
       return json({ editorials: {}, mode: "deterministic" });
     }
+    const { data: jobState, error: stateError } = await supabase.from("local_ai_jobs")
+      .select("status")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (stateError || jobState?.status === "failed") {
+      return json({ editorials: {}, mode: "deterministic" });
+    }
     return json({ editorials: {}, mode: "local-ai-pending", job_id: jobId });
   } catch (error) {
     console.error("[smart-deck-editorial] failed", error instanceof Error ? error.message : "unknown");
