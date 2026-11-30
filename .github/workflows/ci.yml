@@ -152,6 +152,9 @@ jobs:
       - name: Pytest (offline property suite)
         run: python -m pytest -q
 
+      - name: Local AI worker contract tests (offline, no model)
+        run: python ../.github/scripts/test_local_content_ai_worker.py
+
       # The other scraper tests print ok/FAIL and exit 1, so pytest walks past
       # them and this job went green while any of them could be failing. Run
       # them the way they are meant to be run, and fail the job if any does.
