@@ -67,18 +67,8 @@ begin
      where dedupe_key = p_dedupe_key
      for update;
     if found then
-      if v_status = 'failed' then
-        update public.local_ai_jobs
-           set status = 'queued',
-               payload = p_payload,
-               result = null,
-               attempt_count = 0,
-               error_code = null,
-               started_at = null,
-               completed_at = null,
-               updated_at = now()
-         where id = v_id;
-      end if;
+      -- A terminal result is not silently retried by a client polling the same
+      -- dedupe key. A deliberate retry must use a new key/window.
       return v_id;
     end if;
   end if;
