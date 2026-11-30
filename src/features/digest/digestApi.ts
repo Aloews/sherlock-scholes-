@@ -237,6 +237,7 @@ export async function fetchDigestSummary(lang: string): Promise<LoadState<Digest
     }
     if (data?.status === 'no_topics') return ok({ status: 'no_topics' });
     if (data?.status === 'refused') return ok({ status: 'refused' });
+    if (data?.status === 'failed') return failed('local_ai_failed');
     if (typeof data?.summary === 'string' && data.summary) {
       return ok({
         status: 'ok',
