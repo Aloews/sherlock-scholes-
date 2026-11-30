@@ -56,7 +56,7 @@ primary_queue:
         evidence: "Main docs/MAP.md still contains earlier FD-UI-01/02 NOT VERIFIED sections and a stale data scoreboard dated 2026-11-07. The PR #456 map edit refers to an earlier candidate SHA f9030d273fed06e018bb9511362cff3947e1c2a7 rather than the current head a93bdc3b41d4a822665d79323827feaf40294159. docs/football-dynasty/IMPLEMENTATION_PLAN.md says production migration/deployment have not been run from that PR, while docs/MAP.md records production schema migrations 0014-0017 as applied on 2026-11-28; both may be true for different scopes, but the distinction is not consistently surfaced. Root README.md and ROADMAP.md still describe the early Alias MVP and omit the current product areas."
         owner: engineering-lead
         next_action: "After closing the FD-UI runtime gate, reconcile the map into one dated status table with separate code, disposable-DB, production-schema, preview-runtime, and production-runtime columns; mark old snapshots historical; refresh root README/ROADMAP or clearly point them to the canonical map."
-    next_action: "Resolve exact-SHA deployment and independent runtime acceptance for PR #456; preserve scope lock and defer FD-UI-03."
+    next_action: "Investigate and reproduce the production /container exit/timeout first. Then, when the Hobby build-rate limit permits, batch one deployment for the exact PR #456 SHA and independently verify real Telegram authentication, API health, owner isolation, and PostgreSQL read-after-write/reload. Preserve scope lock and defer FD-UI-03."
     candidate_sha: a93bdc3b41d4a822665d79323827feaf40294159
     ci_evidence:
       frontend_and_general_ci: "PASS — ci run 46465159620, exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159"
