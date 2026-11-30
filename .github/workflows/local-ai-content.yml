@@ -43,7 +43,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-      LOCAL_AI_MODEL: qwen2.5:1.5b
+      LOCAL_AI_MODEL: qwen2.5:3b
       LOCAL_AI_MAX_JOBS: "8"
       OLLAMA_HOST: http://127.0.0.1:11434
       OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ollama-models
-          key: ollama-qwen2.5-1.5b-linux-v1
+          key: ollama-qwen2.5-3b-linux-v1
 
       - name: Install Ollama runtime
         run: |
