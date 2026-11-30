@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
     const resultsKey = results.map((r) =>
       `${r.sport_key}:${r.home_team}${r.home_score}-${r.away_score}${r.away_team}`
     ).join("|");
-    const cacheKey = `${topicsKey}#${resultsKey}`;
+    const cacheKey = `local-qwen25-3b-v1#${topicsKey}#${resultsKey}`;
 
     const cached = await db.from("digest_summary")
       .select("summary,model,generated_at,topics_key")
