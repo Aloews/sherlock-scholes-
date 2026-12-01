@@ -83,9 +83,9 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
             call("profile_backfill_jobs",{
                 "select":"id,attempts,max_attempts",
                 "status":"eq.pending",
+                "id":"gt.0",
                 "order":"id.asc",
                 "limit":"500",
-                "offset":"0",
             }),
         ])
         rpc_mock.assert_not_called()
@@ -109,9 +109,9 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
         self.assertEqual(request_mock.call_args_list[2],call("profile_backfill_jobs",{
             "select":"id,attempts,max_attempts",
             "status":"eq.pending",
+            "id":"gt.500",
             "order":"id.asc",
             "limit":"500",
-            "offset":"500",
         }))
         rpc_mock.assert_not_called()
 
