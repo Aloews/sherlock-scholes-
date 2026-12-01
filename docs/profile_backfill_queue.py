@@ -216,15 +216,45 @@ def repair_zero_attempt_pending_jobs(limit=500):
     return len(updated)
 
 
-def enqueue_if_queue_empty(limit):
-    """Do not run the expensive enqueue RPC while work is already queued."""
-    backlog=request("profile_backfill_jobs",{
+def has_claimable_backfill_work(page_size=500):
+    """Return whether a running task or retry-budget-eligible pending task exists."""
+    running=request("profile_backfill_jobs",{
         "select":"id",
-        "status":"in.(pending,running)",
+        "status":"eq.running",
         "limit":"1",
     })
-    if backlog:
-        print("Skip queue refill: pending/running work already exists; drain it first.")
+    if running:
+        return True
+
+    # PostgREST filters compare a column to a literal, not to another column.
+    # Page pending tasks and compare attempts with each row's own max_attempts.
+    # This avoids letting exhausted-but-still-pending legacy rows block refills.
+    offset=0
+    while True:
+        pending=request("profile_backfill_jobs",{
+            "select":"id,attempts,max_attempts",
+            "status":"eq.pending",
+            "order":"id.asc",
+            "limit":str(page_size),
+            "offset":str(offset),
+        })
+        for row in pending:
+            try:
+                attempts=int(row["attempts"])
+                max_attempts=int(row["max_attempts"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing valid retry counters")
+            if attempts < max_attempts:
+                return True
+        if len(pending) < page_size:
+            return False
+        offset += page_size
+
+
+def enqueue_if_queue_empty(limit):
+    """Refill only when no running or retry-budget-eligible pending task exists."""
+    if has_claimable_backfill_work():
+        print("Skip queue refill: claimable/running work already exists; drain it first.")
         return 0
     return rpc("enqueue_profile_backfill_jobs",{"p_limit":limit})
 
@@ -364,8 +394,8 @@ def main():
     args=parser.parse_args()
     if not os.environ.get("SUPABASE_URL") or not os.environ.get("SUPABASE_KEY"):
         parser.error("SUPABASE_URL and SUPABASE_KEY are required")
-    if not 1 <= args.enqueue_limit <= 100000:
-        parser.error("--enqueue-limit must be between 1 and 100000")
+    if not 1 <= args.enqueue_limit <= 1000:
+        parser.error("--enqueue-limit must be between 1 and 1000")
     if not 1 <= args.batch_size <= 20 or not 1 <= args.max_jobs <= 500:
         parser.error("--batch-size must be 1..20 and --max-jobs must be 1..500")
     repaired=repair_zero_attempt_pending_jobs()
