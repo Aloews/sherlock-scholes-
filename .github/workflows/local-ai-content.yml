@@ -4,16 +4,6 @@ on:
   push:
     branches:
       - main
-      - feat/local-ai-digest-deck-20261130
-    paths:
-      - ".github/scripts/local_content_ai_worker.py"
-      - ".github/scripts/test_local_content_ai_worker.py"
-      - ".github/workflows/local-ai-content.yml"
-      - "supabase/functions/smart-deck-builder/**"
-      - "supabase/functions/digest-summary/**"
-      - "supabase/functions/football-digest/index.ts"
-      - "supabase/functions/smart-deck-editorial/index.ts"
-      - "supabase/migrations/**"
   pull_request:
     branches:
       - main
@@ -36,6 +26,7 @@ concurrency:
 
 jobs:
   unit-tests:
+    if: ${{ github.event_name != 'schedule' || vars.LOCAL_AI_WORKER_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -102,7 +93,7 @@ jobs:
         run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
   watch:
     needs: [unit-tests, process]
-    if: always()
+    if: ${{ always() && (github.event_name != 'schedule' || vars.LOCAL_AI_WORKER_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - name: Fail the scheduled worker on a failed job
