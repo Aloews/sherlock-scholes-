@@ -89,6 +89,10 @@ describe('сторож у прогонов по расписанию', () => {
     expect(profile, 'profile workflow не найден').toBeDefined();
     expect(market, 'market-value workflow не найден').toBeDefined();
     expect(profile!.src).not.toContain("      - '.github/workflows/player-profile-data.yml'");
+    // Push/PR tests must not queue behind a long-running production scrape.
+    expect(profile!.src).toContain('github.run_id');
+    expect(profile!.src).toContain("github.event_name == 'workflow_dispatch'");
+    expect(market!.src).toContain('group: player-profile-data-live');
     // Code validation must never start a live valuation batch. CI already
     // exercises the parser/rotation logic; refresh remains schedule/manual.
     expect(market!.src).not.toMatch(/^\s{2}push:/m);
