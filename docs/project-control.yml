@@ -1,0 +1,158 @@
+version: 1
+updated_at: "2026-11-30"
+policy: docs/PROJECT_COMPLETION_CONTROL.md
+notes:
+  - "Sherlock Scholes was re-audited against GitHub PR/commit/workflow records and Vercel deployment metadata on 2026-11-30."
+  - "CI and browser evidence below belongs only to the exact candidate SHA recorded for that evidence."
+  - "A READY or successful Vercel status is not candidate runtime proof unless the deployment Git SHA matches candidate_sha."
+  - "No production database writes or production migrations were performed during this audit."
+  - "Shared Vercel Hobby incident on 2026-11-30: a bounded team query for 14:30–16:30 UTC returned 52 deployment records: sherlock-game 49, universal-service-hub 2, sherlock-scholes 1. The busiest rolling 60-minute window contained 50 records (14:34:56–15:22:47 UTC). The 49 sherlock-game records were 49 distinct SHAs on PR #22 branch feat/fd-cloud-backend-rebased; overall outcomes were 16 READY, 35 CANCELED and 1 ERROR. This count is deployment-record volume, not a claim that every cancellation consumed a build slot. Vercel's current Hobby docs state 32 deployments built per 3600 seconds and one concurrent build; PR #22's own Vercel status explicitly reports build-rate-limit. By the later 17:31–18:31 UTC check, only 7 deployment records existed and all were sherlock-scholes; no new sherlock-game deployments were returned, so the storm had stopped. https://vercel.com/docs/limits"
+
+  - "Vercel project universal-service-hub is linked to GitHub repository Aloews/russian-dev-projects (main). Its READY Production deployment is SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58 while current main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26; project metadata currently reports live=false. Repository identity is verified, current production/runtime alignment is not."
+
+  - "Vercel team plan is Hobby. The PR #456 Vercel status is failure with a build-rate-limit upgrade URL; open_deployments returned no record for the exact candidate SHA."
+  - "The READY deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is a Preview (Vercel target=null); its Git SHA is 7d6d18dcac838b3ce3c1409be79c967777e4a98a, not candidate a93bdc3b41d4a822665d79323827feaf40294159. The candidate itself has no deployment record."
+  - "Production runtime error clusters include two Application exited with code 1 events on /container (last 2026-11-30T16:41:31Z) and one 300-second timeout (last 2026-11-29T19:53:52Z); Hobby retention prevented reading the requested 24-hour runtime logs, so root cause remains unknown."
+  - "Read-only production DB snapshot: fd.campaigns=1, teams=4, players=76, season_fixtures=12, player_training_plans=0, player_training_log=0. This is a count snapshot, not a production user-flow test."
+  - "Supabase flagged RLS disabled on public.profile_backfill_claim_cursor. Live ACL queries show anon/authenticated/service_role have no direct SELECT/INSERT/UPDATE/DELETE grants; claim_profile_backfill_jobs is SECURITY DEFINER and EXECUTE is granted only to postgres and service_role. Treat as P2 hardening, not confirmed anonymous data exposure; no production DDL was run."
+primary_queue:
+  - project_id: sherlock-scholes
+    repository: Aloews/sherlock-scholes-
+    default_branch: main
+    production_url: https://sherlock-scholes.vercel.app
+    status: VERIFYING
+    priority: P1
+    objective: "Complete and independently verify the Football Dynasty core user journey: squad/lineup editing, training, calendar progression, PostgreSQL persistence, reload, and campaign continuation."
+    active_task: "Close FD-UI-01/02 on canonical PR #456. Do not start FD-UI-03 or open overlapping implementation PRs until candidate deployment and independent runtime acceptance are complete."
+    candidate_branch: work/fd-ui-browser-acceptance-20261129
+    candidate_pr: https://github.com/Aloews/sherlock-scholes-/pull/456
+    blockers:
+      - id: SS-VERIFY-001
+        severity: P1
+        state: VERIFYING
+        dependency: external
+        summary: "FD-UI-01/02 code, Rust/PostgreSQL lifecycle, and Chromium browser acceptance pass on the exact candidate SHA. Production API health is currently 200, but candidate Preview deployment and real Telegram-authenticated persistence acceptance are blocked by Vercel's daily quota."
+        evidence: "Candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. GitHub Actions: ci run 46465159620 PASS; rust-engine run 46465159684 PASS; fd-ui-browser-e2e run 46465159900 PASS, job 142011731087; browser used real Vite + Axum + disposable PostgreSQL and verified database writes/fresh-context reload. Mutation was skipped because PR #456 is Draft; voice-check was skipped because no live endpoint was configured. Production alias at 2026-11-30T18:39Z: /health/live=200, /health/ready=200 database=ok, unauthenticated /api/v1/campaigns=401 telegram_auth_required. Candidate has no deployment: one exact-SHA Preview request returned HTTP 402 api-deployments-free-per-day retryAfter=86400. Old READY Preview dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is a Preview (target=null) for different SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a and currently returns /health/ready=500. Its branch-scoped FD_DATABASE_URL was created 110 seconds after that deployment; production POSTGRES_URL is Production-only. Vercel states env changes apply only to new deployments. Main Production deployment dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j remains READY at SHA 467cccf51ccf97283c4005defce397014eb06de5."
+        owner: release-auditor
+        next_action: "Do not retry before the explicit 86400-second API retry window expires. After reset, create one Preview (not Production) for frozen SHA a93bdc3b41d4a822665d79323827feaf40294159; verify it picked up branch-scoped FD_DATABASE_URL, then independently test /dynasty with real Telegram initData, health/readiness, owner isolation, mutations, and PostgreSQL read-after-write/reload. Do not deploy intermediate commits."
+      - id: SS-VERCEL-001
+        severity: P1
+        state: BLOCKED_EXTERNAL
+        dependency: external
+        summary: "Vercel's shared Hobby team quota is exhausted. An exact-SHA Preview creation for Sherlock Scholes was rejected with HTTP 402 api-deployments-free-per-day and retryAfter 86400 seconds."
+        evidence: "Vercel create_deployment POST /v13/deployments for project prj_zPmwoDaqeK57VzUBzFxTJGMjUm65 and candidate SHA a93bdc3b41d4a822665d79323827feaf40294159 returned HTTP 402 payment_required: Resource is limited - try again in 24 hours (more than 100, code api-deployments-free-per-day), retryAfter=86400; no deployment was created. Historical cause: team query for 2026-11-30 14:30–16:30 UTC returned 52 deployment records (sherlock-game 49, universal-service-hub 2, sherlock-scholes 1); peak 50 records in a rolling 60-minute window. The 49 sherlock-game records were distinct SHAs on Aloews/Sherlock PR #22 branch feat/fd-cloud-backend-rebased; overall states 16 READY, 35 CANCELED, 1 ERROR. GitHub PR #22 is Draft and 98 commits ahead of main; GitHub returned 166 workflow runs for that branch. PR #22 Vercel status itself reports build-rate-limit. Vercel Hobby limits: 32 built deployments per 3600 seconds, 100 deployments created per day, one concurrent build. We do not assume every CANCELED deployment consumed a build. A later query after 17:31 UTC returned only seven sherlock-scholes deployments and no sherlock-game activity, so the commit/deployment burst had stopped."
+        owner: release-lead
+        next_action: "Preserve PR #456 candidate SHA a93bdc3b41d4a822665d79323827feaf40294159. Do not retry Vercel deployment creation before the 86400-second retry window expires. After the limit clears, attempt one Preview for the same SHA, then independently check the deployment SHA/state and real runtime; do not make a Production deployment or alter team/project billing/security settings automatically."
+      - id: SS-RUNTIME-001
+        severity: P1
+        state: REPRODUCED
+        dependency: external
+        summary: "Production API is currently live and database-ready, but the older Preview SHA 7d6d18dc fails startup because its branch-scoped DB URL was added after deployment; the exact candidate Preview still awaits the daily quota reset."
+        evidence: "At 2026-11-30T18:39Z the Production alias returned GET /health/live=200, GET /health/ready=200 with database=ok, and unauthenticated GET /api/v1/campaigns=401 telegram_auth_required. Old Preview deployment dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x (SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a; created 2026-11-30T16:33:31.796Z) returned /health/ready=500 FUNCTION_INVOCATION_FAILED and runtime log Application exited with code 1. Its branch-scoped Preview FD_DATABASE_URL was created at 2026-11-30T16:35:22.041Z, 110 seconds after the deployment; POSTGRES_URL and POSTGRES_URL_NON_POOLING are Production-only. Rust Config::from_env requires one of these DB URL variables and exits if none are present. Vercel docs state changed env vars apply only to new deployments. This is a high-confidence configuration diagnosis, not a captured Rust stack trace. Candidate SHA a93bdc3 has no deployment because create_deployment returned HTTP 402 api-deployments-free-per-day retryAfter=86400."
+        owner: release-auditor
+        next_action: "After the Vercel daily quota clears, create one Preview for the exact frozen candidate SHA a93bdc3b41d4a822665d79323827feaf40294159 so it receives the branch-scoped FD_DATABASE_URL; then verify the exact deployment SHA, /health/live, /health/ready, real Telegram initData, owner isolation and PostgreSQL read-after-write/reload. Keep Production untouched."
+      - id: SS-SEC-001
+        severity: P2
+        state: REPRODUCED
+        dependency: internal
+        summary: "Supabase reports RLS disabled on public.profile_backfill_claim_cursor. Current grants prevent direct access by anon, authenticated and service_role, and the SECURITY DEFINER claim function is executable only by postgres/service_role; this remains a defense-in-depth gap, not a verified public data exposure."
+        evidence: "Supabase list_tables advisory: rls_disabled, critical. Read-only live ACL verification: anon/authenticated/service_role have can_select=false, can_insert=false, can_update=false, can_delete=false on the table; routine_privileges and has_function_privilege confirm only postgres and service_role can execute public.claim_profile_backfill_jobs(integer,integer). Migration 20261107091847 explicitly revokes table grants from PUBLIC, anon, authenticated and service_role. No production DDL was executed."
+        owner: security-auditor
+        next_action: "Review and document the intended policy boundary for this worker cursor. Consider enabling RLS with a reviewed service-only execution design; do not apply the one-line advisor SQL without deciding policy/owner behavior and obtaining approval for production DDL."
+      - id: SS-DOC-001
+        severity: P2
+        state: OPEN
+        dependency: internal
+        summary: "The project map and implementation docs contain stale or time-scoped statements that can be mistaken for current acceptance or production state."
+        evidence: "This control branch now updates root README.md and ROADMAP.md to describe current product scope and gate ordering. docs/MAP.md gains a dated release-truth section at the top that separates Production health, candidate SHA/CI, Preview failure, env-variable timing, production data counts, security ACLs, and deployment quotas. Earlier dated workstream notes and the 2026-11-07 data scoreboard remain below as historical context and may still need archive/label cleanup. The candidate SHA is a93bdc3b41d4a822665d79323827feaf40294159; stale earlier references must not override this current snapshot."
+        owner: engineering-lead
+        next_action: "After this documentation PR passes exact-head checks, review remaining historical sections in docs/MAP.md and either label or archive any stale status prose. Keep the dated current-release snapshot at the top authoritative; never delete historical evidence without preserving provenance."
+    next_action: "Wait for the 86400-second Vercel daily quota retry window, then create one exact-SHA Preview for PR #456, verify the branch-scoped DB variable is loaded, and independently exercise the full Telegram-authenticated Football Dynasty flow. Keep FD-UI-03 out of scope until this is accepted."
+    candidate_sha: a93bdc3b41d4a822665d79323827feaf40294159
+    ci_evidence:
+      frontend_and_general_ci: "PASS — ci run 46465159620, exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159"
+      rust_engine: "PASS — rust-engine run 46465159684, exact candidate SHA a93bdc3b41d4a822665d79323827feaf40294159"
+      browser_e2e: "PASS — fd-ui-browser-e2e run 46465159900, job 142011731087, exact candidate SHA; real Chromium + Vite + Axum + disposable PostgreSQL"
+      mutation: "NOT VERIFIED — skipped because PR #456 is Draft"
+      voice_check: "NOT VERIFIED — skipped because no live endpoint was configured"
+      vercel_status: "FAIL / BLOCKED — exact-SHA preview creation returned HTTP 402 api-deployments-free-per-day, retryAfter=86400; no deployment exists for candidate SHA. The READY dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x is a Preview (target=null) with SHA 7d6d18dcac838b3ce3c1409be79c967777e4a98a; the candidate gate fails only because this SHA differs from a93bdc3b41d4a822665d79323827feaf40294159."
+    deployment_evidence:
+      production_main: "READY — dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j; target production; SHA 467cccf51ccf97283c4005defce397014eb06de5"
+      candidate_preview: "BLOCKED_EXTERNAL — exact-SHA create_deployment returned HTTP 402 api-deployments-free-per-day with retryAfter=86400; no deployment was created."
+    runtime_evidence: "PARTIAL — Production /health/live=200 and /health/ready=200 database=ok at 2026-11-30T18:39Z; unauthenticated campaign route returns expected 401. Old Preview SHA 7d6d18dc returns 500 due to likely missing DB URL at deployment time. Candidate SHA a93bdc3 has no deployment due HTTP 402 daily quota; Telegram-authenticated journey remains NOT VERIFIED."
+    persistence_evidence: "PASS in disposable PostgreSQL only — browser E2E run 46465159900 wrote and re-read campaign, 18 lineup rows, 19 team training plans and training logs. Production read-only snapshot: 1 campaign, 4 teams, 76 players, 12 fixtures, 0 training plans, 0 training logs; no production read-after-write test or mutation was performed."
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: "2026-11-30"
+  - project_id: slotbound
+    repository: Aloews/full
+    default_branch: main
+    production_url: null
+    status: DISCOVERY
+    priority: P2
+    objective: "Deliver a genuinely completable roguelite run with persistent progress and independently verified browser gameplay."
+    active_task: null
+    blockers:
+      - id: SLOT-AUDIT-001
+        severity: P1
+        state: OPEN
+        summary: "Project map identifies real-browser E2E and deployed HTTP/API smoke as release gates; refresh exact current evidence."
+        evidence: "README.md and docs/MAP.md describe a first playable slice and list remaining limitations."
+        owner: release-auditor
+        next_action: "Inspect current HEAD, CI, deployed runtime, browser journey, and PostgreSQL persistence."
+    next_action: "Re-audit the candidate before extending gameplay scope."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+  - project_id: universal-service-hub
+    repository: Aloews/russian-dev-projects
+    default_branch: main
+    production_url: https://universal-service-hub-aloews-projects.vercel.app
+    status: DISCOVERY
+    priority: P2
+    objective: "Prove one autonomous task lifecycle from intake through isolated execution, independent verification, checkpoint, recovery, and delivery."
+    active_task: null
+    blockers:
+      - id: USH-AUDIT-001
+        severity: P1
+        state: OPEN
+        summary: "Canonical repository is confirmed, but production deployment is behind the current main SHA and project metadata reports live=false; actual Hub runtime and task lifecycle remain unverified."
+        evidence: "Vercel project prj_Dim2V1HqrSbyoQKW7qcrkCQSpPCA is linked to Aloews/russian-dev-projects. GitHub main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26. Latest Vercel Production deployment dpl_BDVM2e57JUqKqEQDCtQhjmeRLELi is READY but runs older SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58; Vercel project metadata says live=false. This inventory confirms repo identity only, not Hub functionality."
+        owner: release-auditor
+        next_action: "Audit Aloews/russian-dev-projects at exact main SHA, reconcile the Vercel deployment, then prove one task from intake through isolated execution, independent verification, checkpoint, recovery, and delivered output. Do not infer the Hub is Aloews/full."
+    next_action: "Audit the confirmed canonical repository and prove one exact-SHA task lifecycle."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: "NOT_VERIFIED — latest READY production deployment is SHA b85a6f670d2537a1562b68e886d20dac9a9fbe58, while current main is e1aafa5dff980ea35ba34d9ba80158edb59dcf26; Vercel project metadata reports live=false."
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+  - project_id: aurel
+    repository: null
+    default_branch: null
+    production_url: null
+    status: DISCOVERY
+    priority: P3
+    objective: "Identify the canonical repository and verify one real estate service journey end-to-end."
+    active_task: null
+    blockers:
+      - id: AUREL-AUDIT-001
+        severity: P2
+        state: OPEN
+        summary: "Canonical repository and current release evidence have not been verified in this rollout."
+        evidence: null
+        owner: release-auditor
+        next_action: "Resolve canonical repository, then inspect production, CI, API, and data persistence."
+    next_action: "Resolve repository mapping and preserve existing state."
+    candidate_sha: null
+    ci_evidence: NOT_VERIFIED
+    runtime_evidence: NOT_VERIFIED
+    persistence_evidence: NOT_VERIFIED
+    acceptance_evidence: NOT_VERIFIED
+    last_audited_at: null
+future_backlog:
+  - "Build a cross-repository status collector after the manual evidence contract is stable."
+  - "Add CI validation for project-control.yml schema and required evidence fields."
+  - "Add dashboards and notifications only after a real source of truth and worker schedule exist."

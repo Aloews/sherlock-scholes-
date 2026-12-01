@@ -9,6 +9,10 @@ standard for humans and AI agents alike. Start with the constitution.
 - Agent entrypoints at the repo root: [`../CLAUDE.md`](../CLAUDE.md),
   [`../AGENTS.md`](../AGENTS.md).
 
+## Project completion control
+- [PROJECT_COMPLETION_CONTROL.md](./PROJECT_COMPLETION_CONTROL.md) — priorities, blocker lifecycle, agent roles, quality gates, scope lock, evidence requirements, and completion definition.
+- [project-control.yml](./project-control.yml) — initial machine-readable registry; unknown runtime evidence is deliberately marked NOT_VERIFIED.
+
 ## Standards
 | Doc | Covers |
 | --- | --- |

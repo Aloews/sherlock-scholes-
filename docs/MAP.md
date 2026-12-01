@@ -2,10 +2,81 @@
 
 > **Purpose:** keep the team focused on shipping a better football product and collecting trustworthy football data. This is an execution map, not a chronological work diary.
 >
-> **Last structure review:** 2026-11-11  
+> **Last structure review:** 2026-11-30  
 > **Canonical product:** Telegram Mini App — https://sherlock-scholes.vercel.app  
 > **Repository:** https://github.com/Aloews/sherlock-scholes-  
 > **Legacy map:** [Archived 2026-11-11](archive/MAP-2026-11-11-pre-outcome-rewrite.md)
+
+## Current release truth — 2026-11-30 18:39 UTC
+
+> This dated snapshot is the authority for the current FD release state. Older dated workstream sections below are historical evidence, not a current status override. Re-measure volatile metrics before using them for a new plan.
+
+### Production API — live checks passed
+
+The current Production alias `https://sherlock-scholes.vercel.app` was queried through Vercel at 2026-11-30 18:39 UTC:
+
+| Request | HTTP | Observed result | Meaning |
+|---|---:|---|---|
+| `GET /health/live` | 200 | `{"service":"football-dynasty","status":"ok"}` | Rust service process responds |
+| `GET /health/ready` | 200 | `{"database":"ok","status":"ready"}` | Production API can query PostgreSQL |
+| `GET /api/v1/campaigns` without Telegram initData | 401 | `telegram_auth_required` | Unauthenticated request is rejected as expected; authenticated user journey remains untested |
+
+Production deployment: `dpl_6CTeBL77HPa3ULkGR1xxDGnGf75j`, target Production, Git SHA `467cccf51ccf97283c4005defce397014eb06de5`. These live checks establish the production process and DB readiness at the observation time; they do not prove that PR #456 is deployed or that Telegram-authenticated campaign operations pass.
+
+### Canonical FD-UI-01/02 candidate — code gates pass, release is blocked
+
+- Canonical PR: [#456](https://github.com/Aloews/sherlock-scholes-/pull/456), still Draft.
+- Candidate branch: `work/fd-ui-browser-acceptance-20261129`.
+- Exact candidate SHA: `a93bdc3b41d4a822665d79323827feaf40294159`.
+- Exact-SHA checks: general CI run `46465159620` PASS; Rust Engine run `46465159684` PASS; Chromium browser E2E run `46465159900`, job `142011731087`, PASS. Browser E2E used the real frontend, Axum API, and disposable PostgreSQL, including fresh-context reload.
+- Mutation gate is skipped because the PR is Draft; voice check is skipped because no live endpoint was configured. Both remain NOT VERIFIED.
+- No deployment exists for the exact candidate SHA. A controlled Preview create request was rejected before creation with HTTP 402 `api-deployments-free-per-day`, `retryAfter=86400`. No new deployment was created.
+
+The old READY Preview `dpl_AwBN7dKjJsufQCAbXPX44Yu5rt2x` is SHA `7d6d18dcac838b3ce3c1409be79c967777e4a98a`, not the candidate. Its API `target: null` means the default Preview environment; the SHA mismatch is what makes it non-acceptance evidence. Its `/health/ready` returned HTTP 500 `FUNCTION_INVOCATION_FAILED`, and its runtime log reported `Application exited with code 1`.
+
+### Preview startup root cause — high-confidence configuration inference
+
+The old Preview deployment was created at `2026-11-30T16:33:31.796Z`. The branch-scoped Preview variable `FD_DATABASE_URL` for `work/fd-ui-browser-acceptance-20261129` was created at `2026-11-30T16:35:22.041Z`, 110 seconds later. The Preview variable inventory showed:
+
+- `FD_DATABASE_URL` is scoped to the candidate branch in Preview.
+- `POSTGRES_URL` and `POSTGRES_URL_NON_POOLING` are scoped to Production, not Preview.
+- `FD_ALLOWED_ORIGIN` existed for Preview.
+
+The Rust `Config::from_env()` resolves the database URL from `FD_DATABASE_URL`, `POSTGRES_URL`, or `POSTGRES_URL_NON_POOLING` and exits with an error if none is present. Vercel states that environment-variable changes do not apply to previous deployments; a new deployment is required to pick them up ([Vercel environment variable docs](https://vercel.com/docs/environment-variables)). Together, the timestamps, scopes, config code, and exit log strongly indicate that the old Preview started without a DB URL. This is a high-confidence diagnosis, not a recovered Rust stack trace. A new Preview with the now-configured branch variable is required to verify the fix.
+
+### Production data and security snapshot — read-only
+
+Supabase project `konoavrduynecxblqfvq`, read-only count query at 2026-11-30:
+
+| Table | Rows |
+|---|---:|
+| `fd.campaigns` | 1 |
+| `fd.teams` | 4 |
+| `fd.players` | 76 |
+| `fd.season_fixtures` | 12 |
+| `fd.player_training_plans` | 0 |
+| `fd.player_training_log` | 0 |
+
+No production writes or migrations were performed. Zero training rows are a database snapshot, not evidence that a specific production transaction failed.
+
+Supabase flags `public.profile_backfill_claim_cursor` because RLS is disabled. Read-only ACL checks showed no direct table SELECT/INSERT/UPDATE/DELETE grants to `anon`, `authenticated`, or `service_role`; the SECURITY DEFINER claim function is executable only by `postgres` and `service_role`. This is a P2 hardening item, not a confirmed public data exposure. No production DDL was run.
+
+### Shared Vercel Hobby quota incident
+
+A bounded team query for 2026-11-30 14:30–16:30 UTC returned 52 deployment records: 49 `sherlock-game`, two Hub, and one Sherlock Scholes. The peak rolling 60-minute interval contained 50 records. The 49 `sherlock-game` records were 49 distinct SHAs on `Aloews/Sherlock` PR #22 branch `feat/fd-cloud-backend-rebased`; overall record states were 16 READY, 35 CANCELED, one ERROR. These are deployment-record counts; the API did not expose per-canceled-record build-slot accounting. PR #22's own Vercel status reported `build-rate-limit`; its branch was 98 commits ahead of main with 166 workflow runs observed. A later one-hour query showed only seven `sherlock-scholes` deployments and no new `sherlock-game` records; the burst had stopped by then.
+
+Vercel's Hobby limits are 32 built deployments per 3,600 seconds, 100 deployments created per day, and one concurrent build ([official limits](https://vercel.com/docs/limits)). The exact-SHA Preview attempt for PR #456 was rejected with HTTP 402 `api-deployments-free-per-day` and `retryAfter=86400`. Do not retry or use another interface to bypass the same quota. A comment was added to PR #22 to preserve its work but batch coherent checkpoints.
+
+### Current execution order
+
+1. Keep PR #456 as the one canonical FD-UI-01/02 candidate; do not open duplicate implementation PRs.
+2. Keep its exact SHA frozen. Do not retry Preview deployment before the provider's 86,400-second retry window expires.
+3. After the quota clears, create one Preview for the exact SHA and verify the updated branch-scoped DB variable is present in that deployment.
+4. Independently test live/ready, real Telegram initData, campaign create/read, lineup/training/calendar/event mutations, owner isolation, and PostgreSQL read-after-write in a fresh session.
+5. Do not begin FD-UI-03 until the exact deployed user journey passes. Never promote the Preview to Production as a substitute for acceptance.
+6. Keep the RLS advisory under review; do not apply production SQL without a policy/owner review.
+
+---
 
 ## 1. Mission and product outcomes
 
