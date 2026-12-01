@@ -97,6 +97,35 @@ describe('сторож у прогонов по расписанию', () => {
     expect(market!.src).toMatch(/^\s{2}workflow_dispatch:/m);
   });
 
+  it('live ingestion workflows are not started by source-code pushes', () => {
+    const liveWorkflows = [
+      'espn-results-refresh.yml',
+      'player-honours.yml',
+      'player-market-value-refresh.yml',
+      'soccerwiki-roster-refresh.yml',
+      'women-stats-backfill.yml',
+      'forecast.yml',
+      'profile-backfill-queue.yml',
+      'award-and-tournament-candidates.yml',
+    ];
+    for (const name of liveWorkflows) {
+      const workflow = all.find((w) => w.name === name);
+      expect(workflow, name + ': workflow не найден').toBeDefined();
+      expect(workflow!.src, name + ': push can start production writes')
+        .not.toMatch(/^\\s{2}push:/m);
+    }
+  });
+
+  it('local AI processing is disabled until an explicit production release gate', () => {
+    const local = all.find((w) => w.name === 'local-ai-content.yml');
+    expect(local, 'local AI workflow не найден').toBeDefined();
+    expect(local!.src).toContain("vars.LOCAL_AI_WORKER_ENABLED == 'true'");
+    expect(local!.src).toContain("github.ref == 'refs/heads/main'");
+    expect(local!.src).toContain("inputs.enable_processing == true");
+    expect(local!.src).toContain('unit_tests:');
+    expect(local!.src).not.toContain('needs.unit-tests');
+  });
+
   it('team forecasts wait for the successful match-results refresh', () => {
     const candidates = all.find((w) => w.name === 'award-and-tournament-candidates.yml');
     expect(candidates, 'candidate workflow не найден').toBeDefined();
