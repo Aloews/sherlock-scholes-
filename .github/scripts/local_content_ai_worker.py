@@ -58,11 +58,28 @@ def rest_get(path: str) -> Any:
     return request_json(f"{SUPABASE_URL}/rest/v1/{path}", headers=supabase_headers(), timeout=45)
 
 
-def rest_patch(path: str, payload: dict[str, Any]) -> None:
-    request_json(
+def require_single_row(rows: Any, operation: str) -> dict[str, Any]:
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        actual = len(rows) if isinstance(rows, list) else type(rows).__name__
+        raise RuntimeError(f"{operation}:expected_one_row_got_{actual}")
+    return rows[0]
+
+
+def rest_patch(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    rows = request_json(
         f"{SUPABASE_URL}/rest/v1/{path}", payload, method="PATCH",
-        headers=supabase_headers("return=minimal"), timeout=45,
+        headers=supabase_headers("return=representation"), timeout=45,
     )
+    return require_single_row(rows, f"patch:{path[:80]}")
+
+
+def rest_upsert(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    rows = request_json(
+        f"{SUPABASE_URL}/rest/v1/{path}", payload, method="POST",
+        headers=supabase_headers("resolution=merge-duplicates,return=representation"),
+        timeout=45,
+    )
+    return require_single_row(rows, f"upsert:{path[:80]}")
 
 
 def enqueue_job(kind: str, payload: dict[str, Any], dedupe_key: str) -> None:
@@ -74,18 +91,34 @@ def enqueue_job(kind: str, payload: dict[str, Any], dedupe_key: str) -> None:
     })
 
 
+def select_news_candidates(rows: Any, limit: int = 2) -> list[dict[str, Any]]:
+    """Skip unusable feed rows without letting them starve later valid articles."""
+    if not isinstance(rows, list) or limit <= 0:
+        return []
+    selected = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        description = str(row.get("description") or "").strip()
+        url = str(row.get("url") or "")
+        if len(description) < 40 or not url.startswith("https://"):
+            continue
+        selected.append(row)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 def enqueue_digest_content() -> int:
     queued = 0
     news_rows = rest_get(
         "news_items?select=url,title,description,lang"
         "&summary_short=is.null&description=not.is.null"
-        "&order=published_at.desc&limit=2"
+        "&order=published_at.desc&limit=20"
     ) or []
-    for row in news_rows:
+    for row in select_news_candidates(news_rows, limit=2):
         description = str(row.get("description") or "").strip()
         url = str(row.get("url") or "")
-        if len(description) < 40 or not url.startswith("https://"):
-            continue
         enqueue_job("digest_news_summary", {
             "url": url,
             "title": str(row.get("title") or "")[:500],
@@ -325,12 +358,7 @@ def persist_result(job: dict[str, Any], result: dict[str, Any]) -> None:
             "summary": result["summary"],
             "model": result["model"],
         }
-        request_json(
-            f"{SUPABASE_URL}/rest/v1/digest_summary?on_conflict=lang", row,
-            method="POST",
-            headers=supabase_headers("resolution=merge-duplicates,return=minimal"),
-            timeout=45,
-        )
+        rest_upsert("digest_summary?on_conflict=lang", row)
     elif kind == "smart_deck_editorial":
         row = {
             "cache_key": payload["cache_key"],
@@ -338,12 +366,7 @@ def persist_result(job: dict[str, Any], result: dict[str, Any]) -> None:
             "payload": result,
             "expires_at": payload["expires_at"],
         }
-        request_json(
-            f"{SUPABASE_URL}/rest/v1/smart_deck_editorial_cache?on_conflict=cache_key", row,
-            method="POST",
-            headers=supabase_headers("resolution=merge-duplicates,return=minimal"),
-            timeout=45,
-        )
+        rest_upsert("smart_deck_editorial_cache?on_conflict=cache_key", row)
 
 
 def run(max_jobs: int = MAX_JOBS) -> int:
