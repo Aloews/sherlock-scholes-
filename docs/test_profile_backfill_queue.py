@@ -44,6 +44,9 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
             }),
             call("profile_backfill_jobs",{
                 "id":"in.(12001,12002)",
+                "status":"eq.pending",
+                "attempts":"eq.0",
+                "max_attempts":"eq.0",
                 "select":"id",
             },method="PATCH",body={"max_attempts":3}),
         ])
