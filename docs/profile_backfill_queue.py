@@ -296,10 +296,13 @@ def has_claimable_backfill_work(page_size=500):
         for row in pending:
             try:
                 job_id=int(row["id"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing a valid id")
+            try:
                 attempts=int(row["attempts"])
                 max_attempts=int(row["max_attempts"])
             except (KeyError,TypeError,ValueError):
-                raise RuntimeError("pending profile backfill row is missing valid identifiers or retry counters")
+                raise RuntimeError("pending profile backfill row is missing valid retry counters")
             if job_id <= last_id:
                 raise RuntimeError("pending profile backfill pagination returned a non-increasing job id")
             last_id=job_id
