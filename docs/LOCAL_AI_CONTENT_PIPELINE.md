@@ -1,115 +1,114 @@
-# Local AI — football digest and card decks
+# Local AI — football digest and Smart Deck
 
-**Status:** code and exact-head CI verified; production deployment, migration, and live inference remain NOT VERIFIED.  
-**Branch:** `feat/local-ai-digest-deck-20261130`.
+**Implementation:** merged in PR [#459](https://github.com/Aloews/sherlock-scholes-/pull/459).  
+**Merge commit:** `3d80ec22066a4385c1677a40a7f2c9956b8abfaa`.  
+**Production state:** NOT ENABLED. The three SQL migrations below are not present in the production migration history, and the four Edge Functions still have their pre-change deployed versions. No live local-model inference has been verified.
 
-## Decision
+## Architecture
 
-All LLM inference for the football digest, Smart Deck selection, and Smart Deck editorial copy is moved to a local Ollama process running on an ephemeral GitHub Actions runner. The model is **Qwen 2.5 3B** (`qwen2.5:3b`). No Starimg, Anthropic, OpenAI, Gemini, or other hosted LLM API is called by these flows.
+Inference uses Ollama with `qwen2.5:3b` on an ephemeral GitHub-hosted Ubuntu runner. “Local” means local to that short-lived worker, not to the player's phone or the maintainer's computer. Supabase remains the source of truth for queue records, source content, canonical cards, and results.
 
-“Local” here means local inference inside the worker runner, not inference on the player's phone or the maintainer's desktop. The runner downloads/caches model weights, loads Ollama, processes a bounded number of jobs, and is destroyed after the workflow finishes. Supabase remains the source of truth for queues, source data, cards, and results.
+The Edge Functions handle authentication, source validation, catalog construction, queue operations, and result validation. They do not execute a hosted LLM. No Starimg, OpenAI, Anthropic, or Gemini model API is used by these flows.
 
-Supabase Edge Functions are intentionally limited to authentication, source validation, catalog construction, queue operations, and result validation. They do not load a model or call a hosted model endpoint.
+## Processing boundary
 
-## Runtime
+The worker is bounded to four jobs per run, with a 150-second per-inference timeout and one non-cancelling concurrency group. It claims jobs using PostgreSQL RPCs, and stores successful results back in Supabase.
 
-- Workflow: `.github/workflows/local-ai-content.yml`.
-- Trigger: every five minutes, plus manual `workflow_dispatch`.
-- Runtime: GitHub-hosted Ubuntu 24.04 runner.
-- Model server: Ollama at `127.0.0.1:11434`.
-- Model: `qwen2.5:3b`, cached between runs with GitHub Actions cache.
-- Work limit: up to four jobs per run; each inference request has a 150-second timeout.
-- Concurrency: one worker run at a time; a new run does not cancel the active one.
-- Secrets: existing `SUPABASE_URL` and `SUPABASE_KEY` repository secrets. No model API key or paid AI balance is used.
+**Release control:** the remediation branch gates the production worker behind the repository Actions variable `LOCAL_AI_WORKER_ENABLED=true`. Manual processing additionally requires the explicit `enable_processing=true` input. Keep the variable unset/false until all production release gates below are complete. This gate is part of the remediation branch and must be merged before relying on it; it does not retroactively disable the old workflow on the currently deployed `main`.
 
-The worker job is disabled for pull-request events. PRs run offline contract tests only; repository secrets are never passed to code from a PR. Scheduled inference starts only after the workflow is on the default branch.
+Pull-request validation runs offline contract tests and must not load Ollama or receive production database secrets.
 
 ## Queue and security
 
-Migration `20261130180000_local_ai_content_jobs.sql` creates `public.local_ai_jobs` and four service-role-only RPCs:
+Migration `20261130180000_local_ai_content_jobs.sql` creates `public.local_ai_jobs` and the service-role-only RPCs:
 
-- `enqueue_local_ai_job` — deduplicates jobs with an explicit key.
-- `claim_local_ai_job` — atomically claims one job using `FOR UPDATE SKIP LOCKED`.
+- `enqueue_local_ai_job` — deduplicates jobs.
+- `claim_local_ai_job` — atomically claims one job with `FOR UPDATE SKIP LOCKED`.
 - `complete_local_ai_job` — stores a result for a running job.
 - `fail_local_ai_job` — retries up to three attempts, then marks the job failed.
 
-The table has RLS enabled, and direct access is revoked from `anon`, `authenticated`, and `public`. Only `service_role` can access it. Deck jobs carry the verified Telegram player ID; every browser poll revalidates Telegram initData and checks that the requested job belongs to that player. Model results are never trusted as database identities.
+The table has RLS enabled and direct access revoked from `anon`, `authenticated`, and `public`. Only `service_role` can access the queue. Deck jobs carry the verified Telegram player ID; every browser poll revalidates Telegram initData and owner scope. Model output is never accepted as database identity.
 
-A running lease older than 20 minutes is recovered by the next worker. Completed and failed queue rows older than 30 days are pruned. Polling a terminal job does not silently requeue it; a new user request or dedupe window is required.
+Running leases older than 20 minutes are recovered by the next worker. Completed and failed queue rows older than 30 days are pruned.
+
+Migration `20261201120000_local_ai_clip_title_candidates.sql` adds a separate service-role RPC for local clip-title candidates. It intentionally bypasses the legacy paid-model auto-switch; the local worker must not be coupled to a paid-model budget setting.
 
 ## Digest pipeline
 
-1. The existing PostgreSQL schedule invokes `football-digest`.
-2. `football-digest` fetches configured RSS/Atom, ESPN, YouTube, Rutube, and VK sources, then persists source-backed rows in `news_items` and `goal_clips`.
-3. The collector does not call an LLM. Migration `20261130183000_digest_schedule_independent_of_model.sql` removes the old hosted-model budget gate from the source-collection schedule; a depleted AI allowance can no longer suppress RSS ingestion.
-4. The local worker scans for new rows without `summary_short` or `title_generated`, and queues bounded batches.
-5. Qwen writes a short article summary or cleans a video title; the worker patches only the relevant enrichment column.
-6. When the user requests the digest summary, `digest-summary` hashes the source topics and match results, checks the cache, then queues `digest_summary`. The client polls with one stable request ID until the worker stores the summary in `digest_summary`.
+1. The scheduled PostgreSQL function calls `football-digest`.
+2. The Edge Function collects configured RSS/Atom, ESPN, YouTube, Rutube, and VK sources, and persists source-backed rows in `news_items` and `goal_clips`.
+3. Migration `20261130183000_digest_schedule_independent_of_model.sql` removes the hosted-model budget gate from the source-collection schedule.
+4. The worker scans for rows without `summary_short` or `title_generated`, and enqueues bounded batches.
+5. Qwen writes article summaries and normalized clip titles. The worker verifies that exactly one source row was changed before a job can be marked complete.
+6. On demand, `digest-summary` hashes source topics and match results, checks the cache, queues `digest_summary`, and exposes an owner-scoped polling flow.
 
-The model sees source text as untrusted data. The prompts prohibit inventing scores, dates, fees, names, transfers, or details absent from the source. Numeric match scores are stripped again after generation. Feed collection remains available even when local inference is delayed or fails.
+News candidate selection inspects a bounded window and skips invalid/short rows rather than letting the newest unusable rows starve valid content. The prompt treats headlines and descriptions as untrusted source data. The worker is not an ingestion authority and must not invent scores, dates, fees, names, transfers, or source details.
 
 ## Smart Deck pipeline
 
-1. The Edge Function validates Telegram initData and consumes the existing per-player builder quota.
-2. New football players are discovered from existing source-backed integrations (including Wikidata/roster data); CityFootball imports remain source-backed. The model does not invent or create player records.
-3. The function loads the canonical card catalog, applies explicit category/position/discovery constraints, ranks relevant candidates, and sends a compact allowlist of up to 100 card IDs plus football metadata to the local queue.
-4. Qwen selects and orders IDs from that allowlist. It cannot return arbitrary player identities.
+1. The Edge Function verifies Telegram initData and consumes the existing per-player builder quota.
+2. Players are discovered through source-backed integrations. CityFootball team/roster imports remain source-backed.
+3. The server builds a canonical card catalog and sends an allowlist of card IDs and metadata to the local queue.
+4. Qwen selects and orders IDs from that allowlist. It cannot create player records or arbitrary card IDs.
 5. The browser polls the job through the Edge Function. Each poll repeats Telegram verification and owner scoping.
-6. Before returning cards, the Edge Function reloads the selected IDs from `cards`, requires them to still be active, and reapplies explicit category/position constraints. Photos and names are returned from the canonical database, not from model output.
+6. Before returning cards, the Edge Function re-reads the selected IDs from `cards`, requires them to remain active, and reapplies category/position constraints.
+7. Smart Deck editorial copy is queued locally; factual candidates and IDs are server-supplied and revalidated.
 
-The Smart Deck home panel, room-deck editor, and standalone deck picker use the same async client helper. Team/roster imports that already come from a verified CityFootball source bypass model selection.
+When importing a verified CityFootball roster into an existing room deck, existing selected card IDs are preserved and combined with discovered canonical IDs up to the target size.
 
-Smart Deck editorial copy is also queued locally. The server validates card IDs, news evidence and stats before putting facts into the queue; Qwen can write the title/hook/rationale but cannot add cards or factual claims.
+## Why the first implementation was not a production release
 
-## Failure behavior
+The PR's pre-merge tests proved code-level contracts, not production activation. The merge did not apply Supabase migrations, deploy Edge Functions, or demonstrate a live model write. The initial workflow also had a scheduled worker path that could run before database prerequisites were deployed; the remediation adds an explicit release gate.
 
-- Missing or invalid Telegram identity is rejected before deck job creation.
-- Missing source catalog or database errors fail closed.
-- The model may only choose known card IDs; fewer than three verified IDs is a failure, not a fabricated fallback.
-- Jobs retry at most three times. Failed article/video enrichment is marked as attempted with an empty value so the same bad item is not retried on every five-minute run.
-- Failed digest or deck jobs return a visible error; they are not reported as successfully generated.
-- If the worker is delayed, digest source ingestion still works and the deck/digest UI continues to show its loading/error state rather than invented data.
+The first post-merge run exposed an unrelated but actionable data-pipeline defect: `player-profile-data` timed out while sorting/scanning the large `player_season_stat` table to find the newest season. Production reported PostgreSQL `57014 statement timeout`. At audit time, that table had approximately 888,373 estimated rows (about 189 MB), and its indexes did not include a leading `season_id` index. The card-level `player_stats_checked_at` field already records successful refresh attempts, including valid empty/retired-player responses; it is the cheaper and more reliable scheduling checkpoint. The remediation removes the redundant stats-table scan and separates offline tests from live collection so a normal push or migration no longer starts a 1,200-player production batch.
 
-## Candidate verification — 2026-11-30
+## Production release gates
 
-**Exact candidate SHA:** `9c89f46106802f216fb3a86f16b49a559d5d68f4`  
-**PR:** [#459](https://github.com/Aloews/sherlock-scholes-/pull/459) (Draft; not merged).
+Production Supabase project: `konoavrduynecxblqfvq`.
 
-| Gate | Workflow run | Result |
-|---|---:|---|
-| General CI: TypeScript build, frontend tests, translations, Deno Edge Function checks, Python tests | [46490267710](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267710) | PASS |
-| Rust Engine: PostgreSQL migration chain/parity, Clippy, API/lifecycle tests, RLS, release binary | [46490267675](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267675) | PASS |
-| Deck/squad filter regression | [46490267656](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267656) | PASS |
-| Smart Deck intent regression | [46490267593](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267593) | PASS |
-| Player stats SQL regression | [46490267584](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267584) | PASS |
-| Transfer refresh queue regression | [46490267713](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267713) | PASS |
-| Accumulator settlement regression | [46490268025](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490268025) | PASS |
-| Room code concurrency regression | [46490268094](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490268094) | PASS |
-| Room code regression | [46490267685](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267685) | PASS |
-| Dynamic player discovery regression | [46490267607](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267607) | PASS |
-| RPL standings source regression | [46490267837](https://github.com/Aloews/sherlock-scholes-/actions/runs/46490267837) | PASS |
+The production migration history ended at `20261128173853` when checked. These three migrations were absent:
 
-The offline worker contract tests passed in the Python CI job; they do not call Ollama and do not prove a live model inference. Mutation testing and the voice check were skipped by their configured workflow conditions, so neither is counted as PASS.
+- [ ] `20261130180000_local_ai_content_jobs.sql`
+- [ ] `20261130183000_digest_schedule_independent_of_model.sql`
+- [ ] `20261201120000_local_ai_clip_title_candidates.sql`
 
-### Still required before users are served by local inference
+Production Edge Function versions at audit time were still:
 
-- [ ] Merge the reviewed code to the default branch.
-- [ ] Apply migrations `20261130180000_local_ai_content_jobs.sql` and `20261130183000_digest_schedule_independent_of_model.sql` through the controlled migration process.
-- [ ] Deploy the changed Edge Functions.
-- [ ] Observe a scheduled worker run that installs/loads `qwen2.5:3b`, claims a real queued job, and writes a result.
-- [ ] Verify a real digest request and a real Telegram-authenticated Smart Deck request, including PostgreSQL read-after-write and owner isolation.
+| Function | Deployed version |
+|---|---:|
+| `football-digest` | 35 |
+| `smart-deck-builder` | 14 |
+| `smart-deck-editorial` | 3 |
+| `digest-summary` | 25 |
 
-No deployment, migration, production write, or live inference was performed by the PR verification above.
+Required before enabling the scheduled local worker:
 
-## Verification required before production
+- [ ] Merge the remediation branch so the worker release gate is effective on `main`.
+- [ ] Apply all three migrations through the controlled migration process.
+- [ ] Deploy the four changed Edge Functions from the same merged repository SHA.
+- [ ] Verify production migration history and deployed function source/version, not merely a successful deploy request.
+- [ ] Confirm an Ollama worker loads `qwen2.5:3b`, claims an actual queued job, writes a result, and marks the job complete.
+- [ ] Verify PostgreSQL read-after-write for digest summary, article summary, clip title, and editorial cache.
+- [ ] Exercise a Telegram-authenticated Smart Deck request; verify canonical returned cards, preserved current selections, and owner isolation.
+- [ ] Exercise retry, terminal failure, stale-lease recovery, and duplicate enqueue behavior.
+- [ ] Only after those checks, set `LOCAL_AI_WORKER_ENABLED=true` and observe a scheduled run.
 
-- [ ] GitHub Actions local worker contract tests pass.
-- [ ] General CI, frontend typecheck/build, nine-locale checks, and Deno Edge Function type checks pass on the exact PR SHA.
-- [ ] Apply both SQL migrations through the controlled migration process.
-- [ ] Deploy the four changed Edge Functions through the existing Supabase deployment workflow.
-- [ ] Confirm the first scheduled worker run loads `qwen2.5:3b`, claims a job, and writes the expected database result.
-- [ ] Exercise an authenticated Telegram digest request and a deck prompt end-to-end.
-- [ ] Verify owner isolation, retries, terminal failures, and read-after-write in PostgreSQL.
-- [ ] Confirm no digest/deck Edge Function references a hosted LLM key or SDK.
+No production migration, Edge Function deployment, production database write by the local worker, or live local-model inference was performed during this audit.
 
-No production migration, Edge Function deployment, production database write, or production AI call was performed as part of this branch.
+## Exact verification evidence
+
+PR #459 feature branch head: `75b07ed5e09f7bb5d473f659e49f586ee3ece29d`.
+
+Pre-merge exact-head checks:
+- [General CI](https://github.com/Aloews/sherlock-scholes-/actions/runs/46650414209) — success.
+- [Rust Engine](https://github.com/Aloews/sherlock-scholes-/actions/runs/46650413995) — success.
+- Nine focused regressions — success: Smart Deck intent, RPL standings, player stats SQL, accumulator settlement, dynamic player discovery, room-code concurrency, transfer refresh queue, room-code, and deck/squad filters.
+
+Post-merge checks on exact `main` SHA `3d80ec22066a4385c1677a40a7f2c9956b8abfaa`:
+- [General CI](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304300) — success.
+- [Rust Engine](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304558) — success.
+- Focused regressions — success: [Smart Deck intent](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304850), [player stats SQL](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304275), [dynamic player discovery](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304792), [transfer refresh](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304351), [accumulator](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304587), [room-code concurrency](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304315), [room-code](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304360), [deck/squad filter](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304731), and [RPL standings](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304240).
+- [player-profile-data](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652304567) — failed on PostgreSQL statement timeout described above.
+- [local-ai-content](https://github.com/Aloews/sherlock-scholes-/actions/runs/46652299401) — failed at workflow orchestration level; GitHub returned zero jobs for that run, so no worker inference was attempted.
+
+The remediation PR's checks and resulting SHA must be recorded here after they finish. Do not reuse the pre-merge SHA or report an offline test as proof of live inference.
