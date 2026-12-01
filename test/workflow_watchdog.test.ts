@@ -89,14 +89,24 @@ describe('сторож у прогонов по расписанию', () => {
     expect(profile, 'profile workflow не найден').toBeDefined();
     expect(market, 'market-value workflow не найден').toBeDefined();
     expect(profile!.src).not.toContain("      - '.github/workflows/player-profile-data.yml'");
-    expect(market!.src).toContain("      - '.github/workflows/player-profile-data.yml'");
+    // Code validation must never start a live valuation batch. CI already
+    // exercises the parser/rotation logic; refresh remains schedule/manual.
+    expect(market!.src).not.toMatch(/^\s{2}push:/m);
+    expect(market!.src).not.toContain("      - '.github/workflows/player-profile-data.yml'");
+    expect(market!.src).toMatch(/^\s{2}schedule:/m);
+    expect(market!.src).toMatch(/^\s{2}workflow_dispatch:/m);
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
     const candidates = all.find((w) => w.name === 'award-and-tournament-candidates.yml');
     expect(candidates, 'candidate workflow не найден').toBeDefined();
     expect(candidates!.src).not.toMatch(/^\s{2}schedule:/m);
+    // Push/PR checks are validation only; candidate snapshots are refreshed
+    // only after an upstream scheduled/manual production data collection.
+    expect(candidates!.src).not.toMatch(/^\s{2}push:/m);
     expect(candidates!.src).toMatch(/workflow_run:/);
+    expect(candidates!.src).toContain("github.event.workflow_run.event == 'schedule'");
+    expect(candidates!.src).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
     expect(candidates!.src).toContain('"player-profile-data", "player-market-value-refresh", "espn-results-refresh", "player-stats"');
     expect(candidates!.src).toContain('--skip-team-candidates');
   });
