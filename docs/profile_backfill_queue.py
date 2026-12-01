@@ -229,26 +229,29 @@ def has_claimable_backfill_work(page_size=500):
     # PostgREST filters compare a column to a literal, not to another column.
     # Page pending tasks and compare attempts with each row's own max_attempts.
     # This avoids letting exhausted-but-still-pending legacy rows block refills.
-    offset=0
+    last_id=0
     while True:
         pending=request("profile_backfill_jobs",{
             "select":"id,attempts,max_attempts",
             "status":"eq.pending",
+            "id":"gt."+str(last_id),
             "order":"id.asc",
             "limit":str(page_size),
-            "offset":str(offset),
         })
         for row in pending:
             try:
+                job_id=int(row["id"])
                 attempts=int(row["attempts"])
                 max_attempts=int(row["max_attempts"])
             except (KeyError,TypeError,ValueError):
-                raise RuntimeError("pending profile backfill row is missing valid retry counters")
+                raise RuntimeError("pending profile backfill row is missing valid identifiers or retry counters")
+            if job_id <= last_id:
+                raise RuntimeError("pending profile backfill pagination returned a non-increasing job id")
+            last_id=job_id
             if attempts < max_attempts:
                 return True
         if len(pending) < page_size:
             return False
-        offset += page_size
 
 
 def enqueue_if_queue_empty(limit):
