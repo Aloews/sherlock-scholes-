@@ -216,6 +216,58 @@ def repair_zero_attempt_pending_jobs(limit=500):
     return len(updated)
 
 
+def fail_exhausted_pending_jobs(limit=500):
+    """Normalize legacy pending rows whose retry budget is already exhausted."""
+    page_size=500
+    last_id=0
+    repaired=0
+    while repaired < limit:
+        pending=request("profile_backfill_jobs",{
+            "select":"id,attempts,max_attempts",
+            "status":"eq.pending",
+            "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+            "id":"gt."+str(last_id),
+            "order":"id.asc",
+            "limit":str(page_size),
+        })
+        if not pending:
+            break
+        exhausted={}
+        for row in pending:
+            try:
+                job_id=int(row["id"])
+                attempts=int(row["attempts"])
+                max_attempts=int(row["max_attempts"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing valid identifiers or retry counters")
+            if job_id <= last_id:
+                raise RuntimeError("pending profile backfill pagination returned a non-increasing job id")
+            last_id=job_id
+            if max_attempts > 0 and attempts >= max_attempts:
+                exhausted.setdefault((attempts,max_attempts),[]).append(job_id)
+        for (attempts,max_attempts), ids in exhausted.items():
+            ids=ids[:max(0,limit-repaired)]
+            if not ids:
+                continue
+            updated=request("profile_backfill_jobs",{
+                "id":"in.("+",".join(str(job_id) for job_id in ids)+")",
+                "status":"eq.pending",
+                "attempts":"eq."+str(attempts),
+                "max_attempts":"eq."+str(max_attempts),
+                "select":"id",
+            },method="PATCH",body={"status":"failed"})
+            if len(updated)!=len(ids):
+                raise RuntimeError(
+                    f"exhausted pending repair expected {len(ids)} rows, updated {len(updated)}"
+                )
+            repaired += len(updated)
+            if repaired >= limit:
+                break
+        if len(pending) < page_size:
+            break
+    return repaired
+
+
 def has_claimable_backfill_work(page_size=500):
     """Return whether a running task or retry-budget-eligible pending task exists."""
     running=request("profile_backfill_jobs",{
@@ -404,6 +456,9 @@ def main():
     repaired=repair_zero_attempt_pending_jobs()
     if repaired:
         print("Re-enabled pending jobs with zero retry budget:",repaired)
+    exhausted=fail_exhausted_pending_jobs()
+    if exhausted:
+        print("Normalized pending jobs with exhausted retry budgets to failed:",exhausted)
     enqueued=enqueue_if_queue_empty(args.enqueue_limit)
     print("New jobs enqueued:",enqueued)
     if args.enqueue_only: return 0
