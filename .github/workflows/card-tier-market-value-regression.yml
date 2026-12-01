@@ -62,6 +62,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261028090000_card_tier_requires_verified_honours.sql
       - name: Apply young talent market watch migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261028093000_young_talent_market_watch.sql
+      - name: Apply young talent market watch season output
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261028131000_young_talent_market_watch_season_output.sql
       - name: Apply date-scoped young talent market watch RPC
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261201150000_young_talent_market_watch_query.sql
       - name: Verify value-aware tier rules and update trigger
