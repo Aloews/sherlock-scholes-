@@ -3,6 +3,7 @@ name: local-ai-content
 on:
   push:
     branches:
+      - main
       - feat/local-ai-digest-deck-20261130
     paths:
       - ".github/scripts/local_content_ai_worker.py"
@@ -13,9 +14,18 @@ on:
       - "supabase/functions/football-digest/index.ts"
       - "supabase/functions/smart-deck-editorial/index.ts"
       - "supabase/migrations/**"
+  pull_request:
+    branches:
+      - main
   schedule:
     - cron: "*/5 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      enable_processing:
+        description: "Explicitly enable production processing after release gates are complete"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -39,7 +49,7 @@ jobs:
 
   process:
     needs: unit-tests
-    if: ${{ github.event_name == 'schedule' || github.ref == 'refs/heads/main' }}
+    if: ${{ needs.unit-tests.result == 'success' && vars.LOCAL_AI_WORKER_ENABLED == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -99,12 +109,11 @@ jobs:
         env:
           UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
           PROCESS_RESULT: ${{ needs.process.result }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref }}
+          PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
         run: |
           test "$UNIT_TESTS_RESULT" = "success"
-          if [ "$EVENT_NAME" = "schedule" ] || [ "$REF_NAME" = "refs/heads/main" ]; then
+          if [ "$PROCESS_REQUIRED" = "true" ]; then
             test "$PROCESS_RESULT" = "success"
-          elif [ "$PROCESS_RESULT" != "success" ] && [ "$PROCESS_RESULT" != "skipped" ]; then
-            exit 1
+          else
+            test "$PROCESS_RESULT" = "skipped"
           fi
