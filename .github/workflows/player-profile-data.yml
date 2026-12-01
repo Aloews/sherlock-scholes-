@@ -16,7 +16,8 @@ on:
       - 'docs/test_profile_backfill_queue.py'
       - 'docs/test_soccerwiki_link_refresh.py'
       - 'docs/test_cards_photo_transfermarkt.py'
-      - 'supabase/migrations/**'
+  pull_request:
+    branches: [main]
   schedule:
     - cron: '0 11 * * *'
     - cron: '0 3,19 * * *'
@@ -38,8 +39,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: football_scraper/requirements.txt
+      - name: Install dependencies
+        run: pip install -r football_scraper/requirements.txt
+      - name: Test seasonal-stat candidate selection
+        run: python3 docs/test_players_stats_transfermarkt.py
+      - name: Test Transfermarkt portrait parser and candidate rotation
+        run: python3 docs/test_cards_photo_transfermarkt.py
+      - name: Test profile backfill queue and source identity checks
+        run: python3 docs/test_profile_backfill_queue.py
+      - name: Test verified-only Soccer Wiki photo writes
+        run: python3 docs/test_soccerwiki_link_refresh.py
+      - name: Test Soccer Wiki player detail parser
+        run: python3 football_scraper/tests/test_soccerwiki_player.py
+
   season-stats:
-    if: ${{ github.event_name != 'schedule' || github.event.schedule == '0 11 * * *' }}
+    needs: tests
+    if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && github.event.schedule == '0 11 * * *') || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -58,9 +83,6 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r football_scraper/requirements.txt
-
-      - name: Test seasonal-stat candidate selection
-        run: python3 docs/test_players_stats_transfermarkt.py
 
       - name: Prioritize reported missing player profile
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.transfermarkt_id == '' }}
@@ -169,7 +191,8 @@ jobs:
           }
 
   player-photos:
-    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.transfermarkt_id == '') }}
+    needs: tests
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.transfermarkt_id == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -187,20 +210,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r football_scraper/requirements.txt
 
-      - name: Test Transfermarkt portrait parser and candidate rotation
-        run: python3 docs/test_cards_photo_transfermarkt.py
-
-      - name: Test profile backfill queue and source identity checks
-        run: python3 docs/test_profile_backfill_queue.py
-
-      - name: Test verified-only Soccer Wiki photo writes
-        run: python3 docs/test_soccerwiki_link_refresh.py
-
       - name: Refresh Soccer Wiki player-to-card links and ratings
         run: python3 docs/soccerwiki_link_refresh.py --skip-photo-fill
-
-      - name: Test Soccer Wiki player detail parser
-        run: python3 football_scraper/tests/test_soccerwiki_player.py
 
       - name: Collect Soccer Wiki player detail photos
         run: APPLY=1 python3 docs/soccerwiki_players.py --minutes 90 --linked-first --refresh --offset "$((GITHUB_RUN_NUMBER * 5000))"
@@ -228,18 +239,21 @@ jobs:
 
   watch:
     runs-on: ubuntu-latest
-    needs: [season-stats, player-photos]
+    needs: [tests, season-stats, player-photos]
     if: always()
     timeout-minutes: 5
     env:
+      TESTS_RESULT: ${{ needs.tests.result }}
       STATS_RESULT: ${{ needs.season-stats.result }}
-      STATS_EXPECTED: ${{ github.event_name != 'schedule' || github.event.schedule == '0 11 * * *' }}
+      STATS_EXPECTED: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '0 11 * * *')) }}
       PHOTOS_RESULT: ${{ needs.player-photos.result }}
-      PHOTOS_EXPECTED: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.transfermarkt_id == '') }}
+      PHOTOS_EXPECTED: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.transfermarkt_id == '')) }}
     steps:
       - name: Verify profile-data jobs completed
         run: |
+          echo "tests = $TESTS_RESULT"
           echo "season-stats = $STATS_RESULT"
+          [ "$TESTS_RESULT" = "success" ] || { echo "::error::offline tests: $TESTS_RESULT"; exit 1; }
           echo "player-photos = $PHOTOS_RESULT (expected=$PHOTOS_EXPECTED)"
           if [ "$STATS_EXPECTED" = "true" ]; then
             [ "$STATS_RESULT" = "success" ] || { echo "::error::season-stats: $STATS_RESULT"; exit 1; }

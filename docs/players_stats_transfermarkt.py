@@ -87,43 +87,20 @@ def filter_candidates(cards, min_value=0, include_unvalued=False):
     return selected
 
 
-def latest_stat_fetch_by_tm(rows, season_id=None):
-    """Latest source timestamp per player in the requested season only.
-
-    Historical career rows must not make a player look current-season-complete.
-    Without this filter, stars whose last fetch only contains older seasons can
-    be skipped by every rolling batch even while their current-season row is absent.
-    """
-    latest = {}
-    for row in rows:
-        if season_id is not None:
-            try:
-                if int(row.get("season_id") or 0) != int(season_id):
-                    continue
-            except (TypeError, ValueError):
-                continue
-        tm_id = str(row.get("tm_player_id") or "")
-        fetched_at = str(row.get("fetched_at") or "")
-        if tm_id and fetched_at and fetched_at > latest.get(tm_id, ""):
-            latest[tm_id] = fetched_at
-    return latest
-
-
-def refresh_priority_key(card, latest_by_tm):
+def refresh_priority_key(card):
     """Refresh never/least recently attempted players first.
 
-    A valid source response with no season rows is still an attempt. Without a
-    card-level attempt timestamp, a repeated 404/empty profile would stay first
-    forever and starve the rest of the rolling catalogue.
+    player_stats_checked_at is the authoritative attempt checkpoint. It advances
+    after a valid source response even when no season rows exist, so the batch
+    does not need to scan player_season_stat merely to rank cards. Failed source
+    requests and rejected database writes remain eligible for retry.
     """
-    tm_id = str(card.get("transfermarkt_id") or "")
-    fetched_at = latest_by_tm.get(tm_id, "")
     checked_at = str(card.get("player_stats_checked_at") or "")
     try:
         value = int(card.get("market_value_eur") or 0)
     except (TypeError, ValueError):
         value = 0
-    return (checked_at, fetched_at, -value, str(card.get("id") or ""))
+    return (checked_at, -value, str(card.get("id") or ""))
 
 
 def _fresh_high_value_player(card, today):
@@ -151,10 +128,10 @@ def _fresh_high_value_player(card, today):
     return True
 
 
-def select_refresh_candidates(cards, latest_by_tm, limit, priority_limit=100, today=None):
+def select_refresh_candidates(cards, limit, priority_limit=100, today=None):
     """Refresh the current high-value cohort daily, then rotate the full catalogue."""
     today = today or datetime.now(timezone.utc).date()
-    queue = sorted(cards, key=lambda card: refresh_priority_key(card, latest_by_tm))
+    queue = sorted(cards, key=refresh_priority_key)
     if priority_limit <= 0 or limit <= 0:
         return queue[:limit] if limit > 0 else queue
 
@@ -372,34 +349,12 @@ def main():
             cards = filter_candidates(cards, args.min_value, include_unvalued=True)
 
     if args.refresh:
-        if args.only:
-            latest_by_tm = {}
-        else:
-            newest_season_rows = sb(
-                "player_season_stat",
-                params={"select": "season_id", "order": "season_id.desc", "limit": 1})
-            if newest_season_rows is None:
-                raise SystemExit("could not determine active season for stats refresh")
-            current_season = (
-                int(newest_season_rows[0]["season_id"])
-                if newest_season_rows and newest_season_rows[0].get("season_id") is not None
-                else None
-            )
-            # Fetch timestamps only for the active season. Reading the full
-            # multi-year table on every refresh wastes requests and time.
-            current_season_query = {
-                "select": "tm_player_id,season_id,fetched_at",
-                "order": "tm_player_id",
-            }
-            if current_season is not None:
-                current_season_query["season_id"] = "eq.%d" % current_season
-            stored_stats = all_rows("player_season_stat", current_season_query)
-            latest_by_tm = latest_stat_fetch_by_tm(
-                stored_stats, season_id=current_season)
-        cards.sort(key=lambda card: refresh_priority_key(card, latest_by_tm))
+        # The per-card attempt checkpoint is already fetched with the candidate
+        # cards. Avoid a full scan/sort of the ~888k-row player_season_stat table.
+        cards.sort(key=refresh_priority_key)
         if not args.only:
             cards = select_refresh_candidates(
-                cards, latest_by_tm, args.limit or len(cards),
+                cards, args.limit or len(cards),
                 priority_limit=max(0, args.priority_limit),
                 today=datetime.now(timezone.utc).date(),
             )
