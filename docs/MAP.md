@@ -7,6 +7,29 @@
 > **Repository:** https://github.com/Aloews/sherlock-scholes-  
 > **Legacy map:** [Archived 2026-11-11](archive/MAP-2026-11-11-pre-outcome-rewrite.md)
 
+## Current execution audit — 2026-12-01
+
+**Active objective:** restore the profile-enrichment queue so scheduled runs can process verified jobs instead of timing out before claiming any work. No unrelated feature expansion until the queue drains and the exact persisted output is verified.
+
+### Verified blockers
+
+- **Queue refill timeout (P0):** main workflow run [46690991988](https://github.com/Aloews/sherlock-scholes-/actions/runs/46690991988) failed before processing tasks. The enqueue RPC returned PostgreSQL `57014 statement timeout`. The current queue has an established backlog; refill should not run while pending/running work exists.
+- **Unclaimable legacy tasks:** pending rows with `attempts=0` and `max_attempts=0` cannot be claimed. Repair only the retry limit, preserve status/attempts, and verify exact row count.
+- **Young talent ranking timeout (fixed in code, not yet production-released):** PR #462 merged on 2026-12-01. The old view processed all history before date filtering. Production benchmark in its PR body: 18.1s legacy vs 1.37s date-first RPC. The RPC migration still needs a controlled production release and read-after-write verification; CI/Preview is not production evidence.
+- **Football Dynasty candidate deployment blocked:** PR #456 has exact-SHA CI, Rust, and real Chromium → Axum → disposable PostgreSQL acceptance passing on SHA `a93bdc3b41d4a822665d79323827feaf40294159`, but its deployment was rejected by the Vercel shared Hobby quota. Authenticated Telegram production flow and durable production persistence remain unverified. Do not retry deployment or broaden FD scope until a single deployment slot is available.
+- **Historical local-AI push run:** run [46663838475](https://github.com/Aloews/sherlock-scholes-/actions/runs/46663838475) is a zero-job push-trigger failure from the old trigger configuration. The current workflow is schedule/manual only; treat the red run as historical noise, not evidence that local worker tests or inference failed.
+- **Branch/PR overload:** dozens of open PRs span old base SHAs and competing objectives. Keep one release objective active, close only demonstrably superseded PRs, preserve their branches, and batch deployments. PR count, commits, agent activity, and workflow invocation are not shipped outcomes.
+
+### Acceptance order
+
+1. Merge the backfill timeout fix only after exact-head queue tests and full CI pass.
+2. Run one bounded backfill on main. Confirm jobs claimed, verified new/updating rows, statuses, error/retry distribution, and read-after-write; don't treat refreshes as net-new records.
+3. Re-run the queue watcher and demonstrate it drains without enqueue timeout or retry-loop starvation.
+4. Only then resume the canonical FD-UI-01/02 release candidate (#456); wait for quota, create one deployment for the unchanged SHA, and complete the authenticated persistence flow.
+5. Keep all other features and agent-system PRs parked until acceptance.
+
+**Evidence boundary:** CI, disposable PostgreSQL, Preview, production runtime, authenticated Telegram, and production persistence are separate gates. Never report a later gate passed because an earlier one passed.
+
 ## 1. Mission and product outcomes
 
 Sherlock Scholes is a football product built around play, discovery, real football data, and useful analysis. Every engineering task must move at least one measurable product outcome:
