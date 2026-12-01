@@ -201,8 +201,14 @@ def repair_zero_attempt_pending_jobs(limit=500):
         if not str(job_id).isdigit():
             raise RuntimeError("profile backfill repair returned a non-numeric job id")
         ids.append(str(job_id))
+    # Re-check the eligibility predicate on UPDATE as well as SELECT. A
+    # scheduled worker may claim a row between these requests; without the
+    # compare-and-set filters this repair could touch a row whose state changed.
     updated=request("profile_backfill_jobs",{
         "id":"in.("+",".join(ids)+")",
+        "status":"eq.pending",
+        "attempts":"eq.0",
+        "max_attempts":"eq.0",
         "select":"id",
     },method="PATCH",body={"max_attempts":3})
     if len(updated)!=len(ids):
