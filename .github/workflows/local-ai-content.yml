@@ -93,7 +93,7 @@ jobs:
         run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
   watch:
     needs: [unit_tests, process]
-    if: ${{ always() && (github.event_name != 'schedule' || vars.LOCAL_AI_WORKER_ENABLED == 'true') }}
+    if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Fail the scheduled worker on a failed job
@@ -102,6 +102,10 @@ jobs:
           PROCESS_RESULT: ${{ needs.process.result }}
           PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || github.event_name == 'push') }}
         run: |
+          if [ "$UNIT_TESTS_RESULT" = "skipped" ] && [ "$PROCESS_REQUIRED" != "true" ]; then
+            echo "Production local-AI worker is disabled; scheduled run is intentionally idle."
+            exit 0
+          fi
           test "$UNIT_TESTS_RESULT" = "success"
           if [ "$PROCESS_REQUIRED" = "true" ]; then
             test "$PROCESS_RESULT" = "success"
