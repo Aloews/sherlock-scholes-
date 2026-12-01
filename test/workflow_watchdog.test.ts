@@ -128,11 +128,13 @@ describe('сторож у прогонов по расписанию', () => {
     expect(local!.src).toContain("inputs.enable_processing == true");
     expect(local!.src).toContain('unit_tests:');
     expect(local!.src).not.toContain('needs.unit-tests');
-    expect(local!.src).toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
+    // Offline Qwen contract tests are part of ci.yml's required Python job.
+    // The dedicated worker workflow must not create zero-job push checks.
+    expect(local!.src).not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
     expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
-    expect(local!.src).toContain('      - "**"');
-    // Push runs only the offline unit-tests job; processing remains limited
-    // to schedule/manual events on main and requires the release variable.
+    expect(local!.src).toContain('  schedule:');
+    // Production processing is restricted to schedule/manual events on main
+    // and requires the explicit release variable + manual opt-in.
     expect(local!.src).not.toContain("github.event_name == 'push'");
   });
 
@@ -143,6 +145,7 @@ describe('сторож у прогонов по расписанию', () => {
     // Push/PR checks are validation only; candidate snapshots are refreshed
     // only after an upstream scheduled/manual production data collection.
     expect(candidates!.src).not.toMatch(/^\s{2}push:/m);
+    expect(candidates!.src).toContain('github.run_id');
     expect(candidates!.src).toMatch(/workflow_run:/);
     expect(candidates!.src).toContain("github.event.workflow_run.event == 'schedule'");
     expect(candidates!.src).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
