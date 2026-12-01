@@ -340,6 +340,44 @@ async function discoverByCompetitionStats(supabase: any, intent: DiscoveryIntent
   const cardIds = candidates.filter((row) => activeIds.has(row.cardId)).map((row) => row.cardId);
   return { discovered: cardIds.length, created: 0, matched: cardIds.length, cardIds, constrained: true };
 }
+const CLUB_CAREER_LABELS: Record<string, string[]> = {
+  "Real Madrid CF": ["Real Madrid Club de Fútbol"],
+};
+
+export function careerLabelsForClub(clubQuery: string): string[] {
+  return CLUB_CAREER_LABELS[clubQuery] ?? [];
+}
+
+export async function discoverByCanonicalClubCareer(
+  supabase: any,
+  intent: DiscoveryIntent,
+): Promise<{ discovered: number; created: number; matched: number; cardIds: string[]; constrained: boolean } | null> {
+  const labels = careerLabelsForClub(intent.clubQuery ?? "");
+  if (!labels.length) return null;
+
+  const byId = new Map<string, number>();
+  for (const clubLabel of labels) {
+    const { data, error } = await supabase.from("cards").select("id,fame")
+      .eq("active", true)
+      .eq("category", "player")
+      .contains("legend_career", { clubs: [{ club_en: clubLabel }] })
+      .order("fame", { ascending: false, nullsFirst: false })
+      .limit(250);
+    if (error) throw new Error("canonical_club_career_lookup_failed");
+    for (const row of data ?? []) {
+      if (typeof row.id === "string" && row.id) {
+        byId.set(row.id, Number.isFinite(Number(row.fame)) ? Number(row.fame) : 0);
+      }
+    }
+  }
+
+  const cardIds = [...byId.entries()]
+    .sort((left, right) => right[1] - left[1])
+    .map(([id]) => id);
+  if (!cardIds.length) return null;
+  return { discovered: cardIds.length, created: 0, matched: cardIds.length, cardIds, constrained: true };
+}
+
 export async function discoverFootballPlayers(supabase: any, prompt: string): Promise<{ discovered: number; created: number; matched: number; cardIds: string[]; constrained: boolean }> {
   const intent = parseDiscoveryIntent(prompt);
   if (!intent) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: false };
@@ -349,6 +387,12 @@ export async function discoverFootballPlayers(supabase: any, prompt: string): Pr
     return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: true };
   }
   if (intent.competitionId) return discoverByCompetitionStats(supabase, intent);
+  if (intent.clubQuery && intent.historicalClubMembership && !intent.era) {
+    // Prefer already curated, source-backed career history. This avoids
+    // external entity-search ambiguity and does not create duplicate cards.
+    const careerCards = await discoverByCanonicalClubCareer(supabase, intent);
+    if (careerCards && careerCards.cardIds.length >= 3) return careerCards;
+  }
   let teammateQid: string | null = null;
   if (intent.teammateName) {
     teammateQid = await resolvePlayerQid(intent.teammateName);
