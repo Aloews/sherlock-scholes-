@@ -8,7 +8,6 @@ from datetime import date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from players_stats_transfermarkt import (  # noqa: E402
     filter_candidates,
-    latest_stat_fetch_by_tm,
     parse_seasons,
     refresh_priority_key,
     select_refresh_candidates,
@@ -44,17 +43,16 @@ class CandidateSelectionTests(unittest.TestCase):
         )
 
 
-    def test_refresh_prioritizes_missing_and_oldest_stats(self):
+    def test_refresh_prioritizes_missing_and_oldest_attempt_checkpoints(self):
         cards = [
-            {"id": "1", "transfermarkt_id": "1", "market_value_eur": 120000000},
-            {"id": "2", "transfermarkt_id": "2", "market_value_eur": 60000000},
-            {"id": "3", "transfermarkt_id": "3", "market_value_eur": 90000000},
+            {"id": "1", "transfermarkt_id": "1", "market_value_eur": 120000000,
+             "player_stats_checked_at": "2026-10-26T10:00:00Z"},
+            {"id": "2", "transfermarkt_id": "2", "market_value_eur": 60000000,
+             "player_stats_checked_at": "2026-09-07T03:00:00Z"},
+            {"id": "3", "transfermarkt_id": "3", "market_value_eur": 90000000,
+             "player_stats_checked_at": None},
         ]
-        latest = latest_stat_fetch_by_tm([
-            {"tm_player_id": "1", "fetched_at": "2026-10-26T10:00:00Z"},
-            {"tm_player_id": "2", "fetched_at": "2026-09-07T03:00:00Z"},
-        ])
-        ordered = sorted(cards, key=lambda card: refresh_priority_key(card, latest))
+        ordered = sorted(cards, key=refresh_priority_key)
         self.assertEqual([card["transfermarkt_id"] for card in ordered], ["3", "2", "1"])
 
     def test_daily_top_value_cohort_precedes_the_rolling_queue(self):
@@ -74,8 +72,7 @@ class CandidateSelectionTests(unittest.TestCase):
              "born_on": "2000-01-01"},
         ]
         selected = select_refresh_candidates(
-            cards, {"3": "2026-10-20T00:00:00Z"},
-            limit=2, priority_limit=1, today=date(2026, 10, 27),
+            cards, limit=2, priority_limit=1, today=date(2026, 10, 27),
         )
         self.assertEqual([card["id"] for card in selected], ["daily-star", "stale-price"])
 
@@ -163,44 +160,8 @@ class CandidateSelectionTests(unittest.TestCase):
             {"id": "empty-new", "transfermarkt_id": "3", "market_value_eur": 30_000_000,
              "player_stats_checked_at": "2026-10-26T00:00:00Z"},
         ]
-        ordered = sorted(cards, key=lambda card: refresh_priority_key(card, {}))
+        ordered = sorted(cards, key=lambda card: refresh_priority_key(card))
         self.assertEqual([card["id"] for card in ordered], ["never", "empty-old", "empty-new"])
-
-    def test_latest_stats_timestamp_uses_most_recent_row(self):
-        latest = latest_stat_fetch_by_tm([
-            {"tm_player_id": "316264", "fetched_at": "2026-09-07T03:00:00Z"},
-            {"tm_player_id": "316264", "fetched_at": "2026-10-26T13:15:00Z"},
-            {"tm_player_id": None, "fetched_at": "2026-10-27T00:00:00Z"},
-        ])
-        self.assertEqual(latest, {"316264": "2026-10-26T13:15:00Z"})
-
-    def test_old_career_rows_do_not_count_as_current_season_refresh(self):
-        stored = [
-            {"tm_player_id": "316264", "season_id": 2025, "fetched_at": "2026-10-26T13:15:00Z"},
-            {"tm_player_id": "132098", "season_id": 2024, "fetched_at": "2026-10-26T13:15:00Z"},
-            {"tm_player_id": "2", "season_id": 2026, "fetched_at": "2026-10-27T10:00:00Z"},
-        ]
-        latest = latest_stat_fetch_by_tm(stored, season_id=2026)
-        self.assertEqual(latest, {"2": "2026-10-27T10:00:00Z"})
-
-        cards = [
-            {"id": "odegaard", "transfermarkt_id": "316264", "market_value_eur": 70000000},
-            {"id": "kane", "transfermarkt_id": "132098", "market_value_eur": 60000000},
-            {"id": "refreshed", "transfermarkt_id": "2", "market_value_eur": 100000000},
-        ]
-        ordered = sorted(cards, key=lambda card: refresh_priority_key(card, latest))
-        self.assertEqual(
-            [card["transfermarkt_id"] for card in ordered],
-            ["316264", "132098", "2"],
-        )
-
-    def test_current_season_timestamp_wins_over_newer_historical_timestamp(self):
-        latest = latest_stat_fetch_by_tm([
-            {"tm_player_id": "316264", "season_id": 2025, "fetched_at": "2026-10-27T12:00:00Z"},
-            {"tm_player_id": "316264", "season_id": 2026, "fetched_at": "2026-10-20T12:00:00Z"},
-            {"tm_player_id": "316264", "season_id": 2026, "fetched_at": "2026-10-26T13:15:00Z"},
-        ], season_id=2026)
-        self.assertEqual(latest, {"316264": "2026-10-26T13:15:00Z"})
 
     def test_invalid_values_do_not_break_the_queue(self):
         cards = [
