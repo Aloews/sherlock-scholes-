@@ -183,6 +183,144 @@ def rpc(name,payload):
     return request("rpc/"+name,method="POST",body=payload)
 
 
+def repair_zero_attempt_pending_jobs(limit=500):
+    """Make legacy pending jobs claimable without resetting their attempts or status."""
+    rows=request("profile_backfill_jobs",{
+        "select":"id",
+        "status":"eq.pending",
+        "attempts":"eq.0",
+        "max_attempts":"eq.0",
+        "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+        "limit":str(limit),
+    })
+    if not rows:
+        return 0
+    ids=[]
+    for row in rows:
+        job_id=row.get("id")
+        if not str(job_id).isdigit():
+            raise RuntimeError("profile backfill repair returned a non-numeric job id")
+        ids.append(str(job_id))
+    # Re-check the eligibility predicate on UPDATE as well as SELECT. A
+    # scheduled worker may claim a row between these requests; without the
+    # compare-and-set filters this repair could touch a row whose state changed.
+    updated=request("profile_backfill_jobs",{
+        "id":"in.("+",".join(ids)+")",
+        "status":"eq.pending",
+        "attempts":"eq.0",
+        "max_attempts":"eq.0",
+        "select":"id",
+    },method="PATCH",body={"max_attempts":3})
+    if len(updated)!=len(ids):
+        raise RuntimeError(f"profile backfill repair expected {len(ids)} rows, updated {len(updated)}")
+    return len(updated)
+
+
+def fail_exhausted_pending_jobs(limit=500):
+    """Normalize legacy pending rows whose retry budget is already exhausted."""
+    page_size=500
+    last_id=0
+    repaired=0
+    while repaired < limit:
+        pending=request("profile_backfill_jobs",{
+            "select":"id,attempts,max_attempts",
+            "status":"eq.pending",
+            "attempts":"gt.0",
+            "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+            "id":"gt."+str(last_id),
+            "order":"id.asc",
+            "limit":str(page_size),
+        })
+        if not pending:
+            break
+        exhausted={}
+        for row in pending:
+            try:
+                job_id=int(row["id"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing a valid id")
+            try:
+                attempts=int(row["attempts"])
+                max_attempts=int(row["max_attempts"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing valid retry counters")
+            if job_id <= last_id:
+                raise RuntimeError("pending profile backfill pagination returned a non-increasing job id")
+            last_id=job_id
+            if max_attempts > 0 and attempts >= max_attempts:
+                exhausted.setdefault((attempts,max_attempts),[]).append(job_id)
+        for (attempts,max_attempts), ids in exhausted.items():
+            ids=ids[:max(0,limit-repaired)]
+            if not ids:
+                continue
+            updated=request("profile_backfill_jobs",{
+                "id":"in.("+",".join(str(job_id) for job_id in ids)+")",
+                "status":"eq.pending",
+                "attempts":"eq."+str(attempts),
+                "max_attempts":"eq."+str(max_attempts),
+                "select":"id",
+            },method="PATCH",body={"status":"failed"})
+            if len(updated)!=len(ids):
+                raise RuntimeError(
+                    f"exhausted pending repair expected {len(ids)} rows, updated {len(updated)}"
+                )
+            repaired += len(updated)
+            if repaired >= limit:
+                return repaired
+        if len(pending) < page_size:
+            break
+    return repaired
+
+
+def has_claimable_backfill_work(page_size=500):
+    """Return whether a running task or retry-budget-eligible pending task exists."""
+    running=request("profile_backfill_jobs",{
+        "select":"id",
+        "status":"eq.running",
+        "limit":"1",
+    })
+    if running:
+        return True
+
+    # PostgREST filters compare a column to a literal, not to another column.
+    # Page pending tasks and compare attempts with each row's own max_attempts.
+    # This avoids letting exhausted-but-still-pending legacy rows block refills.
+    last_id=0
+    while True:
+        pending=request("profile_backfill_jobs",{
+            "select":"id,attempts,max_attempts",
+            "status":"eq.pending",
+            "id":"gt."+str(last_id),
+            "order":"id.asc",
+            "limit":str(page_size),
+        })
+        for row in pending:
+            try:
+                job_id=int(row["id"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing a valid id")
+            try:
+                attempts=int(row["attempts"])
+                max_attempts=int(row["max_attempts"])
+            except (KeyError,TypeError,ValueError):
+                raise RuntimeError("pending profile backfill row is missing valid retry counters")
+            if job_id <= last_id:
+                raise RuntimeError("pending profile backfill pagination returned a non-increasing job id")
+            last_id=job_id
+            if attempts < max_attempts:
+                return True
+        if len(pending) < page_size:
+            return False
+
+
+def enqueue_if_queue_empty(limit):
+    """Refill only when no running or retry-budget-eligible pending task exists."""
+    if has_claimable_backfill_work():
+        print("Skip queue refill: claimable/running work already exists; drain it first.")
+        return 0
+    return rpc("enqueue_profile_backfill_jobs",{"p_limit":limit})
+
+
 def verify(job):
     if job["task_type"] in ("photo_tm","photo_qid","photo_sw"):
         rows=request("cards",{"select":"id,photo_url","id":"eq."+job["card_id"],"limit":"1"})
@@ -318,11 +456,17 @@ def main():
     args=parser.parse_args()
     if not os.environ.get("SUPABASE_URL") or not os.environ.get("SUPABASE_KEY"):
         parser.error("SUPABASE_URL and SUPABASE_KEY are required")
-    if not 1 <= args.enqueue_limit <= 100000:
-        parser.error("--enqueue-limit must be between 1 and 100000")
+    if not 1 <= args.enqueue_limit <= 1000:
+        parser.error("--enqueue-limit must be between 1 and 1000")
     if not 1 <= args.batch_size <= 20 or not 1 <= args.max_jobs <= 500:
         parser.error("--batch-size must be 1..20 and --max-jobs must be 1..500")
-    enqueued=rpc("enqueue_profile_backfill_jobs",{"p_limit":args.enqueue_limit})
+    repaired=repair_zero_attempt_pending_jobs()
+    if repaired:
+        print("Re-enabled pending jobs with zero retry budget:",repaired)
+    exhausted=fail_exhausted_pending_jobs()
+    if exhausted:
+        print("Normalized pending jobs with exhausted retry budgets to failed:",exhausted)
+    enqueued=enqueue_if_queue_empty(args.enqueue_limit)
     print("New jobs enqueued:",enqueued)
     if args.enqueue_only: return 0
     results=[]; processed=0

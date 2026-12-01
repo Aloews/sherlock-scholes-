@@ -7,6 +7,35 @@
 > **Repository:** https://github.com/Aloews/sherlock-scholes-  
 > **Legacy map:** [Archived 2026-11-11](archive/MAP-2026-11-11-pre-outcome-rewrite.md)
 
+## Current execution audit — 2026-12-01
+
+**Active objective:** restore the profile-enrichment queue so scheduled runs can process verified jobs instead of timing out before claiming any work. No unrelated feature expansion until the queue drains and the exact persisted output is verified.
+
+### Verified blockers
+
+- **Queue refill timeout (P0):** main workflow run [46690991988](https://github.com/Aloews/sherlock-scholes-/actions/runs/46690991988) failed before processing tasks. The enqueue RPC returned PostgreSQL `57014 statement timeout`. The current queue has an established backlog; refill should not run while pending/running work exists.
+- **Retry-budget guard (not currently active):** the earlier Nov 23 report found 450 zero-retry pending rows; the live read-only aggregate on Dec 1 16:34 UTC now shows **0** pending rows with `attempts=0 AND max_attempts=0`. The bounded repair remains a safeguard, not today's blocker.
+- **Live backlog (Dec 1 16:34 UTC):** exact counts are 26,207 total queue rows — **10,138 pending**, **13,108 succeeded**, **2,934 no_data**, and **500 failed**. Pending breakdown: 8,646 Transfermarkt photos, 1,042 Wikidata photos, 61 SoccerWiki photos, and 389 season-stat tasks. Pending work's oldest update is Oct 21; newest pending update Nov 17. This backlog is stale and has not advanced in the live snapshot.
+- **Retry-state inconsistency (Dec 1 17:02:45 UTC):** a fresh live query found **4 more pending rows with attempts=3/max_attempts=3** (all `photo_qid`, last updated Oct 26, no error message), plus zero running tasks. The claim RPC cannot claim these exhausted rows, but the prior refill guard treated all pending rows as active backlog, so after the 10,134 claimable items drained these four could prevent future refills indefinitely. PR #463 now moves only these exhausted pending rows to `failed` with compare-and-set predicates, preserving attempt counts and `updated_at` so the existing seven-day retry policy can re-enqueue them. Latest queue counts at 17:02:45 UTC: **26,207 total**, **10,138 pending**, **0 running**, **13,108 succeeded**, **2,461 no_data**, **500 failed**, **4 exhausted pending**, **0 zero-budget pending**.
+- **Club rebuild timeout (P1, independently verified):** the `rebuild-football-clubs` cron ran **7 times in the last 7 days and failed all 7**. Read-only cron logs identify `rebuild_club_matches()` as the timeout point; it already has a 30-second function-local ceiling from merged PR #369, so blindly increasing timeout repeats an old failed remedy. Its read-only `EXPLAIN` plan (not `ANALYZE`) estimates 288,047 rows for a rolling 365-day scan; the current covering index is used for an index-only scan, followed by incremental sort/unique and hash joins against 5,527 club-name aliases. The full `rebuild_clubs_all()` serially performs club normalization, merge, squad, matches, prune, crest, and resolved-name work. This is not simply a missing-index diagnosis: reduce repeated 365-day dedup work with incremental/bounded stages and cache normalized match/team identity; benchmark with a safe disposable DB and then prove production freshness advances.
+- **Forecasts are near a coin-flip baseline:** live `forecast_pick` counts are 2,325 per model, 2,096 graded per model. Accuracy: LLM 49.33%, own 48.23%. Latest calibration (Nov 30): LLM Brier calibrated 0.2496 vs constant 0.2505; own 0.2536 vs constant 0.2508. The calibrated LLM only marginally beats baseline; own calibration does not. Treat forecasting as an evaluation/quality problem, not a feature-expansion priority.
+- **Data freshness/cron health:** in the same 7-day cron query, frequent room cleanup, ESPN/national scores, digest, odds and several club/feature refresh jobs succeeded. Club rebuild remains the clear recurring failure.
+- **Young talent ranking timeout (fixed in code, not yet production-released):** PR #462 merged on 2026-12-01. The old view processed all history before date filtering. Production benchmark in its PR body: 18.1s legacy vs 1.37s date-first RPC. The RPC migration still needs a controlled production release and read-after-write verification; CI/Preview is not production evidence.
+- **Football Dynasty candidate deployment blocked:** PR #456 has exact-SHA CI, Rust, and real Chromium → Axum → disposable PostgreSQL acceptance passing on SHA `a93bdc3b41d4a822665d79323827feaf40294159`, but its deployment was rejected by the Vercel shared Hobby quota. Authenticated Telegram production flow and durable production persistence remain unverified. Do not retry deployment or broaden FD scope until a single deployment slot is available.
+- **Local-AI workflow anomaly:** the current `.github/workflows/local-ai-content.yml` has schedule and manual triggers only, but pushes to main/PR branches still produced zero-job failure runs (including [46663838475](https://github.com/Aloews/sherlock-scholes-/actions/runs/46663838475) and [46693805032](https://github.com/Aloews/sherlock-scholes-/actions/runs/46693805032)). The second was on this audit branch's current SHA despite the unchanged schedule/manual-only YAML. This trigger/run mismatch is unresolved CI noise; it is not evidence that inference ran or that the offline worker tests failed.
+- **Branch/PR overload:** dozens of open PRs span old base SHAs and competing objectives. Keep one release objective active, close only demonstrably superseded PRs, preserve their branches, and batch deployments. PR count, commits, agent activity, and workflow invocation are not shipped outcomes.
+
+### Acceptance order
+
+1. Merge the backfill timeout fix only after exact-head queue tests and full CI pass.
+2. Run one bounded backfill on main. Confirm jobs claimed, verified new/updating rows, statuses, error/retry distribution, and read-after-write; don't treat refreshes as net-new records.
+3. Re-run the queue watcher and demonstrate it drains without enqueue timeout or retry-loop starvation.
+4. Take the next reliability slice on the 7/7 failing club rebuild: reduce the 365-day dedup workload, split the maintenance stages, and verify freshness advancement without simply raising the timeout.
+5. Only then resume the canonical FD-UI-01/02 release candidate (#456); wait for quota, create one deployment for the unchanged SHA, and complete the authenticated persistence flow.
+6. Keep forecast expansion, broad rewrites, and other agent-system PRs parked until acceptance.
+
+**Evidence boundary:** CI, disposable PostgreSQL, Preview, production runtime, authenticated Telegram, and production persistence are separate gates. Never report a later gate passed because an earlier one passed.
+
 ## 1. Mission and product outcomes
 
 Sherlock Scholes is a football product built around play, discovery, real football data, and useful analysis. Every engineering task must move at least one measurable product outcome:

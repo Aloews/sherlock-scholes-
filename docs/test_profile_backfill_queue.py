@@ -2,7 +2,7 @@ import sys
 import urllib.error
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, call
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,6 +26,153 @@ class SupabaseRequestDiagnosticsTests(unittest.TestCase):
         self.assertIn("statement timeout", str(caught.exception))
         self.assertNotIn("test-secret-key", str(caught.exception))
         self.assertNotIn("Authorization", str(caught.exception))
+
+
+class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
+    def test_repair_only_increases_retry_budget_for_pending_zero_attempt_jobs(self):
+        jobs=[{"id":12001},{"id":12002}]
+        with patch.object(worker,"request",side_effect=[jobs,jobs]) as request_mock:
+            self.assertEqual(worker.repair_zero_attempt_pending_jobs(),2)
+        request_mock.assert_has_calls([
+            call("profile_backfill_jobs",{
+                "select":"id",
+                "status":"eq.pending",
+                "attempts":"eq.0",
+                "max_attempts":"eq.0",
+                "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+                "limit":"500",
+            }),
+            call("profile_backfill_jobs",{
+                "id":"in.(12001,12002)",
+                "status":"eq.pending",
+                "attempts":"eq.0",
+                "max_attempts":"eq.0",
+                "select":"id",
+            },method="PATCH",body={"max_attempts":3}),
+        ])
+
+    def test_repair_is_noop_when_no_unclaimable_jobs(self):
+        with patch.object(worker,"request",return_value=[]) as request_mock:
+            self.assertEqual(worker.repair_zero_attempt_pending_jobs(),0)
+        request_mock.assert_called_once()
+
+    def test_repair_fails_closed_on_partial_patch(self):
+        with patch.object(worker,"request",side_effect=[[{"id":1},{"id":2}],[{"id":1}]]):
+            with self.assertRaisesRegex(RuntimeError,"expected 2 rows, updated 1"):
+                worker.repair_zero_attempt_pending_jobs()
+
+    def test_exhausted_pending_rows_are_marked_failed_without_resetting_attempts(self):
+        rows=[{"id":16086,"attempts":3,"max_attempts":3},{"id":16089,"attempts":3,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[rows,rows]) as request_mock:
+            self.assertEqual(worker.fail_exhausted_pending_jobs(),2)
+        request_mock.assert_has_calls([
+            call("profile_backfill_jobs",{
+                "select":"id,attempts,max_attempts",
+                "status":"eq.pending",
+                "attempts":"gt.0",
+                "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+                "id":"gt.0",
+                "order":"id.asc",
+                "limit":"500",
+            }),
+            call("profile_backfill_jobs",{
+                "id":"in.(16086,16089)",
+                "status":"eq.pending",
+                "attempts":"eq.3",
+                "max_attempts":"eq.3",
+                "select":"id",
+            },method="PATCH",body={"status":"failed"}),
+        ])
+
+    def test_exhausted_pending_partial_update_fails_closed(self):
+        rows=[{"id":1,"attempts":3,"max_attempts":3},{"id":2,"attempts":3,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[rows,[{"id":1}]]):
+            with self.assertRaisesRegex(RuntimeError,"expected 2 rows, updated 1"):
+                worker.fail_exhausted_pending_jobs()
+
+    def test_exhausted_pending_repair_preserves_claimable_rows(self):
+        rows=[{"id":1,"attempts":0,"max_attempts":3}]
+        with patch.object(worker,"request",return_value=rows) as request_mock:
+            self.assertEqual(worker.fail_exhausted_pending_jobs(),0)
+        request_mock.assert_called_once()
+
+    def test_enqueue_rpc_is_skipped_when_running_work_exists(self):
+        with patch.object(worker,"request",return_value=[{"id":99}]) as request_mock, patch.object(
+            worker,"rpc"
+        ) as rpc_mock:
+            self.assertEqual(worker.enqueue_if_queue_empty(100),0)
+        request_mock.assert_called_once_with("profile_backfill_jobs",{
+            "select":"id",
+            "status":"eq.running",
+            "limit":"1",
+        })
+        rpc_mock.assert_not_called()
+
+    def test_enqueue_rpc_is_skipped_when_claimable_pending_work_exists(self):
+        with patch.object(worker,"request",side_effect=[[],[{"id":99,"attempts":0,"max_attempts":3}]]) as request_mock, patch.object(
+            worker,"rpc"
+        ) as rpc_mock:
+            self.assertEqual(worker.enqueue_if_queue_empty(100),0)
+        request_mock.assert_has_calls([
+            call("profile_backfill_jobs",{"select":"id","status":"eq.running","limit":"1"}),
+            call("profile_backfill_jobs",{
+                "select":"id,attempts,max_attempts",
+                "status":"eq.pending",
+                "id":"gt.0",
+                "order":"id.asc",
+                "limit":"500",
+            }),
+        ])
+        rpc_mock.assert_not_called()
+
+    def test_enqueue_rpc_does_not_treat_exhausted_pending_rows_as_work(self):
+        exhausted=[{"id":99,"attempts":3,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[[],exhausted]) as request_mock, patch.object(
+            worker,"rpc",return_value=7
+        ) as rpc_mock:
+            self.assertEqual(worker.enqueue_if_queue_empty(100),7)
+        self.assertEqual(request_mock.call_count,2)
+        rpc_mock.assert_called_once_with("enqueue_profile_backfill_jobs",{"p_limit":100})
+
+    def test_enqueue_guard_pages_past_exhausted_pending_rows(self):
+        exhausted=[{"id":i,"attempts":3,"max_attempts":3} for i in range(1,501)]
+        claimable=[{"id":501,"attempts":0,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[[],exhausted,claimable]) as request_mock, patch.object(
+            worker,"rpc"
+        ) as rpc_mock:
+            self.assertEqual(worker.enqueue_if_queue_empty(100),0)
+        self.assertEqual(request_mock.call_args_list[2],call("profile_backfill_jobs",{
+            "select":"id,attempts,max_attempts",
+            "status":"eq.pending",
+            "id":"gt.500",
+            "order":"id.asc",
+            "limit":"500",
+        }))
+        rpc_mock.assert_not_called()
+
+    def test_enqueue_rpc_runs_only_when_no_runnable_work_exists(self):
+        with patch.object(worker,"request",side_effect=[[],[]]) as request_mock, patch.object(
+            worker,"rpc",return_value=7
+        ) as rpc_mock:
+            self.assertEqual(worker.enqueue_if_queue_empty(100),7)
+        self.assertEqual(request_mock.call_count,2)
+        rpc_mock.assert_called_once_with("enqueue_profile_backfill_jobs",{"p_limit":100})
+
+    def test_pending_rows_with_invalid_retry_counters_fail_closed(self):
+        with patch.object(worker,"request",side_effect=[[],[{"id":1,"attempts":None,"max_attempts":3}]]), patch.object(
+            worker,"rpc"
+        ) as rpc_mock:
+            with self.assertRaisesRegex(RuntimeError,"missing valid retry counters"):
+                worker.enqueue_if_queue_empty(100)
+        rpc_mock.assert_not_called()
+
+    def test_enqueue_limit_cannot_exceed_database_rpc_limit(self):
+        with patch.dict("os.environ",{"SUPABASE_URL":"https://example.supabase.co","SUPABASE_KEY":"test-key"}), patch(
+            "sys.argv",["profile_backfill_queue.py","--enqueue-limit","1001"]
+        ), patch.object(worker,"request") as request_mock:
+            with self.assertRaises(SystemExit):
+                worker.main()
+        request_mock.assert_not_called()
 
 
 class SoccerWikiPhotoTests(unittest.TestCase):
