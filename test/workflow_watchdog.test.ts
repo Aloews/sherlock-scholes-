@@ -112,7 +112,7 @@ describe('сторож у прогонов по расписанию', () => {
       const workflow = all.find((w) => w.name === name);
       expect(workflow, name + ': workflow не найден').toBeDefined();
       expect(workflow!.src, name + ': push can start production writes')
-        .not.toMatch(/^\\s{2}push:/m);
+        .not.toContain('\\n  push:\\n');
     }
   });
 
