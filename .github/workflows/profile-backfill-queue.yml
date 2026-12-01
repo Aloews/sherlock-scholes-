@@ -55,8 +55,8 @@ jobs:
           case "$ENQUEUE_LIMIT" in
             ''|*[!0-9]*) echo "::error::enqueue_limit must be a positive integer"; exit 2 ;;
           esac
-          [ "$ENQUEUE_LIMIT" -ge 1 ] && [ "$ENQUEUE_LIMIT" -le 100000 ] || {
-            echo "::error::enqueue_limit must be between 1 and 100000"; exit 2;
+          [ "$ENQUEUE_LIMIT" -ge 1 ] && [ "$ENQUEUE_LIMIT" -le 1000 ] || {
+            echo "::error::enqueue_limit must be between 1 and 1000"; exit 2;
           }
       - name: Enqueue gaps and process a bounded batch
         env:
