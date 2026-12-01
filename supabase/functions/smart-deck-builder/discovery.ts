@@ -3,6 +3,7 @@ export type DiscoveryIntent = {
   women: boolean;
   country: { label: string; qid: string } | null;
   clubQuery: string | null;
+  historicalClubMembership: boolean;
   position: "goalkeeper" | "defender" | "midfielder" | "forward" | null;
   era: { start: number; end: number } | null;
   goalThreshold: { value: number; inclusive: boolean } | null;
@@ -82,6 +83,7 @@ const CLUB_ALIASES: Array<{ pattern: RegExp; query: string }> = [
   { pattern: /марсель|olympique de marseille|marseille/i, query: "Olympique de Marseille" },
 ];
 const PLAYER_REQUEST = /футболист|игрок|вратар|голкипер|защитник|полузащитник|нападающ|форвард|footballer|players?\b|strikers?\b|goalkeepers?\b|midfielders?\b|defenders?\b|легенд[а-яё]*|legends?\b/i;
+const HISTORICAL_CLUB_REQUEST = /легенд[а-яё]*|легендарн[а-яё]*|бывш[а-яё]*|former|ex[- ]players?|all[- ]time|greatest|history of/i;
 const WOMEN_REQUEST = /футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women\x27?s football|female (?:footballers?|players?)|women (?:footballers?|players?)/i;
 
 export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
@@ -113,7 +115,18 @@ export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
       .replace(/\b20\d{2}(?:[-/–]\d{2,4})?\b.*$/i, "").trim();
     if (candidate && candidate.length >= 2 && !COUNTRIES.some((entry) => entry.pattern.test(candidate))) clubQuery = candidate;
   }
-  return { age, women: WOMEN_REQUEST.test(prompt), country, clubQuery, position, era, goalThreshold, competitionId, teammateName };
+  return {
+    age,
+    women: WOMEN_REQUEST.test(prompt),
+    country,
+    clubQuery,
+    historicalClubMembership: HISTORICAL_CLUB_REQUEST.test(prompt),
+    position,
+    era,
+    goalThreshold,
+    competitionId,
+    teammateName,
+  };
 }
 export function exactAgeBirthRange(age: number, now = new Date()): { after: string; before: string } | null {
   if (!Number.isInteger(age) || age < 1 || age > 99) return null;
@@ -155,7 +168,13 @@ export function buildPlayerDiscoveryQuery(intent: DiscoveryIntent, clubQid: stri
       OPTIONAL { ?clubStatement pq:P582 ?clubEnd. }
       FILTER((!BOUND(?clubStart) || ?clubStart < "${nextYear}-01-01T00:00:00Z"^^xsd:dateTime)
         && (!BOUND(?clubEnd) || ?clubEnd >= "${intent.era.start}-01-01T00:00:00Z"^^xsd:dateTime))`);
+  } else if (clubQid && intent.historicalClubMembership) {
+    // "Club legends" means former as well as current players. The previous
+    // default branch excluded every ended P54 tenure, so a historical prompt
+    // could only discover the current squad (or no players at all).
+    clauses.push(`?item p:P54 ?clubStatement. ?clubStatement ps:P54 wd:${clubQid}.`);
   } else if (clubQid) {
+    // Plain "players of <club>" requests keep their current-roster semantics.
     clauses.push(`?item p:P54 ?clubStatement. ?clubStatement ps:P54 wd:${clubQid}. FILTER NOT EXISTS { ?clubStatement pq:P582 ?clubEnd. }`);
   }
   if (intent.position) {
@@ -208,7 +227,24 @@ export function parseWikidataResults(payload: unknown, intent: DiscoveryIntent, 
 function normalizeClubName(value: string): string[] {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase()
     .replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/)
-    .filter((token) => !["fc", "cf", "afc", "sc", "pfc", "club", "football", "the"].includes(token));
+    .filter((token) => ![
+      "fc", "cf", "afc", "sc", "pfc", "club", "football", "soccer",
+      "association", "the", "de", "del", "la", "el", "futbol",
+    ].includes(token));
+}
+export function matchesClubEntity(
+  query: string,
+  entry: { id?: string; label?: string; description?: string },
+): boolean {
+  if (!/^Q[1-9][0-9]*$/.test(entry.id ?? "") ||
+      !/football club|association football club|women.s football club/i.test(entry.description ?? "")) {
+    return false;
+  }
+  const queryTokens = normalizeClubName(query);
+  const labelTokens = normalizeClubName(entry.label ?? "");
+  return queryTokens.length > 0 &&
+    labelTokens.length === queryTokens.length &&
+    labelTokens.every((token) => queryTokens.includes(token));
 }
 function normalizeEntityName(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase()
@@ -233,14 +269,7 @@ async function resolveClubQid(query: string): Promise<string | null> {
   const response = await fetch(url, { headers: { "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" }, signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error(`wikidata_search_http_${response.status}`);
   const payload = await response.json() as { search?: Array<{ id?: string; label?: string; description?: string }> };
-  const queryTokens = normalizeClubName(query);
-  const club = (payload.search ?? []).find((entry) => {
-    if (!/^Q[1-9][0-9]*$/.test(entry.id ?? "") ||
-      !/football club|association football club|women.s football club/i.test(entry.description ?? "")) return false;
-    const labelTokens = normalizeClubName(entry.label ?? "");
-    return labelTokens.length > 0 && labelTokens.length === queryTokens.length &&
-      labelTokens.every((token) => queryTokens.includes(token));
-  });
+  const club = (payload.search ?? []).find((entry) => matchesClubEntity(query, entry));
   return club?.id ?? null;
 }
 export function aggregateGoalThresholdRows(

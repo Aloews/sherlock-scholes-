@@ -1,4 +1,4 @@
-import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
 Deno.test("Russian women footballer request extracts country and gender", () => {
   const intent = parseDiscoveryIntent("Футболистки России");
   if (!intent?.women || intent.country?.qid !== "Q159") throw new Error("women/Russia intent missing");
@@ -129,5 +129,48 @@ Deno.test("English Premier League is not misread as English nationality", () => 
   ], null);
   if (rows.length !== 2 || rows[0].cardId !== "b" || rows[0].apps !== 50 || rows[1].goals !== 15) {
     throw new Error("competition aggregate ranking failed");
+  }
+});
+
+
+Deno.test("Real Madrid legends resolve the official Wikidata club label and include former players", () => {
+  const intent = parseDiscoveryIntent("Легенды Реала");
+  if (!intent || intent.clubQuery !== "Real Madrid CF" || !intent.historicalClubMembership) {
+    throw new Error("Russian Real Madrid legends intent was not parsed");
+  }
+  if (!matchesClubEntity("Real Madrid CF", {
+    id: "Q8682",
+    label: "Real Madrid Club de Fútbol",
+    description: "association football club in Madrid, Spain",
+  })) {
+    throw new Error("official Spanish Wikidata club label did not match the canonical alias");
+  }
+  const query = buildPlayerDiscoveryQuery(intent, "Q8682");
+  if (!query.includes("?clubStatement ps:P54 wd:Q8682")) {
+    throw new Error("club player-membership evidence missing");
+  }
+  if (query.includes("FILTER NOT EXISTS { ?clubStatement pq:P582 ?clubEnd.")) {
+    throw new Error("historical legend query still excludes former players");
+  }
+});
+
+Deno.test("plain club-player requests remain limited to current club members", () => {
+  const intent = parseDiscoveryIntent("Игроки Реала");
+  if (!intent || intent.clubQuery !== "Real Madrid CF" || intent.historicalClubMembership) {
+    throw new Error("plain Real Madrid player intent changed semantics");
+  }
+  const query = buildPlayerDiscoveryQuery(intent, "Q8682");
+  if (!query.includes("FILTER NOT EXISTS { ?clubStatement pq:P582 ?clubEnd.")) {
+    throw new Error("current-roster query no longer excludes ended club tenures");
+  }
+});
+
+Deno.test("club resolver rejects non-football entities with similar names", () => {
+  if (matchesClubEntity("Real Madrid CF", {
+    id: "Q6156263",
+    label: "Category:Real Madrid CF",
+    description: "Wikimedia category",
+  })) {
+    throw new Error("a Wikimedia category was accepted as a football club");
   }
 });
