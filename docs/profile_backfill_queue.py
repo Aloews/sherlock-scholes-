@@ -262,7 +262,7 @@ def fail_exhausted_pending_jobs(limit=500):
                 )
             repaired += len(updated)
             if repaired >= limit:
-                break
+                return repaired
         if len(pending) < page_size:
             break
     return repaired
