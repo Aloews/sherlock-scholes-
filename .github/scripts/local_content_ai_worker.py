@@ -94,7 +94,7 @@ def enqueue_digest_content() -> int:
         }, f"news:{url}")
         queued += 1
 
-    clips = rpc("goal_clips_needing_title", {"p_limit": 2}) or []
+    clips = rpc("local_ai_goal_clips_needing_title", {"p_limit": 2}) or []
     for row in clips:
         video_id = str(row.get("video_id") or "")
         title = str(row.get("title") or "").strip()
