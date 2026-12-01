@@ -1,14 +1,56 @@
 import unittest
 from datetime import date
+from unittest.mock import Mock, patch
 
 from young_talent_market_watch import (
     base_talent_score,
     build_snapshots,
+    fetch_ranked_today,
     verified_honour_totals,
 )
 
 
 class YoungTalentMarketWatchTests(unittest.TestCase):
+    def test_ranked_today_uses_date_scoped_rpc(self):
+        rows = [{"card_id": "young", "score": 67.5}]
+        response = Mock()
+        response.json.return_value = rows
+        response.raise_for_status.return_value = None
+        with patch("young_talent_market_watch.requests.post", return_value=response) as post:
+            result = fetch_ranked_today(
+                "https://example.supabase.co/",
+                "service-key",
+                date(2026, 12, 1),
+                limit=15,
+            )
+
+        self.assertEqual(result, rows)
+        post.assert_called_once_with(
+            "https://example.supabase.co/rest/v1/rpc/young_talent_market_watch_for_date",
+            headers={
+                "apikey": "service-key",
+                "Authorization": "Bearer service-key",
+                "Content-Type": "application/json",
+            },
+            json={"p_snapshot_date": "2026-12-01", "p_limit": 15},
+            timeout=45,
+        )
+        response.raise_for_status.assert_called_once()
+
+    def test_ranked_today_rejects_non_array_response(self):
+        response = Mock()
+        response.json.return_value = {"error": "unexpected shape"}
+        response.raise_for_status.return_value = None
+        with patch("young_talent_market_watch.requests.post", return_value=response):
+            self.assertEqual(
+                fetch_ranked_today(
+                    "https://example.supabase.co",
+                    "service-key",
+                    date(2026, 12, 1),
+                ),
+                [],
+            )
+
     def test_only_young_players_with_recent_source_dated_values_are_ranked(self):
         cards = [
             {

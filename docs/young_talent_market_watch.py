@@ -2,7 +2,9 @@
 """Snapshot young-player market value and verified honours for daily scouting.
 
 Only source-dated, recent Transfermarkt values are eligible. A missing price or
-birth date is not guessed. The SQL view computes price movement between snapshots.
+birth date is not guessed. The daily ranking read uses the date-scoped
+young_talent_market_watch_for_date RPC: the legacy SQL view computes window
+functions across the complete snapshot history before PostgREST filters by date.
 """
 from __future__ import annotations
 
@@ -245,14 +247,12 @@ def upsert_snapshots(base: str, key: str, rows: list[dict]) -> int:
 
 
 def fetch_ranked_today(base: str, key: str, snapshot_date: date, limit: int = 20) -> list[dict]:
-    response = requests.get(
-        base.rstrip("/") + "/rest/v1/young_talent_market_watch",
+    response = requests.post(
+        base.rstrip("/") + "/rest/v1/rpc/young_talent_market_watch_for_date",
         headers=api_headers(key),
-        params={
-            "select": "snapshot_date,card_id,player_name,age,market_value_eur,market_value_at,verified_honours_count,verified_award_wins,season_apps,season_goals,season_assists,season_minutes,price_change_pct,score,confidence,score_components,source_url",
-            "snapshot_date": f"eq.{snapshot_date.isoformat()}",
-            "order": "score.desc,verified_award_wins.desc,market_value_eur.desc",
-            "limit": limit,
+        json={
+            "p_snapshot_date": snapshot_date.isoformat(),
+            "p_limit": limit,
         },
         timeout=45,
     )

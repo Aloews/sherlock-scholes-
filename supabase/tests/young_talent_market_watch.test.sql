@@ -4,6 +4,9 @@ declare
   v_card uuid;
   v_today date := current_date;
   v_row record;
+  v_rpc_row record;
+  v_view_json jsonb;
+  v_rpc_json jsonb;
 begin
   insert into public.cards(name, category, active, born_on, market_value_eur, market_value_at, facts)
   values (
@@ -41,6 +44,27 @@ begin
   end if;
   if v_row.confidence <> 'medium' then
     raise exception 'two snapshots with current price but no fresh season stats should be medium confidence, got %', v_row.confidence;
+  end if;
+
+  select * into v_rpc_row
+    from public.young_talent_market_watch_for_date(v_today, 100)
+   where card_id = v_card;
+
+  if not found then
+    raise exception 'date-scoped market-watch RPC must return the current snapshot';
+  end if;
+  v_view_json := to_jsonb(v_row);
+  v_rpc_json := to_jsonb(v_rpc_row);
+  if v_rpc_json is distinct from v_view_json then
+    raise exception 'date-scoped market-watch RPC differs from legacy view: %',
+      (
+        select jsonb_object_agg(k, jsonb_build_object(
+          'view', v_view_json -> k,
+          'rpc', v_rpc_json -> k
+        ))
+        from jsonb_object_keys(v_view_json || v_rpc_json) as keys(k)
+        where v_view_json -> k is distinct from v_rpc_json -> k
+      );
   end if;
 end $$;
 rollback;
