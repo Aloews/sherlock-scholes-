@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconArrowUpRight, IconBolt, IconCalendarEvent, IconCrown, IconX, IconCheck, IconLoader2 } from '@tabler/icons-react';
 import { supabase } from '@/shared/lib/supabase';
-import { getRawInitData, openLink } from '@/shared/lib/telegram';
-import { aiDeckErrorMessage, edgeFunctionErrorCode } from '@/features/decks/aiDeckError';
+import { openLink } from '@/shared/lib/telegram';
+import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
 import { PlayerPhoto } from '@/shared/ui/PlayerPhoto';
+import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
 import type { DeckFilter } from '@/shared/types/deck';
 import { ALL_CATEGORIES, type CardCategory } from '@/shared/types/database';
 import { buildGoldenEra, hasCurrentClubEvidence, isFootballNewsUrl, matchNewsToPlayers, normalizeFootballText, selectBreakoutPlayers, type CanonicalPlayer, type NewsHeadline, type NewsCardMatch, type GoldenEra, type RatingMatchEvidence, type PlayerTrendCandidate } from '@/features/decks/smartDecks';
@@ -166,6 +167,7 @@ export function SmartDecksPanel({ onStart }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (!decks.length) { setEditorials({}); return; }
     const candidates = decks.map((deck) => ({
       id: deck.id,
@@ -178,24 +180,37 @@ export function SmartDecksPanel({ onStart }: Props) {
       era: deck.era,
       stats: deck.stats ?? [],
     }));
-    void supabase.functions.invoke('smart-deck-editorial', {
-      body: { language: ru ? 'ru' : 'en', candidates },
-    }).then(({ data, error }) => {
-      if (cancelled) return;
-      if (error || !data || typeof data !== 'object') {
-        setEditorials({});
-        return;
-      }
-      const next: Record<string, SmartDeckEditorial> = {};
-      for (const row of (data.editorials ?? []) as SmartDeckEditorial[]) {
-        if (decks.some((deck) => deck.id === row.id) && row.title && row.hook) next[row.id] = row;
-      }
-      setEditorials(next);
-    }).catch(() => {
-      if (cancelled) return;
-      setEditorials({});
+    const loadEditorials = async () => {
+      const deadline = Date.now() + 10 * 60_000;
+      do {
+        const { data, error } = await supabase.functions.invoke('smart-deck-editorial', {
+          body: { language: ru ? 'ru' : 'en', candidates },
+        });
+        if (cancelled) return;
+        if (error || !data || typeof data !== 'object') {
+          setEditorials({});
+          return;
+        }
+        const next: Record<string, SmartDeckEditorial> = {};
+        for (const row of (data.editorials ?? []) as SmartDeckEditorial[]) {
+          if (decks.some((deck) => deck.id === row.id) && row.title && row.hook) next[row.id] = row;
+        }
+        if (Object.keys(next).length > 0 || data.mode !== 'local-ai-pending') {
+          setEditorials(next);
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, 30_000);
+        });
+      } while (!cancelled && Date.now() < deadline);
+    };
+    void loadEditorials().catch(() => {
+      if (!cancelled) setEditorials({});
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [decks, ru]);
 
   const orderedDecks = useMemo(() => [...decks].sort((a, b) =>
@@ -211,20 +226,7 @@ export function SmartDecksPanel({ onStart }: Props) {
     setChatMessages((current) => [...current, { role: 'user', content: prompt }]);
     setDeckPrompt('');
     try {
-      const initData = getRawInitData();
-      if (!initData) throw new Error('auth');
-      const { data, error } = await supabase.functions.invoke('smart-deck-builder', {
-        body: {
-          prompt,
-          language: ru ? 'ru' : 'en',
-          init_data: initData,
-          current_card_ids: selectedCardIds,
-        },
-      });
-      if (error) throw new Error(await edgeFunctionErrorCode(error) || 'request_failed');
-      if (!data) throw new Error('request_failed');
-      if (data.error) throw new Error(String(data.error));
-      const result = data as { message?: string; title?: string; cards?: DeckPlayerRow[] };
+      const result = await buildSmartDeck(prompt, ru ? 'ru' : 'en', selectedCardIds);
       const cards = Array.isArray(result.cards) ? result.cards.filter((card) =>
         typeof card.id === 'string' && typeof card.name === 'string' && ALL_CATEGORIES.includes(card.category as CardCategory)
       ) : [];

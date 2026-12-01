@@ -37,8 +37,9 @@ import { fameFloor, fameStartLevel } from '@/features/game/onboarding';
 import { fetchSquads, formatSquadAsOf, type Squad } from '@/features/game/squads';
 import { filterSquadsByLeagues } from '@/features/game/squadFilters';
 import { trackEvent } from '@/shared/lib/analytics';
-import { getRawInitData, hapticImpact } from '@/shared/lib/telegram';
-import { aiDeckErrorMessage, edgeFunctionErrorCode } from '@/features/decks/aiDeckError';
+import { hapticImpact } from '@/shared/lib/telegram';
+import { aiDeckErrorMessage } from '@/features/decks/aiDeckError';
+import { buildSmartDeck } from '@/features/decks/buildSmartDeck';
 import { parseAIResolvedDeck } from '@/features/decks/roomDeckIntent';
 import { ALL_CONTINENT_FILTERS, type CardCategory, type ContinentFilter } from '@/shared/types/database';
 import {
@@ -262,19 +263,7 @@ export function DeckPickerScreen({ isPro, gamesPlayed, onClose, onNeedPro, onSta
     setAiBuilding(true);
     setAiError('');
     try {
-      const initData = getRawInitData();
-      if (!initData) throw new Error('telegram_auth_required');
-      const { data, error } = await supabase.functions.invoke('smart-deck-builder', {
-        body: {
-          prompt,
-          language: lang === 'ru' ? 'ru' : 'en',
-          init_data: initData,
-          current_card_ids: [],
-          target_card_count: 20,
-        },
-      });
-      if (error) throw new Error(await edgeFunctionErrorCode(error) || 'request_failed');
-      if (!data || data.error) throw new Error(String(data?.error ?? 'request_failed'));
+      const data = await buildSmartDeck(prompt, lang === 'ru' ? 'ru' : 'en', [], 20);
       const resolved = parseAIResolvedDeck(data, 20);
       if (!resolved) throw new Error('not_enough_cards');
       onStart(resolved.filter, 'ai-prompt');

@@ -819,3 +819,13 @@ Required information architecture:
 - FD-UI-03 Matchday/tactics presentation and any new football, economy, staff, rival or world subsystems are deferred until all eight closure gates above pass.
 - Do not interpret existing match-engine integration assertions as acceptance of the full FD-UI-01/02 UI-to-database-to-reload journey.
 - Do not use a successful schema migration, CI workflow, or API-level test as a substitute for real browser/runtime evidence.
+
+
+## Local AI content pipeline — 2026-11-30
+
+- **Scope:** football-digest enrichment, on-demand digest summary, Smart Deck card selection, and Smart Deck editorial copy now use local Ollama inference (`qwen2.5:3b`) through the GitHub Actions worker; no hosted LLM endpoint is used by these flows.
+- **Architecture:** source collection and Telegram/card validation remain in Supabase Edge Functions. Model work is queued in the service-role-only `public.local_ai_jobs` table and processed by `.github/workflows/local-ai-content.yml` every five minutes (up to four jobs per run).
+- **Player data integrity:** source-backed player discovery is unchanged. Qwen only selects IDs from a compact canonical catalog; the Edge Function reloads selected IDs from active `cards` and re-applies explicit category/position constraints before returning them.
+- **Digest reliability:** `football-digest` only ingests RSS/ESPN/video sources. Migration `20261130183000_digest_schedule_independent_of_model.sql` removes the old hosted-model budget gate from the ingestion schedule.
+- **Current evidence:** implementation is on draft PR for branch `feat/local-ai-digest-deck-20261130`; CI and runtime verification are pending. Scheduled worker execution starts only after merge to the default branch. The worker's production use also requires the two reviewed migrations and Edge Function deployment.
+- **Not claimed:** no production migration, function deployment, Telegram smoke test, production write, or successful local-model job has been performed from this branch. See [LOCAL_AI_CONTENT_PIPELINE.md](./LOCAL_AI_CONTENT_PIPELINE.md) for the architecture and release gates.

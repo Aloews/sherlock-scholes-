@@ -17,7 +17,12 @@ export async function edgeFunctionErrorCode(error: unknown): Promise<string> {
 }
 
 export function aiDeckErrorMessage(code: string, russian: boolean): string {
-  if (['auth', 'telegram_auth_required', 'telegram_auth_invalid'].includes(code)) {
+  if (code === 'telegram_auth_required') {
+    return russian
+      ? 'Открой приложение через Telegram.'
+      : 'Open the app through Telegram.';
+  }
+  if (['auth', 'telegram_auth_invalid'].includes(code)) {
     return russian
       ? 'Не удалось подтвердить данные Telegram. Закрой и заново открой приложение через Telegram.'
       : 'Could not verify Telegram data. Close and reopen the app through Telegram.';
@@ -31,6 +36,11 @@ export function aiDeckErrorMessage(code: string, russian: boolean): string {
     return russian
       ? 'Слишком много запросов подряд. Подожди немного и попробуй снова.'
       : 'Too many requests in a row. Wait a moment and try again.';
+  }
+  if (['local_ai_timeout', 'local_ai_unavailable', 'invalid_local_ai_job', 'invalid_local_ai_job_status'].includes(code)) {
+    return russian
+      ? 'Локальная модель занята или временно недоступна. Попробуй ещё раз немного позже.'
+      : 'The local model is busy or temporarily unavailable. Try again shortly.';
   }
   if (code === 'not_enough_cards') {
     return russian

@@ -1,0 +1,110 @@
+name: local-ai-content
+
+on:
+  push:
+    branches:
+      - feat/local-ai-digest-deck-20261130
+    paths:
+      - ".github/scripts/local_content_ai_worker.py"
+      - ".github/scripts/test_local_content_ai_worker.py"
+      - ".github/workflows/local-ai-content.yml"
+      - "supabase/functions/smart-deck-builder/**"
+      - "supabase/functions/digest-summary/**"
+      - "supabase/functions/football-digest/index.ts"
+      - "supabase/functions/smart-deck-editorial/index.ts"
+      - "supabase/migrations/**"
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-ai-content-worker
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Local worker contract tests (offline)
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
+
+  process:
+    needs: unit-tests
+    if: ${{ github.event_name == 'schedule' || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      LOCAL_AI_MODEL: qwen2.5:3b
+      LOCAL_AI_MAX_JOBS: "4"
+      OLLAMA_HOST: http://127.0.0.1:11434
+      OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Local worker contract tests (offline)
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
+
+      - name: Cache local model weights
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ollama-models
+          key: ollama-qwen2.5-3b-linux-v1
+
+      - name: Install Ollama runtime
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama.service 2>/dev/null || true
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+
+      - name: Load local Qwen model
+        run: ollama pull "$LOCAL_AI_MODEL"
+
+      - name: Process local AI queue
+        run: python .github/scripts/local_content_ai_worker.py
+
+      - name: Preserve local model diagnostics on failure
+        if: failure()
+        run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
+  watch:
+    needs: [unit-tests, process]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail the scheduled worker on a failed job
+        env:
+          UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
+          PROCESS_RESULT: ${{ needs.process.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+        run: |
+          test "$UNIT_TESTS_RESULT" = "success"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$REF_NAME" = "refs/heads/main" ]; then
+            test "$PROCESS_RESULT" = "success"
+          elif [ "$PROCESS_RESULT" != "success" ] && [ "$PROCESS_RESULT" != "skipped" ]; then
+            exit 1
+          fi
