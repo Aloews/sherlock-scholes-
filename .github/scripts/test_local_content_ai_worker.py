@@ -63,6 +63,39 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_clip_candidates_use_local_rpc_independent_of_paid_llm_switch(self):
+        import local_content_ai_worker as worker
+
+        calls = []
+        original_rest_get = worker.rest_get
+        original_rpc = worker.rpc
+        original_enqueue = worker.enqueue_job
+        try:
+            worker.rest_get = lambda _path: []
+            worker.rpc = lambda name, payload: (
+                calls.append((name, payload)) or [{
+                    "video_id": "clip-123",
+                    "title": "MATCH HIGHLIGHTS!!!",
+                    "channel": "League",
+                }]
+            )
+            enqueued = []
+            worker.enqueue_job = lambda kind, payload, key: enqueued.append((kind, payload, key))
+
+            count = worker.enqueue_digest_content()
+
+            self.assertEqual(count, 1)
+            self.assertEqual(calls, [(
+                "local_ai_goal_clips_needing_title",
+                {"p_limit": 2},
+            )])
+            self.assertEqual(enqueued[0][0], "digest_clip_title")
+            self.assertEqual(enqueued[0][1]["video_id"], "clip-123")
+        finally:
+            worker.rest_get = original_rest_get
+            worker.rpc = original_rpc
+            worker.enqueue_job = original_enqueue
+
     def test_news_summary_rejects_empty_response(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
