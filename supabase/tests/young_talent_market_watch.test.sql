@@ -5,6 +5,8 @@ declare
   v_today date := current_date;
   v_row record;
   v_rpc_row record;
+  v_view_json jsonb;
+  v_rpc_json jsonb;
 begin
   insert into public.cards(name, category, active, born_on, market_value_eur, market_value_at, facts)
   values (
@@ -51,8 +53,18 @@ begin
   if not found then
     raise exception 'date-scoped market-watch RPC must return the current snapshot';
   end if;
-  if to_jsonb(v_rpc_row) is distinct from to_jsonb(v_row) then
-    raise exception 'date-scoped market-watch RPC must exactly match all legacy view columns';
+  v_view_json := to_jsonb(v_row);
+  v_rpc_json := to_jsonb(v_rpc_row);
+  if v_rpc_json is distinct from v_view_json then
+    raise exception 'date-scoped market-watch RPC differs from legacy view: %',
+      (
+        select jsonb_object_agg(k, jsonb_build_object(
+          'view', v_view_json -> k,
+          'rpc', v_rpc_json -> k
+        ))
+        from jsonb_object_keys(v_view_json || v_rpc_json) as keys(k)
+        where v_view_json -> k is distinct from v_rpc_json -> k
+      );
   end if;
 end $$;
 rollback;
