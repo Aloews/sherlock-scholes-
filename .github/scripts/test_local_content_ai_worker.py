@@ -6,12 +6,35 @@ from local_content_ai_worker import (
     make_digest_summary,
     make_news_summary,
     parse_json_object,
+    require_single_row,
+    select_news_candidates,
 )
 
 
 class LocalContentAiWorkerTests(unittest.TestCase):
     def test_parse_json_object_accepts_fenced_json(self):
         self.assertEqual(parse_json_object('```json\n{"card_ids":["a"]}\n```'), {"card_ids": ["a"]})
+
+    def test_news_candidate_scan_skips_invalid_rows_without_starving_valid_rows(self):
+        rows = [
+            {"url": "https://example.test/short", "description": "Too short"},
+            {"url": "http://example.test/not-secure", "description": "x" * 100},
+            {"url": "https://example.test/valid-1", "description": "a" * 60},
+            {"url": "https://example.test/valid-2", "description": "b" * 60},
+            {"url": "https://example.test/valid-3", "description": "c" * 60},
+        ]
+        selected = select_news_candidates(rows, limit=2)
+        self.assertEqual(
+            [row["url"] for row in selected],
+            ["https://example.test/valid-1", "https://example.test/valid-2"],
+        )
+
+    def test_persistence_requires_exactly_one_updated_row(self):
+        self.assertEqual(require_single_row([{"id": "1"}], "patch")["id"], "1")
+        with self.assertRaises(RuntimeError):
+            require_single_row([], "patch")
+        with self.assertRaises(RuntimeError):
+            require_single_row([{"id": "1"}, {"id": "2"}], "patch")
 
     def test_deck_only_returns_exact_catalog_ids(self):
         # The Ollama call is patched so the test is fully offline.
