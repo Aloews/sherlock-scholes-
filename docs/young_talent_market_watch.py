@@ -2,7 +2,9 @@
 """Snapshot young-player market value and verified honours for daily scouting.
 
 Only source-dated, recent Transfermarkt values are eligible. A missing price or
-birth date is not guessed. The SQL view computes price movement between snapshots.
+birth date is not guessed. The daily ranking read uses the date-scoped
+young_talent_market_watch_for_date RPC: the legacy SQL view computes window
+functions across the complete snapshot history before PostgREST filters by date.
 """
 from __future__ import annotations
 
