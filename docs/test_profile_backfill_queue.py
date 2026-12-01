@@ -61,6 +61,40 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"expected 2 rows, updated 1"):
                 worker.repair_zero_attempt_pending_jobs()
 
+    def test_exhausted_pending_rows_are_marked_failed_without_resetting_attempts(self):
+        rows=[{"id":16086,"attempts":3,"max_attempts":3},{"id":16089,"attempts":3,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[rows,rows]) as request_mock:
+            self.assertEqual(worker.fail_exhausted_pending_jobs(),2)
+        request_mock.assert_has_calls([
+            call("profile_backfill_jobs",{
+                "select":"id,attempts,max_attempts",
+                "status":"eq.pending",
+                "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
+                "id":"gt.0",
+                "order":"id.asc",
+                "limit":"500",
+            }),
+            call("profile_backfill_jobs",{
+                "id":"in.(16086,16089)",
+                "status":"eq.pending",
+                "attempts":"eq.3",
+                "max_attempts":"eq.3",
+                "select":"id",
+            },method="PATCH",body={"status":"failed"}),
+        ])
+
+    def test_exhausted_pending_partial_update_fails_closed(self):
+        rows=[{"id":1,"attempts":3,"max_attempts":3},{"id":2,"attempts":3,"max_attempts":3}]
+        with patch.object(worker,"request",side_effect=[rows,[{"id":1}]]):
+            with self.assertRaisesRegex(RuntimeError,"expected 2 rows, updated 1"):
+                worker.fail_exhausted_pending_jobs()
+
+    def test_exhausted_pending_repair_preserves_claimable_rows(self):
+        rows=[{"id":1,"attempts":0,"max_attempts":3}]
+        with patch.object(worker,"request",return_value=rows) as request_mock:
+            self.assertEqual(worker.fail_exhausted_pending_jobs(),0)
+        request_mock.assert_called_once()
+
     def test_enqueue_rpc_is_skipped_when_running_work_exists(self):
         with patch.object(worker,"request",return_value=[{"id":99}]) as request_mock, patch.object(
             worker,"rpc"
