@@ -4,6 +4,7 @@ declare
   v_card uuid;
   v_today date := current_date;
   v_row record;
+  v_rpc_row record;
 begin
   insert into public.cards(name, category, active, born_on, market_value_eur, market_value_at, facts)
   values (
@@ -41,6 +42,23 @@ begin
   end if;
   if v_row.confidence <> 'medium' then
     raise exception 'two snapshots with current price but no fresh season stats should be medium confidence, got %', v_row.confidence;
+  end if;
+
+  select * into v_rpc_row
+    from public.young_talent_market_watch_for_date(v_today, 100)
+   where card_id = v_card;
+
+  if not found then
+    raise exception 'date-scoped market-watch RPC must return the current snapshot';
+  end if;
+  if v_rpc_row.previous_market_value_eur is distinct from v_row.previous_market_value_eur
+     or v_rpc_row.previous_snapshot_date is distinct from v_row.previous_snapshot_date
+     or v_rpc_row.price_change_pct is distinct from v_row.price_change_pct
+     or v_rpc_row.score is distinct from v_row.score
+     or v_rpc_row.confidence is distinct from v_row.confidence
+     or v_rpc_row.score_components is distinct from v_row.score_components
+     or v_rpc_row.verified_award_wins is distinct from v_row.verified_award_wins then
+    raise exception 'date-scoped market-watch RPC must preserve view ranking semantics';
   end if;
 end $$;
 rollback;
