@@ -51,14 +51,8 @@ begin
   if not found then
     raise exception 'date-scoped market-watch RPC must return the current snapshot';
   end if;
-  if v_rpc_row.previous_market_value_eur is distinct from v_row.previous_market_value_eur
-     or v_rpc_row.previous_snapshot_date is distinct from v_row.previous_snapshot_date
-     or v_rpc_row.price_change_pct is distinct from v_row.price_change_pct
-     or v_rpc_row.score is distinct from v_row.score
-     or v_rpc_row.confidence is distinct from v_row.confidence
-     or v_rpc_row.score_components is distinct from v_row.score_components
-     or v_rpc_row.verified_award_wins is distinct from v_row.verified_award_wins then
-    raise exception 'date-scoped market-watch RPC must preserve view ranking semantics';
+  if to_jsonb(v_rpc_row) is distinct from to_jsonb(v_row) then
+    raise exception 'date-scoped market-watch RPC must exactly match all legacy view columns';
   end if;
 end $$;
 rollback;
