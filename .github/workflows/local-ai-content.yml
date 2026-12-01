@@ -1,12 +1,6 @@
 name: local-ai-content
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -40,7 +34,7 @@ jobs:
 
   process:
     needs: unit_tests
-    if: ${{ needs.unit_tests.result == 'success' && vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || github.event_name == 'push') }}
+    if: ${{ needs.unit_tests.result == 'success' && vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -100,7 +94,7 @@ jobs:
         env:
           UNIT_TESTS_RESULT: ${{ needs.unit_tests.result }}
           PROCESS_RESULT: ${{ needs.process.result }}
-          PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || github.event_name == 'push') }}
+          PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true)) }}
         run: |
           if [ "$UNIT_TESTS_RESULT" = "skipped" ] && [ "$PROCESS_REQUIRED" != "true" ]; then
             echo "Production local-AI worker is disabled; scheduled run is intentionally idle."
