@@ -69,6 +69,7 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
             call("profile_backfill_jobs",{
                 "select":"id,attempts,max_attempts",
                 "status":"eq.pending",
+                "attempts":"gt.0",
                 "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
                 "id":"gt.0",
                 "order":"id.asc",
