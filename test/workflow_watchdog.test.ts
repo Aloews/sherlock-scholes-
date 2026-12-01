@@ -89,14 +89,66 @@ describe('сторож у прогонов по расписанию', () => {
     expect(profile, 'profile workflow не найден').toBeDefined();
     expect(market, 'market-value workflow не найден').toBeDefined();
     expect(profile!.src).not.toContain("      - '.github/workflows/player-profile-data.yml'");
-    expect(market!.src).toContain("      - '.github/workflows/player-profile-data.yml'");
+    // Push/PR tests must not queue behind a long-running production scrape.
+    expect(profile!.src).toContain('github.run_id');
+    expect(profile!.src).toContain("github.event_name == 'workflow_dispatch'");
+    expect(market!.src).toContain('group: player-profile-data-live');
+    // Code validation must never start a live valuation batch. CI already
+    // exercises the parser/rotation logic; refresh remains schedule/manual.
+    expect(market!.src).not.toMatch(/^\s{2}push:/m);
+    expect(market!.src).not.toContain("      - '.github/workflows/player-profile-data.yml'");
+    expect(market!.src).toMatch(/^\s{2}schedule:/m);
+    expect(market!.src).toMatch(/^\s{2}workflow_dispatch:/m);
+  });
+
+  it('live ingestion workflows are not started by source-code pushes', () => {
+    const liveWorkflows = [
+      'espn-results-refresh.yml',
+      'player-honours.yml',
+      'player-market-value-refresh.yml',
+      'soccerwiki-roster-refresh.yml',
+      'women-stats-backfill.yml',
+      'forecast.yml',
+      'profile-backfill-queue.yml',
+      'award-and-tournament-candidates.yml',
+    ];
+    for (const name of liveWorkflows) {
+      const workflow = all.find((w) => w.name === name);
+      expect(workflow, name + ': workflow не найден').toBeDefined();
+      expect(workflow!.src, name + ': push can start production writes')
+        .not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
+    }
+  });
+
+  it('local AI processing is disabled until an explicit production release gate', () => {
+    const local = all.find((w) => w.name === 'local-ai-content.yml');
+    expect(local, 'local AI workflow не найден').toBeDefined();
+    expect(local!.src).toContain("vars.LOCAL_AI_WORKER_ENABLED == 'true'");
+    expect(local!.src).toContain("github.ref == 'refs/heads/main'");
+    expect(local!.src).toContain("inputs.enable_processing == true");
+    expect(local!.src).toContain('unit_tests:');
+    expect(local!.src).not.toContain('needs.unit-tests');
+    // Offline Qwen contract tests are part of ci.yml's required Python job.
+    // The dedicated worker workflow must not create zero-job push checks.
+    expect(local!.src).not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
+    expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
+    expect(local!.src).toContain('  schedule:');
+    // Production processing is restricted to schedule/manual events on main
+    // and requires the explicit release variable + manual opt-in.
+    expect(local!.src).not.toContain("github.event_name == 'push'");
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
     const candidates = all.find((w) => w.name === 'award-and-tournament-candidates.yml');
     expect(candidates, 'candidate workflow не найден').toBeDefined();
     expect(candidates!.src).not.toMatch(/^\s{2}schedule:/m);
+    // Push/PR checks are validation only; candidate snapshots are refreshed
+    // only after an upstream scheduled/manual production data collection.
+    expect(candidates!.src).not.toMatch(/^\s{2}push:/m);
+    expect(candidates!.src).toContain('github.run_id');
     expect(candidates!.src).toMatch(/workflow_run:/);
+    expect(candidates!.src).toContain("github.event.workflow_run.event == 'schedule'");
+    expect(candidates!.src).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
     expect(candidates!.src).toContain('"player-profile-data", "player-market-value-refresh", "espn-results-refresh", "player-stats"');
     expect(candidates!.src).toContain('--skip-team-candidates');
   });

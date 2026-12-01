@@ -4,14 +4,6 @@ name: espn-results-refresh
 # which is rebuilt from player_match_stats; do not make it wait for the slower
 # 1,200-profile sports.ru crawl.
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/espn-results-refresh.yml'
-      - 'football_scraper/espn_stats.py'
-      - 'football_scraper/scraper/espn.py'
-      - 'football_scraper/tests/test_espn.py'
-      - 'football_scraper/tests/test_espn_stats.py'
   schedule:
     - cron: '0 4 * * *'
   workflow_dispatch:

@@ -1,22 +1,6 @@
 name: local-ai-content
 
 on:
-  push:
-    branches:
-      - main
-      - feat/local-ai-digest-deck-20261130
-    paths:
-      - ".github/scripts/local_content_ai_worker.py"
-      - ".github/scripts/test_local_content_ai_worker.py"
-      - ".github/workflows/local-ai-content.yml"
-      - "supabase/functions/smart-deck-builder/**"
-      - "supabase/functions/digest-summary/**"
-      - "supabase/functions/football-digest/index.ts"
-      - "supabase/functions/smart-deck-editorial/index.ts"
-      - "supabase/migrations/**"
-  pull_request:
-    branches:
-      - main
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -35,7 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  unit-tests:
+  unit_tests:
+    if: ${{ github.event_name != 'schedule' || vars.LOCAL_AI_WORKER_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -48,8 +33,8 @@ jobs:
         run: python -m unittest -v test_local_content_ai_worker.py
 
   process:
-    needs: unit-tests
-    if: ${{ needs.unit-tests.result == 'success' && vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || github.event_name == 'push') }}
+    needs: unit_tests
+    if: ${{ needs.unit_tests.result == 'success' && vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -101,16 +86,20 @@ jobs:
         if: failure()
         run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
   watch:
-    needs: [unit-tests, process]
+    needs: [unit_tests, process]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Fail the scheduled worker on a failed job
         env:
-          UNIT_TESTS_RESULT: ${{ needs.unit-tests.result }}
+          UNIT_TESTS_RESULT: ${{ needs.unit_tests.result }}
           PROCESS_RESULT: ${{ needs.process.result }}
-          PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true) || github.event_name == 'push') }}
+          PROCESS_REQUIRED: ${{ vars.LOCAL_AI_WORKER_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enable_processing == true)) }}
         run: |
+          if [ "$UNIT_TESTS_RESULT" = "skipped" ] && [ "$PROCESS_REQUIRED" != "true" ]; then
+            echo "Production local-AI worker is disabled; scheduled run is intentionally idle."
+            exit 0
+          fi
           test "$UNIT_TESTS_RESULT" = "success"
           if [ "$PROCESS_REQUIRED" = "true" ]; then
             test "$PROCESS_RESULT" = "success"

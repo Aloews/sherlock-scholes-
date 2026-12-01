@@ -35,7 +35,9 @@ on:
         default: '1200'
 
 concurrency:
-  group: player-profile-data
+  # Offline push/PR checks get a unique group. Scheduled/manual production
+  # collectors share one lock with the market-value refresh pipeline.
+  group: player-profile-data-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'live' || github.run_id }}
   cancel-in-progress: false
 
 jobs:

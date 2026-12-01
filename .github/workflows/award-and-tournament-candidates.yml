@@ -1,19 +1,6 @@
 name: award-and-tournament-candidates
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/award-and-tournament-candidates.yml'
-      - '.github/workflows/player-profile-data.yml'
-      - '.github/workflows/espn-results-refresh.yml'
-      - '.github/workflows/player-stats.yml'
-      - 'docs/award_candidates_build.py'
-      - 'docs/test_award_candidates_build.py'
-      - 'supabase/migrations/20261027143304_award_tournament_candidate_pipeline.sql'
-      - 'supabase/migrations/20261027160500_team_candidate_rpc_overview.sql'
-      - 'supabase/migrations/20261027190000_active_team_candidate_snapshot.sql'
-      - 'supabase/migrations/20261027191500_latest_award_candidate_season.sql'
   pull_request:
     paths:
       - '.github/workflows/award-and-tournament-candidates.yml'
@@ -50,7 +37,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: award-and-tournament-candidates
+  # Offline PR validation must not queue behind a live candidate snapshot write.
+  group: award-and-tournament-candidates-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') && 'live' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -74,7 +62,7 @@ jobs:
         run: python -m py_compile docs/award_candidates_build.py
 
   refresh:
-    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     needs: [validate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -129,7 +117,7 @@ jobs:
     env:
       VALIDATE_RESULT: ${{ needs.validate.result }}
       REFRESH_RESULT: ${{ needs.refresh.result }}
-      REFRESH_EXPECTED: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+      REFRESH_EXPECTED: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch'))) }}
     steps:
       - name: Verify candidate pipeline completed
         shell: bash
