@@ -277,12 +277,18 @@ Deno.serve(async (req: Request) => {
 
     // A verified team roster import does not need semantic inference.
     if (cityFootballImport) {
-      const cards = catalog.filter((card) => discoveredCardIds.includes(card.id))
-        .slice(0, targetCardCount)
-        .map((card) => ({
+      // Preserve the host's current selection when importing source-backed
+      // CityFootball players into an existing deck. Keep the existing IDs first,
+      // then append newly discovered cards up to the requested deck size.
+      const selectedIds = [...new Set([...currentIds, ...discoveredCardIds])].slice(0, targetCardCount);
+      const cardsById = new Map(catalog.map((card) => [card.id, card]));
+      const cards = selectedIds.flatMap((id) => {
+        const card = cardsById.get(id);
+        return card ? [{
           id: card.id, name: card.name, name_en: card.name_en,
           photo_url: card.photo_url, category: card.category,
-        }));
+        }] : [];
+      });
       if (cards.length >= 3) {
         const title = cards.find((card) => card.category === "club")?.name ?? "CityFootball";
         return json({
