@@ -134,7 +134,7 @@ class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
         rpc_mock.assert_called_once_with("enqueue_profile_backfill_jobs",{"p_limit":100})
 
     def test_enqueue_guard_pages_past_exhausted_pending_rows(self):
-        exhausted=[{"id":i,"attempts":3,"max_attempts":3} for i in range(500)]
+        exhausted=[{"id":i,"attempts":3,"max_attempts":3} for i in range(1,501)]
         claimable=[{"id":501,"attempts":0,"max_attempts":3}]
         with patch.object(worker,"request",side_effect=[[],exhausted,claimable]) as request_mock, patch.object(
             worker,"rpc"
