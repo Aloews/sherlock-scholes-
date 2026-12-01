@@ -128,8 +128,12 @@ describe('сторож у прогонов по расписанию', () => {
     expect(local!.src).toContain("inputs.enable_processing == true");
     expect(local!.src).toContain('unit_tests:');
     expect(local!.src).not.toContain('needs.unit-tests');
-    expect(local!.src).not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
+    expect(local!.src).toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
     expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
+    expect(local!.src).toContain('      - "**"');
+    // Push runs only the offline unit-tests job; processing remains limited
+    // to schedule/manual events on main and requires the release variable.
+    expect(local!.src).not.toContain("github.event_name == 'push'");
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
