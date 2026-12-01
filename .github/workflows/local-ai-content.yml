@@ -1,9 +1,6 @@
 name: local-ai-content
 
 on:
-  push:
-    branches:
-      - "**"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
