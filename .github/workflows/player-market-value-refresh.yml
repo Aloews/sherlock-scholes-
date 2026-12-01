@@ -1,16 +1,6 @@
 name: player-market-value-refresh
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/player-market-value-refresh.yml'
-      - '.github/workflows/player-profile-data.yml'
-      - 'docs/players_market_value_transfermarkt.py'
-      - 'docs/test_players_market_value_transfermarkt.py'
-      - 'docs/young_talent_market_watch.py'
-      - 'docs/test_young_talent_market_watch.py'
-      - 'supabase/migrations/20261028093000_young_talent_market_watch.sql'
   schedule:
     - cron: '0 7 * * *'
   workflow_dispatch:
