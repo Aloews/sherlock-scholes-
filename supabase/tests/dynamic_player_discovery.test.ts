@@ -1,4 +1,4 @@
-import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, careerLabelsForClub, discoverByCanonicalClubCareer, exactAgeBirthRange, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
 Deno.test("Russian women footballer request extracts country and gender", () => {
   const intent = parseDiscoveryIntent("Футболистки России");
   if (!intent?.women || intent.country?.qid !== "Q159") throw new Error("women/Russia intent missing");
@@ -172,5 +172,60 @@ Deno.test("club resolver rejects non-football entities with similar names", () =
     description: "Wikimedia category",
   })) {
     throw new Error("a Wikimedia category was accepted as a football club");
+  }
+});
+
+
+Deno.test("Real Madrid legend requests use the curated canonical career catalogue first", async () => {
+  const intent = parseDiscoveryIntent("Легенды Реала");
+  if (!intent) throw new Error("Real Madrid legend intent missing");
+  const calls: Array<{ table: string; selected: string; filters: unknown[]; order: unknown; limit: number }> = [];
+  const supabase = {
+    from(table: string) {
+      const call: { table: string; selected: string; filters: unknown[]; order: unknown; limit: number } = {
+        table, selected: "", filters: [], order: null, limit: 0,
+      };
+      calls.push(call);
+      const query = {
+        select(value: string) { call.selected = value; return query; },
+        eq(key: string, value: unknown) { call.filters.push(["eq", key, value]); return query; },
+        contains(key: string, value: unknown) { call.filters.push(["contains", key, value]); return query; },
+        order(key: string, value: unknown) { call.order = [key, value]; return query; },
+        limit(value: number) { call.limit = value; return Promise.resolve({
+          data: [
+            { id: "legend-zidane", fame: 100 },
+            { id: "legend-casillas", fame: 94 },
+            { id: "legend-puskas", fame: 95 },
+          ],
+          error: null,
+        }); },
+      };
+      return query;
+    },
+  };
+  if (careerLabelsForClub(intent.clubQuery ?? "").join() !== "Real Madrid Club de Fútbol") {
+    throw new Error("Real Madrid canonical career label is missing");
+  }
+  const result = await discoverByCanonicalClubCareer(supabase, intent);
+  if (!result || result.cardIds.length !== 3 || !result.constrained || result.created !== 0) {
+    throw new Error("local canonical club-career discovery failed");
+  }
+  if (result.cardIds.join() !== "legend-zidane,legend-puskas,legend-casillas") {
+    throw new Error("career cards are not ranked by curated fame");
+  }
+  if (calls.length !== 1 || calls[0].table !== "cards" || calls[0].selected !== "id,fame" ||
+      calls[0].limit !== 250 ||
+      !calls[0].filters.some((f) => JSON.stringify(f) === JSON.stringify(["eq", "active", true])) ||
+      !calls[0].filters.some((f) => JSON.stringify(f) === JSON.stringify(["eq", "category", "player"])) ||
+      !calls[0].filters.some((f) => JSON.stringify(f) === JSON.stringify([
+        "contains", "legend_career", { clubs: [{ club_en: "Real Madrid Club de Fútbol" }] },
+      ]))) {
+    throw new Error("career catalogue query is not active-player scoped and source-specific");
+  }
+});
+
+Deno.test("canonical career lookup does not claim unsupported club aliases", () => {
+  if (careerLabelsForClub("Unknown Football Club").length !== 0) {
+    throw new Error("unknown club was mapped to an unverified career label");
   }
 });
