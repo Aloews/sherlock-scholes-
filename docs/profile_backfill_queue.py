@@ -225,6 +225,7 @@ def fail_exhausted_pending_jobs(limit=500):
         pending=request("profile_backfill_jobs",{
             "select":"id,attempts,max_attempts",
             "status":"eq.pending",
+            "attempts":"gt.0",
             "task_type":"in.(photo_qid,photo_tm,photo_sw,season_stats)",
             "id":"gt."+str(last_id),
             "order":"id.asc",
