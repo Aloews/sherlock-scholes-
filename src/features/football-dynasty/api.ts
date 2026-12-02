@@ -76,7 +76,12 @@ async function request<T>(path: string, init: RequestInit = {}, mutation = false
   }
 
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch(() => {
+    // A mutation may already be committed when a proxy returns a truncated
+    // response. Keep its idempotency key so the next attempt replays safely.
+    if (response.ok) throw new Error('invalid_json_response');
+    return {};
+  });
   if (!response.ok) {
     if (mutation && response.status < 500) pendingMutationKeys.delete(mutationFingerprint);
     throw new Error(typeof payload?.error === 'string' ? payload.error : 'request_failed');
@@ -134,6 +139,36 @@ export const getSquad = async (campaignId: string): Promise<CampaignSquadView> =
   return squad as CampaignSquadView;
 };
 export interface LineupSelection { formation: string; starterIds: string[]; substituteIds: string[] }
+
+export interface LineupRoles { starterIds: string[]; substituteIds: string[] }
+
+/**
+ * Toggle one roster player between the XI, bench and unselected pool.
+ * When both groups are full, removing a selected player deliberately opens a
+ * slot instead of silently ignoring the manager's click.
+ */
+export const toggleLineupPlayer = (lineup: LineupRoles, playerId: string): LineupRoles => {
+  const { starterIds, substituteIds } = lineup;
+  if (starterIds.includes(playerId)) {
+    return {
+      starterIds: starterIds.filter((id) => id !== playerId),
+      substituteIds: substituteIds.length < 7 ? [...substituteIds, playerId] : [...substituteIds],
+    };
+  }
+  if (substituteIds.includes(playerId)) {
+    return {
+      starterIds: starterIds.length < 11 ? [...starterIds, playerId] : [...starterIds],
+      substituteIds: substituteIds.filter((id) => id !== playerId),
+    };
+  }
+  if (starterIds.length < 11) {
+    return { starterIds: [...starterIds, playerId], substituteIds: [...substituteIds] };
+  }
+  if (substituteIds.length < 7) {
+    return { starterIds: [...starterIds], substituteIds: [...substituteIds, playerId] };
+  }
+  return { starterIds: [...starterIds], substituteIds: [...substituteIds] };
+};
 
 const FORMATION_COUNTS: Record<string, [number, number, number]> = {
   '4-3-3': [4, 3, 3], '4-4-2': [4, 4, 2], '3-5-2': [3, 5, 2],
