@@ -142,6 +142,10 @@ export interface LineupSelection { formation: string; starterIds: string[]; subs
 
 export interface LineupRoles { starterIds: string[]; substituteIds: string[] }
 
+/** Goalkeeping drills are valid for the whole team or a selected goalkeeper only. */
+export const canAssignGoalkeepingTraining = (target: string, players: CampaignSquadPlayer[]): boolean =>
+  target === 'team' || players.some((player) => player.id === target && player.position === 'goalkeeper');
+
 /** Selected players can always be toggled off, even when the opposite group is full. */
 export const canToggleLineupPlayer = (lineup: LineupRoles, playerId: string): boolean => {
   if (lineup.starterIds.includes(playerId) || lineup.substituteIds.includes(playerId)) return true;
