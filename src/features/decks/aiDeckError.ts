@@ -42,6 +42,16 @@ export function aiDeckErrorMessage(code: string, russian: boolean): string {
       ? 'Локальная модель занята или временно недоступна. Попробуй ещё раз немного позже.'
       : 'The local model is busy or temporarily unavailable. Try again shortly.';
   }
+  if (['api_key_token_limit_exceeded', 'insufficient_balance_error'].includes(code)) {
+    return russian
+      ? 'Лимит внешнего AI-провайдера исчерпан. Это серверное ограничение, а не ошибка запроса. Запрос сохранён — повтори после восстановления локальной обработки.'
+      : 'The external AI provider has exhausted its token allowance. This is a server-side limit, not a prompt error. Your request is preserved; retry after local processing is restored.';
+  }
+  if (code === 'deck_build_failed') {
+    return russian
+      ? 'Сервис ИИ не смог обработать запрос. Сейчас production-обработчик зависит от недоступного AI-провайдера. Запрос сохранён — попробуй позже.'
+      : 'The AI service could not process this request. The production handler currently depends on an unavailable AI provider. Your request is preserved; try again later.';
+  }
   if (code === 'not_enough_cards') {
     return russian
       ? 'Не найдено достаточно подходящих карточек. Уточни тему, клуб или период.'

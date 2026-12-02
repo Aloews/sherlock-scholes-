@@ -250,6 +250,9 @@ export function SmartDecksPanel({ onStart }: Props) {
       const code = error instanceof Error ? error.message : '';
       const message = aiDeckErrorMessage(code, ru);
       setAiBuildError(message);
+      // Keep the text available for an explicit retry. Provider outages are
+      // server-side and must not force the player to retype their prompt.
+      setDeckPrompt(prompt);
       setChatMessages((current) => [...current, { role: 'assistant', content: message }]);
     } finally {
       setBuildingWithAI(false);
