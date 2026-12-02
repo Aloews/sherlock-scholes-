@@ -120,22 +120,24 @@ describe('сторож у прогонов по расписанию', () => {
     }
   });
 
-  it('local AI processing is disabled until an explicit production release gate', () => {
+  it('local AI schedule runs on main while manual processing remains opt-in', () => {
     const local = all.find((w) => w.name === 'local-ai-content.yml');
     expect(local, 'local AI workflow не найден').toBeDefined();
-    expect(local!.src).toContain("vars.LOCAL_AI_WORKER_ENABLED == 'true'");
+    const process = jobBody(local!.src, 'process');
     expect(local!.src).toContain("github.ref == 'refs/heads/main'");
-    expect(local!.src).toContain("inputs.enable_processing == true");
+    expect(local!.src).toContain("github.event_name == 'schedule'");
+    expect(local!.src).toContain("github.event_name == 'workflow_dispatch' && inputs.enable_processing == true");
+    expect(local!.src).not.toContain('LOCAL_AI_WORKER_ENABLED');
+    expect(process).toContain('LOCAL_AI_MODEL: qwen2.5:3b');
+    expect(process).toContain('OLLAMA_NO_CLOUD: "1"');
+    expect(process).toContain('needs.unit_tests.result == \'success\'');
     expect(local!.src).toContain('unit_tests:');
     expect(local!.src).not.toContain('needs.unit-tests');
-    // Offline Qwen contract tests are part of ci.yml's required Python job.
-    // The dedicated worker workflow must not create zero-job push checks.
+    // The dedicated worker must not be started by a source push or PR.
     expect(local!.src).not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
     expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
     expect(local!.src).toContain('  schedule:');
-    // Production processing is restricted to schedule/manual events on main
-    // and requires the explicit release variable + manual opt-in.
-    expect(local!.src).not.toContain("github.event_name == 'push'");
+    expect(local!.src).toContain('  workflow_dispatch:');
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
