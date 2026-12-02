@@ -49,7 +49,7 @@ export function aiDeckErrorMessage(code: string, russian: boolean): string {
   }
   if (code === 'deck_build_failed') {
     return russian
-      ? 'Сервис ИИ не смог обработать запрос. Сейчас production-обработчик зависит от недоступного AI-провайдера. Запрос сохранён — попробуй ещё раз позже.'
+      ? 'Сервис ИИ не смог обработать запрос. Сейчас production-обработчик зависит от недоступного AI-провайдера. Запрос сохранён — Попробуй ещё раз позже.'
       : 'The AI service could not process this request. The production handler currently depends on an unavailable AI provider. Your request is preserved; try again later.';
   }
   if (code === 'not_enough_cards') {
