@@ -5,7 +5,7 @@ import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarE
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
   listWorldEvents, respondToWorldEvent, listCampaigns, previewSuccession, getSquad, saveLineup, setPlayerTraining,
-  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection,
+  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer,
 } from '@/features/football-dynasty/api';
 
 const inputClass = 'w-full rounded-xl border border-brand-border bg-brand-bg px-3 py-2.5 text-sm text-white outline-none focus:border-brand-accent';
@@ -80,7 +80,7 @@ export function FootballDynastyScreen() {
     setSelectedId((current) => current || rows[0]?.id || '');
   }, []);
 
-  const refreshSelected = useCallback(async (id: string) => {
+  const refreshSelected = useCallback(async (id: string, preferredTab?: 'club' | 'matches' | 'events' | 'dynasty' | 'squad') => {
     setEventsLoadFailed(false);
     setWorldEventsLoadFailed(false);
     try {
@@ -93,7 +93,7 @@ export function FootballDynastyScreen() {
       setWorldEventsLoadFailed(panels.worldEventsFailed);
       setEventsLoadFailed(panels.eventsFailed);
       setSeason(panels.season);
-      setActiveTab(panels.eventsFailed || panels.worldEventsFailed || panels.events.some((event) => event.status === 'pending') || panels.worldEvents.some((event) => event.state === 'known' && event.event_type === 'theft_near_club') ? 'events' : 'club');
+      setActiveTab(preferredTab ?? (panels.eventsFailed || panels.worldEventsFailed || panels.events.some((event) => event.status === 'pending') || panels.worldEvents.some((event) => event.state === 'known' && event.event_type === 'theft_near_club') ? 'events' : 'club'));
       if (panels.failed) setError(t('dynasty.error'));
     } catch (error) {
       setEventsLoadFailed(true);
@@ -193,17 +193,10 @@ export function FootballDynastyScreen() {
 
   const nextFixture = squad?.next_fixture_id ? season?.fixtures.find((fixture) => fixture.id === squad.next_fixture_id) : undefined;
   const toggleLineupRole = (playerId: string) => {
+    const next = toggleLineupPlayer({ starterIds, substituteIds }, playerId);
     setLineupSaved(false);
-    if (starterIds.includes(playerId)) {
-      if (substituteIds.length >= 7) return;
-      setStarterIds((ids) => ids.filter((id) => id !== playerId));
-      setSubstituteIds((ids) => [...ids, playerId]);
-    } else if (substituteIds.includes(playerId)) {
-      if (starterIds.length >= 11) return;
-      setSubstituteIds((ids) => ids.filter((id) => id !== playerId));
-      setStarterIds((ids) => [...ids, playerId]);
-    } else if (starterIds.length < 11) setStarterIds((ids) => [...ids, playerId]);
-    else if (substituteIds.length < 7) setSubstituteIds((ids) => [...ids, playerId]);
+    setStarterIds(next.starterIds);
+    setSubstituteIds(next.substituteIds);
   };
   const persistTraining = () => {
     if (!campaign || !squad) return;
@@ -251,9 +244,10 @@ export function FootballDynastyScreen() {
   const advance = (days: number) => {
     if (!campaign) return;
     void run('advance', async () => {
+      const preserveSquadTab = activeTab === 'squad';
       await advanceGameTime(campaign.campaign.id, days);
-      await refreshSelected(campaign.campaign.id);
-      if (activeTab === 'squad') setSquad(await getSquad(campaign.campaign.id));
+      await refreshSelected(campaign.campaign.id, preserveSquadTab ? 'squad' : undefined);
+      if (preserveSquadTab) setSquad(await getSquad(campaign.campaign.id));
       await refreshCampaigns();
     });
   };
