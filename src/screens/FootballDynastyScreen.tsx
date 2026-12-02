@@ -5,12 +5,23 @@ import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarE
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
   listWorldEvents, respondToWorldEvent, listCampaigns, previewSuccession, getSquad, saveLineup, setPlayerTraining,
-  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection,
+  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer, canToggleLineupPlayer, canAssignGoalkeepingTraining, resolveSelectedCampaignId,
 } from '@/features/football-dynasty/api';
 
 const inputClass = 'w-full rounded-xl border border-brand-border bg-brand-bg px-3 py-2.5 text-sm text-white outline-none focus:border-brand-accent';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
 const quietButtonClass = 'inline-flex items-center justify-center gap-2 rounded-xl border border-brand-border bg-brand-surface px-4 py-2.5 text-sm text-white transition hover:border-brand-accent/60 disabled:opacity-50';
+
+const SELECTED_CAMPAIGN_STORAGE_KEY = 'sherlock:football-dynasty:selected-campaign';
+
+function readStoredCampaignId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(SELECTED_CAMPAIGN_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 async function loadCampaignPanels(campaignId: string, status: string) {
   let events: GameEvent[] = [];
@@ -44,6 +55,7 @@ export function FootballDynastyScreen() {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [campaign, setCampaign] = useState<CampaignView | null>(null);
   const [selectedId, setSelectedId] = useState('');
+  const [campaignListLoaded, setCampaignListLoaded] = useState(false);
   const [candidates, setCandidates] = useState<Character[]>([]);
   const [events, setEvents] = useState<GameEvent[]>([]);
   const [worldEvents, setWorldEvents] = useState<WorldEvent[]>([]);
@@ -77,10 +89,10 @@ export function FootballDynastyScreen() {
   const refreshCampaigns = useCallback(async () => {
     const rows = await listCampaigns();
     setCampaigns(rows);
-    setSelectedId((current) => current || rows[0]?.id || '');
+    setSelectedId((current) => resolveSelectedCampaignId(rows, current));
   }, []);
 
-  const refreshSelected = useCallback(async (id: string) => {
+  const refreshSelected = useCallback(async (id: string, preferredTab?: 'club' | 'matches' | 'events' | 'dynasty' | 'squad') => {
     setEventsLoadFailed(false);
     setWorldEventsLoadFailed(false);
     try {
@@ -93,7 +105,7 @@ export function FootballDynastyScreen() {
       setWorldEventsLoadFailed(panels.worldEventsFailed);
       setEventsLoadFailed(panels.eventsFailed);
       setSeason(panels.season);
-      setActiveTab(panels.eventsFailed || panels.worldEventsFailed || panels.events.some((event) => event.status === 'pending') || panels.worldEvents.some((event) => event.state === 'known' && event.event_type === 'theft_near_club') ? 'events' : 'club');
+      setActiveTab(preferredTab ?? (panels.eventsFailed || panels.worldEventsFailed || panels.events.some((event) => event.status === 'pending') || panels.worldEvents.some((event) => event.state === 'known' && event.event_type === 'theft_near_club') ? 'events' : 'club'));
       if (panels.failed) setError(t('dynasty.error'));
     } catch (error) {
       setEventsLoadFailed(true);
@@ -108,12 +120,23 @@ export function FootballDynastyScreen() {
       .then((rows) => {
         if (!active) return;
         setCampaigns(rows);
-        setSelectedId(rows[0]?.id ?? '');
+        setSelectedId((current) => resolveSelectedCampaignId(rows, current || readStoredCampaignId()));
+        setCampaignListLoaded(true);
       })
       .catch(() => { if (active) setError(t('dynasty.error')); })
       .finally(() => { if (active) setBusy(''); });
     return () => { active = false; };
   }, [t]);
+
+  useEffect(() => {
+    if (!campaignListLoaded || typeof window === 'undefined') return;
+    try {
+      if (selectedId) window.localStorage.setItem(SELECTED_CAMPAIGN_STORAGE_KEY, selectedId);
+      else window.localStorage.removeItem(SELECTED_CAMPAIGN_STORAGE_KEY);
+    } catch {
+      // Campaign loading and switching must continue when browser storage is unavailable.
+    }
+  }, [campaignListLoaded, selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -192,21 +215,16 @@ export function FootballDynastyScreen() {
   }, [squad, squadFixtureDate, campaign?.campaign.game_date]);
 
   const nextFixture = squad?.next_fixture_id ? season?.fixtures.find((fixture) => fixture.id === squad.next_fixture_id) : undefined;
+  const goalkeepingTrainingAllowed = squad ? canAssignGoalkeepingTraining(trainingTarget, squad.players) : trainingTarget === 'team';
   const toggleLineupRole = (playerId: string) => {
+    const next = toggleLineupPlayer({ starterIds, substituteIds }, playerId);
     setLineupSaved(false);
-    if (starterIds.includes(playerId)) {
-      if (substituteIds.length >= 7) return;
-      setStarterIds((ids) => ids.filter((id) => id !== playerId));
-      setSubstituteIds((ids) => [...ids, playerId]);
-    } else if (substituteIds.includes(playerId)) {
-      if (starterIds.length >= 11) return;
-      setSubstituteIds((ids) => ids.filter((id) => id !== playerId));
-      setStarterIds((ids) => [...ids, playerId]);
-    } else if (starterIds.length < 11) setStarterIds((ids) => [...ids, playerId]);
-    else if (substituteIds.length < 7) setSubstituteIds((ids) => [...ids, playerId]);
+    setStarterIds(next.starterIds);
+    setSubstituteIds(next.substituteIds);
   };
   const persistTraining = () => {
     if (!campaign || !squad) return;
+    if (trainingFocus === 'goalkeeping' && !canAssignGoalkeepingTraining(trainingTarget, squad.players)) return;
     const playerIds = trainingTarget === 'team'
       ? squad.players.filter((player) => trainingFocus !== 'goalkeeping' || player.position === 'goalkeeper').map((player) => player.id)
       : [trainingTarget];
@@ -251,9 +269,10 @@ export function FootballDynastyScreen() {
   const advance = (days: number) => {
     if (!campaign) return;
     void run('advance', async () => {
+      const preserveSquadTab = activeTab === 'squad';
       await advanceGameTime(campaign.campaign.id, days);
-      await refreshSelected(campaign.campaign.id);
-      if (activeTab === 'squad') setSquad(await getSquad(campaign.campaign.id));
+      await refreshSelected(campaign.campaign.id, preserveSquadTab ? 'squad' : undefined);
+      if (preserveSquadTab) setSquad(await getSquad(campaign.campaign.id));
       await refreshCampaigns();
     });
   };
@@ -649,7 +668,7 @@ export function FootballDynastyScreen() {
                       </div>
                       <div className="grid gap-3 sm:grid-cols-4">
                         <label className="text-xs text-brand-muted">{i18n.language.startsWith('ru') ? 'Кому' : 'Target'}
-                          <select className={inputClass + ' mt-1'} value={trainingTarget} onChange={(event) => setTrainingTarget(event.target.value)}>
+                          <select className={inputClass + ' mt-1'} value={trainingTarget} onChange={(event) => { const target = event.target.value; setTrainingTarget(target); if (trainingFocus === 'goalkeeping' && !canAssignGoalkeepingTraining(target, squad.players)) setTrainingFocus('balanced'); }}>
                             <option value="team">{i18n.language.startsWith('ru') ? 'Вся команда' : 'Whole team'}</option>
                             {squad.players.map((player) => <option key={player.id} value={player.id}>{player.full_name}</option>)}
                           </select>
@@ -661,7 +680,7 @@ export function FootballDynastyScreen() {
                             <option value="passing">{i18n.language.startsWith('ru') ? 'Пасы' : 'Passing'}</option>
                             <option value="defending">{i18n.language.startsWith('ru') ? 'Защита' : 'Defending'}</option>
                             <option value="physical">{i18n.language.startsWith('ru') ? 'Физическая подготовка' : 'Physical'}</option>
-                            <option value="goalkeeping">{i18n.language.startsWith('ru') ? 'Вратарская' : 'Goalkeeping'}</option>
+                            <option value="goalkeeping" disabled={!goalkeepingTrainingAllowed}>{i18n.language.startsWith('ru') ? 'Вратарская' : 'Goalkeeping'}</option>
                             <option value="recovery">{i18n.language.startsWith('ru') ? 'Восстановление' : 'Recovery'}</option>
                           </select>
                         </label>
@@ -715,7 +734,7 @@ export function FootballDynastyScreen() {
                             </div>
                             <span className="shrink-0 rounded-lg bg-brand-surface px-2.5 py-1 text-xs font-semibold">#{player.shirt_number}</span>
                           </div>
-                          <div className="mb-3 flex items-center justify-between gap-2"><span className="text-xs text-brand-muted">{starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Старт' : 'Starter') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Запасной' : 'Substitute') : (i18n.language.startsWith('ru') ? 'Не выбран' : 'Not selected')}</span><button type="button" className={quietButtonClass + ' px-2 py-1 text-xs'} disabled={busy !== '' || Boolean(injured || suspended) || (starterIds.includes(player.id) && substituteIds.length >= 7) || (substituteIds.includes(player.id) && starterIds.length >= 11) || (!starterIds.includes(player.id) && !substituteIds.includes(player.id) && starterIds.length >= 11 && substituteIds.length >= 7)} onClick={() => toggleLineupRole(player.id)}>{injured || suspended ? (i18n.language.startsWith('ru') ? 'Недоступен' : 'Unavailable') : starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'На скамейку' : 'Move to bench') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'В старт' : 'Move to XI') : starterIds.length < 11 ? (i18n.language.startsWith('ru') ? 'В старт' : 'Add to XI') : (i18n.language.startsWith('ru') ? 'В запас' : 'Add to bench')}</button></div>
+                          <div className="mb-3 flex items-center justify-between gap-2"><span className="text-xs text-brand-muted">{starterIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Старт' : 'Starter') : substituteIds.includes(player.id) ? (i18n.language.startsWith('ru') ? 'Запасной' : 'Substitute') : (i18n.language.startsWith('ru') ? 'Не выбран' : 'Not selected')}</span><button type="button" className={quietButtonClass + ' px-2 py-1 text-xs'} disabled={busy !== '' || Boolean(injured || suspended) || !canToggleLineupPlayer({ starterIds, substituteIds }, player.id)} onClick={() => toggleLineupRole(player.id)}>{injured || suspended ? (i18n.language.startsWith('ru') ? 'Недоступен' : 'Unavailable') : starterIds.includes(player.id) ? (substituteIds.length >= 7 ? (i18n.language.startsWith('ru') ? 'Убрать' : 'Remove') : (i18n.language.startsWith('ru') ? 'На скамейку' : 'Move to bench')) : substituteIds.includes(player.id) ? (starterIds.length >= 11 ? (i18n.language.startsWith('ru') ? 'Убрать' : 'Remove') : (i18n.language.startsWith('ru') ? 'В старт' : 'Move to XI')) : starterIds.length < 11 ? (i18n.language.startsWith('ru') ? 'В старт' : 'Add to XI') : (i18n.language.startsWith('ru') ? 'В запас' : 'Add to bench')}</button></div>
                           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                             {attributes.map(([label, value]) => (
                               <div key={label} className="rounded-lg border border-brand-border/60 px-2 py-1.5 text-center">

@@ -2,11 +2,65 @@ import { getRawInitData } from '@/shared/lib/telegram';
 
 const API_BASE = (import.meta.env.VITE_FD_API_URL as string | undefined)?.replace(/\/$/, '') || window.location.origin;
 const pendingMutationKeys = new Map<string, string>();
+const PENDING_MUTATION_STORAGE_PREFIX = 'sherlock:fd:pending-mutation:';
+
+// The fingerprint is hashed before it becomes a sessionStorage key so request
+// bodies (which may contain private campaign data) are not written to storage.
+function mutationStorageKey(fingerprint: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < fingerprint.length; index += 1) {
+    hash ^= BigInt(fingerprint.charCodeAt(index));
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return PENDING_MUTATION_STORAGE_PREFIX + hash.toString(16).padStart(16, '0');
+}
+
+function getPendingMutationKey(fingerprint: string): string {
+  const cached = pendingMutationKeys.get(fingerprint);
+  if (cached) return cached;
+
+  const storageKey = mutationStorageKey(fingerprint);
+  try {
+    const persisted = window.sessionStorage?.getItem(storageKey);
+    if (persisted) {
+      pendingMutationKeys.set(fingerprint, persisted);
+      return persisted;
+    }
+  } catch {
+    // Private mode / browser policy may disable sessionStorage; memory fallback remains safe.
+  }
+
+  const created = crypto.randomUUID();
+  pendingMutationKeys.set(fingerprint, created);
+  try {
+    window.sessionStorage?.setItem(storageKey, created);
+  } catch {
+    // Keep the key in memory when the browser blocks storage access.
+  }
+  return created;
+}
+
+function clearPendingMutationKey(fingerprint: string): void {
+  pendingMutationKeys.delete(fingerprint);
+  try {
+    window.sessionStorage?.removeItem(mutationStorageKey(fingerprint));
+  } catch {
+    // Storage cleanup is best-effort; the request result remains authoritative.
+  }
+}
 
 export interface CampaignSummary {
   id: string; name: string; mode: 'sandbox' | 'scenario'; status: string;
   current_year: number; game_date: string; created_at: string;
 }
+
+/** Keep the last campaign only when it is still visible to the authenticated user. */
+export const resolveSelectedCampaignId = (
+  campaigns: ReadonlyArray<Pick<CampaignSummary, 'id'>>,
+  preferredId: string,
+): string => campaigns.some((campaign) => campaign.id === preferredId)
+  ? preferredId
+  : campaigns[0]?.id ?? '';
 export interface Character {
   id: string; full_name: string; age: number; life_status: 'alive' | 'deceased'; is_heir: boolean;
 }
@@ -70,18 +124,21 @@ async function request<T>(path: string, init: RequestInit = {}, mutation = false
   // replays the committed result instead of executing the mutation twice.
   const mutationFingerprint = mutation ? path + '\n' + String(init.body ?? '') : '';
   if (mutation) {
-    const key = pendingMutationKeys.get(mutationFingerprint) ?? crypto.randomUUID();
-    pendingMutationKeys.set(mutationFingerprint, key);
-    headers.set('idempotency-key', key);
+    headers.set('idempotency-key', getPendingMutationKey(mutationFingerprint));
   }
 
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch(() => {
+    // A mutation may already be committed when a proxy returns a truncated
+    // response. Keep its idempotency key so the next attempt replays safely.
+    if (response.ok) throw new Error('invalid_json_response');
+    return {};
+  });
   if (!response.ok) {
-    if (mutation && response.status < 500) pendingMutationKeys.delete(mutationFingerprint);
+    if (mutation && response.status < 500) clearPendingMutationKey(mutationFingerprint);
     throw new Error(typeof payload?.error === 'string' ? payload.error : 'request_failed');
   }
-  if (mutation) pendingMutationKeys.delete(mutationFingerprint);
+  if (mutation) clearPendingMutationKey(mutationFingerprint);
   return payload as T;
 }
 
@@ -134,6 +191,46 @@ export const getSquad = async (campaignId: string): Promise<CampaignSquadView> =
   return squad as CampaignSquadView;
 };
 export interface LineupSelection { formation: string; starterIds: string[]; substituteIds: string[] }
+
+export interface LineupRoles { starterIds: string[]; substituteIds: string[] }
+
+/** Goalkeeping drills are valid for the whole team or a selected goalkeeper only. */
+export const canAssignGoalkeepingTraining = (target: string, players: ReadonlyArray<Pick<CampaignSquadPlayer, 'id' | 'position'>>): boolean =>
+  target === 'team' || players.some((player) => player.id === target && player.position === 'goalkeeper');
+
+/** Selected players can always be toggled off, even when the opposite group is full. */
+export const canToggleLineupPlayer = (lineup: LineupRoles, playerId: string): boolean => {
+  if (lineup.starterIds.includes(playerId) || lineup.substituteIds.includes(playerId)) return true;
+  return lineup.starterIds.length < 11 || lineup.substituteIds.length < 7;
+};
+
+/**
+ * Toggle one roster player between the XI, bench and unselected pool.
+ * When both groups are full, removing a selected player deliberately opens a
+ * slot instead of silently ignoring the manager's click.
+ */
+export const toggleLineupPlayer = (lineup: LineupRoles, playerId: string): LineupRoles => {
+  const { starterIds, substituteIds } = lineup;
+  if (starterIds.includes(playerId)) {
+    return {
+      starterIds: starterIds.filter((id) => id !== playerId),
+      substituteIds: substituteIds.length < 7 ? [...substituteIds, playerId] : [...substituteIds],
+    };
+  }
+  if (substituteIds.includes(playerId)) {
+    return {
+      starterIds: starterIds.length < 11 ? [...starterIds, playerId] : [...starterIds],
+      substituteIds: substituteIds.filter((id) => id !== playerId),
+    };
+  }
+  if (starterIds.length < 11) {
+    return { starterIds: [...starterIds, playerId], substituteIds: [...substituteIds] };
+  }
+  if (substituteIds.length < 7) {
+    return { starterIds: [...starterIds], substituteIds: [...substituteIds, playerId] };
+  }
+  return { starterIds: [...starterIds], substituteIds: [...substituteIds] };
+};
 
 const FORMATION_COUNTS: Record<string, [number, number, number]> = {
   '4-3-3': [4, 3, 3], '4-4-2': [4, 4, 2], '3-5-2': [3, 5, 2],
