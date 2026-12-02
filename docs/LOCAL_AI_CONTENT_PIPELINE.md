@@ -14,7 +14,7 @@ The Edge Functions handle authentication, source validation, catalog constructio
 
 The worker is bounded to four jobs per run, with a 150-second per-inference timeout and one non-cancelling concurrency group. It claims jobs using PostgreSQL RPCs, and stores successful results back in Supabase.
 
-**Release control:** the scheduled worker runs every five minutes on `main` after the production migrations and Edge Functions are deployed. Manual processing is still opt-in through `enable_processing=true`. The workflow never runs its production job for push or pull-request events. A non-cancelling concurrency group prevents overlapping queue consumers.
+**Release control:** the scheduled worker runs every five minutes on `main` after the production migrations and Edge Functions are deployed. Manual processing is still opt-in through `enable_processing=true`. A main-branch push that changes the worker contract files runs only the offline unit-test job. The production job remains restricted to schedule or an explicit manual dispatch, never to push or pull-request events. A non-cancelling concurrency group prevents overlapping queue consumers.
 
 Pull-request validation runs offline contract tests and must not load Ollama or receive production database secrets.
 
