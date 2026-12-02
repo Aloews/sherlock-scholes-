@@ -27,6 +27,39 @@ class SupabaseRequestDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("test-secret-key", str(caught.exception))
         self.assertNotIn("Authorization", str(caught.exception))
 
+    def test_http_error_redacts_bearer_and_named_credentials(self):
+        error_body = (
+            b'{"message":"statement timeout",'
+            b'"Authorization":"Bearer upstream-auth-secret",'
+            b'"api_key":"upstream-api-secret",'
+            b'"access_token":"upstream-access-secret",'
+            b'"refresh_token":"upstream-refresh-secret",'
+            b'"SUPABASE_KEY":"configured-secret"}'
+        )
+        error = urllib.error.HTTPError(
+            "https://example.supabase.co/rest/v1/rpc/test", 500,
+            "Internal Server Error", {}, __import__("io").BytesIO(error_body)
+        )
+        with patch.dict("os.environ", {
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_KEY": "configured-secret",
+        }), patch("urllib.request.urlopen", side_effect=error):
+            with self.assertRaisesRegex(RuntimeError, "Supabase HTTP 500") as caught:
+                worker.request("rpc/test", method="POST", body={"p_limit": 1})
+
+        diagnostic = str(caught.exception)
+        self.assertIn("statement timeout", diagnostic)
+        for secret in (
+            "upstream-auth-secret",
+            "upstream-api-secret",
+            "upstream-access-secret",
+            "upstream-refresh-secret",
+            "configured-secret",
+        ):
+            self.assertNotIn(secret, diagnostic)
+        self.assertGreaterEqual(diagnostic.count("[REDACTED]"), 5)
+
+
 
 class ProfileBackfillQueueMaintenanceTests(unittest.TestCase):
     def test_repair_only_increases_retry_budget_for_pending_zero_attempt_jobs(self):
