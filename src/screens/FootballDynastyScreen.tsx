@@ -5,7 +5,7 @@ import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarE
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
   listWorldEvents, respondToWorldEvent, listCampaigns, previewSuccession, getSquad, saveLineup, setPlayerTraining,
-  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer, canToggleLineupPlayer,
+  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer, canToggleLineupPlayer, canAssignGoalkeepingTraining,
 } from '@/features/football-dynasty/api';
 
 const inputClass = 'w-full rounded-xl border border-brand-border bg-brand-bg px-3 py-2.5 text-sm text-white outline-none focus:border-brand-accent';
@@ -192,6 +192,7 @@ export function FootballDynastyScreen() {
   }, [squad, squadFixtureDate, campaign?.campaign.game_date]);
 
   const nextFixture = squad?.next_fixture_id ? season?.fixtures.find((fixture) => fixture.id === squad.next_fixture_id) : undefined;
+  const goalkeepingTrainingAllowed = squad ? canAssignGoalkeepingTraining(trainingTarget, squad.players) : trainingTarget === 'team';
   const toggleLineupRole = (playerId: string) => {
     const next = toggleLineupPlayer({ starterIds, substituteIds }, playerId);
     setLineupSaved(false);
@@ -200,6 +201,7 @@ export function FootballDynastyScreen() {
   };
   const persistTraining = () => {
     if (!campaign || !squad) return;
+    if (trainingFocus === 'goalkeeping' && !canAssignGoalkeepingTraining(trainingTarget, squad.players)) return;
     const playerIds = trainingTarget === 'team'
       ? squad.players.filter((player) => trainingFocus !== 'goalkeeping' || player.position === 'goalkeeper').map((player) => player.id)
       : [trainingTarget];
@@ -643,7 +645,7 @@ export function FootballDynastyScreen() {
                       </div>
                       <div className="grid gap-3 sm:grid-cols-4">
                         <label className="text-xs text-brand-muted">{i18n.language.startsWith('ru') ? 'Кому' : 'Target'}
-                          <select className={inputClass + ' mt-1'} value={trainingTarget} onChange={(event) => setTrainingTarget(event.target.value)}>
+                          <select className={inputClass + ' mt-1'} value={trainingTarget} onChange={(event) => { const target = event.target.value; setTrainingTarget(target); if (trainingFocus === 'goalkeeping' && !canAssignGoalkeepingTraining(target, squad.players)) setTrainingFocus('balanced'); }}>
                             <option value="team">{i18n.language.startsWith('ru') ? 'Вся команда' : 'Whole team'}</option>
                             {squad.players.map((player) => <option key={player.id} value={player.id}>{player.full_name}</option>)}
                           </select>
@@ -655,7 +657,7 @@ export function FootballDynastyScreen() {
                             <option value="passing">{i18n.language.startsWith('ru') ? 'Пасы' : 'Passing'}</option>
                             <option value="defending">{i18n.language.startsWith('ru') ? 'Защита' : 'Defending'}</option>
                             <option value="physical">{i18n.language.startsWith('ru') ? 'Физическая подготовка' : 'Physical'}</option>
-                            <option value="goalkeeping">{i18n.language.startsWith('ru') ? 'Вратарская' : 'Goalkeeping'}</option>
+                            <option value="goalkeeping" disabled={!goalkeepingTrainingAllowed}>{i18n.language.startsWith('ru') ? 'Вратарская' : 'Goalkeeping'}</option>
                             <option value="recovery">{i18n.language.startsWith('ru') ? 'Восстановление' : 'Recovery'}</option>
                           </select>
                         </label>
