@@ -202,7 +202,7 @@ describe('toggleLineupPlayer', () => {
     const next = toggleLineupPlayer(lineup, 'starter-1');
     expect(next.starterIds).toHaveLength(10);
     expect(next.substituteIds).toHaveLength(7);
-    expect(next.substituteIds.at(-1)).toBe('starter-1');
+    expect(next.substituteIds[next.substituteIds.length - 1]).toBe('starter-1');
   });
 
   it('promotes a bench player when the XI has an open slot', async () => {
@@ -210,9 +210,17 @@ describe('toggleLineupPlayer', () => {
     const lineup = { ...fullLineup, starterIds: fullLineup.starterIds.slice(0, 10) };
     const next = toggleLineupPlayer(lineup, 'substitute-1');
     expect(next.starterIds).toHaveLength(11);
-    expect(next.starterIds.at(-1)).toBe('substitute-1');
+    expect(next.starterIds[next.starterIds.length - 1]).toBe('substitute-1');
     expect(next.substituteIds).toHaveLength(6);
     expect(next.substituteIds).not.toContain('substitute-1');
+  });
+
+  it('keeps selected players removable at capacity but blocks new players when both groups are full', async () => {
+    const { canToggleLineupPlayer } = await import('./api');
+    expect(canToggleLineupPlayer(fullLineup, 'starter-1')).toBe(true);
+    expect(canToggleLineupPlayer(fullLineup, 'substitute-1')).toBe(true);
+    expect(canToggleLineupPlayer(fullLineup, 'reserve-player')).toBe(false);
+    expect(canToggleLineupPlayer({ ...fullLineup, starterIds: fullLineup.starterIds.slice(0, 10) }, 'reserve-player')).toBe(true);
   });
 
   it('does not exceed either group limit when an extra player is selected', async () => {
