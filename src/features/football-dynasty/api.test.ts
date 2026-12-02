@@ -174,10 +174,75 @@ describe('resolveLineupSelection', () => {
   });
 });
 
+describe('toggleLineupPlayer', () => {
+  const fullLineup = {
+    starterIds: Array.from({ length: 11 }, (_, index) => `starter-${index + 1}`),
+    substituteIds: Array.from({ length: 7 }, (_, index) => `substitute-${index + 1}`),
+  };
+
+  it('opens a slot in a full XI and bench, then lets an unselected squad player fill it', async () => {
+    const { toggleLineupPlayer } = await import('./api');
+    const opened = toggleLineupPlayer(fullLineup, 'starter-1');
+
+    expect(opened.starterIds).toHaveLength(10);
+    expect(opened.substituteIds).toHaveLength(7);
+    expect(opened.starterIds).not.toContain('starter-1');
+    expect(opened.substituteIds).not.toContain('starter-1');
+
+    const refilled = toggleLineupPlayer(opened, 'reserve-player');
+    expect(refilled.starterIds).toHaveLength(11);
+    expect(refilled.starterIds).toContain('reserve-player');
+    expect(refilled.substituteIds).toHaveLength(7);
+    expect(new Set([...refilled.starterIds, ...refilled.substituteIds]).size).toBe(18);
+  });
+
+  it('moves a starter to the bench when bench capacity is available', async () => {
+    const { toggleLineupPlayer } = await import('./api');
+    const lineup = { ...fullLineup, substituteIds: fullLineup.substituteIds.slice(0, 6) };
+    const next = toggleLineupPlayer(lineup, 'starter-1');
+    expect(next.starterIds).toHaveLength(10);
+    expect(next.substituteIds).toHaveLength(7);
+    expect(next.substituteIds.at(-1)).toBe('starter-1');
+  });
+
+  it('promotes a bench player when the XI has an open slot', async () => {
+    const { toggleLineupPlayer } = await import('./api');
+    const lineup = { ...fullLineup, starterIds: fullLineup.starterIds.slice(0, 10) };
+    const next = toggleLineupPlayer(lineup, 'substitute-1');
+    expect(next.starterIds).toHaveLength(11);
+    expect(next.starterIds.at(-1)).toBe('substitute-1');
+    expect(next.substituteIds).toHaveLength(6);
+    expect(next.substituteIds).not.toContain('substitute-1');
+  });
+
+  it('does not exceed either group limit when an extra player is selected', async () => {
+    const { toggleLineupPlayer } = await import('./api');
+    const next = toggleLineupPlayer(fullLineup, 'reserve-player');
+    expect(next).toEqual(fullLineup);
+  });
+});
+
 describe('saveLineup', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => { vi.resetModules(); fetchMock = vi.fn(); vi.stubGlobal('window', { location: { origin: 'https://test.local' } }); vi.stubGlobal('fetch', fetchMock); });
   afterEach(() => { vi.unstubAllGlobals(); });
+  it('keeps the mutation idempotency key when a successful response body cannot be parsed', async () => {
+    const result = { fixture_id: 'fixture-1', team_id: 'team-1', formation: '4-3-3', starters_saved: 11, substitutes_saved: 7 };
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError('truncated JSON'); } })
+      .mockResolvedValueOnce({ ok: true, json: async () => result });
+    const { saveLineup } = await import('./api');
+    const payload = { formation: '4-3-3', starter_ids: ['starter-1'], substitute_ids: [] };
+
+    await expect(saveLineup('campaign-1', 'fixture-1', payload)).rejects.toThrow('invalid_json_response');
+    await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
+
+    const firstHeaders = fetchMock.mock.calls[0][1].headers as Headers;
+    const secondHeaders = fetchMock.mock.calls[1][1].headers as Headers;
+    expect(firstHeaders.get('idempotency-key')).toBeTruthy();
+    expect(secondHeaders.get('idempotency-key')).toBe(firstHeaders.get('idempotency-key'));
+  });
+
   it('sends an authenticated lineup mutation to the fixture endpoint', async () => {
     const result = { fixture_id: 'fixture-1', team_id: 'team-1', formation: '4-3-3', starters_saved: 11, substitutes_saved: 7 };
     fetchMock.mockResolvedValue({ ok: true, json: async () => result });
