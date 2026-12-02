@@ -6,7 +6,12 @@ use std::{error::Error, str::FromStr, sync::Arc};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use football_dynasty::{auth::PostgresIdentityVerifier, config::Config, http, state::AppState};
+use football_dynasty::{
+    auth::{IdentityVerifier, PostgresIdentityVerifier, TelegramHmacIdentityVerifier},
+    config::{AuthMode, Config},
+    http,
+    state::AppState,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -33,14 +38,26 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .connect_with(connect_options)
         .await?;
 
-    let verifier = Arc::new(PostgresIdentityVerifier::new(database.clone()));
+    let verifier: Arc<dyn IdentityVerifier> = match config.auth_mode {
+        AuthMode::Postgres => Arc::new(PostgresIdentityVerifier::new(database.clone())),
+        AuthMode::TelegramHmac => Arc::new(TelegramHmacIdentityVerifier::new(
+            config
+                .telegram_bot_token
+                .clone()
+                .expect("Config validates the bot token for telegram_hmac auth"),
+        )),
+    };
     let state = AppState {
         db: database,
         verifier,
     };
     let allowed_origin: HeaderValue = config.allowed_origin.parse()?;
     let listener = TcpListener::bind(config.bind_addr).await?;
-    tracing::info!(address = %config.bind_addr, "Football Dynasty API listening");
+    tracing::info!(
+        address = %config.bind_addr,
+        auth_mode = ?config.auth_mode,
+        "Football Dynasty API listening"
+    );
 
     axum::serve(listener, http::router(state, allowed_origin))
         .with_graceful_shutdown(shutdown_signal())

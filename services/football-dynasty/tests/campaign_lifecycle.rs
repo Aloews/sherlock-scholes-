@@ -185,9 +185,26 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(saved["starters_saved"], 11); assert_eq!(saved["substitutes_saved"], 7);
     let (lineup_replay_status, lineup_replay) = call(app.clone(), "POST",
         &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"), Some("lineup-save-0001"),
-        Some(lineup_payload)).await;
+        Some(lineup_payload.clone())).await;
     assert_eq!(lineup_replay_status, StatusCode::OK);
     assert_eq!(lineup_replay, saved, "same idempotency key must replay the committed lineup result");
+    let (lineup_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-save-0001"),
+        Some(json!({
+            "formation": "4-4-2",
+            "starter_ids": expected_starters.iter().rev().copied().collect::<Vec<_>>(),
+            "substitute_ids": expected_substitutes.iter().rev().copied().collect::<Vec<_>>()
+        })),
+    )
+    .await;
+    assert_eq!(
+        lineup_conflict_status,
+        StatusCode::CONFLICT,
+        "an idempotency key cannot be reused for a different lineup payload"
+    );
     let persisted = sqlx::query_as::<_, (String, String, i64)>(
         "SELECT tt.formation,min(ml.formation),count(ml.player_id) FROM fd.team_tactics tt JOIN fd.match_lineups ml ON ml.campaign_id=tt.campaign_id AND ml.team_id=tt.team_id WHERE tt.campaign_id=$1 AND tt.team_id=$2 AND ml.fixture_id=$3 GROUP BY tt.formation")
         .bind(campaign_uuid).bind(team_id).bind(fixture_id).fetch_one(&pool).await.expect("persisted lineup");
@@ -200,6 +217,54 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let reloaded_substitutes: Vec<uuid::Uuid> = serde_json::from_value(reloaded["substitute_ids"].clone()).expect("restored substitutes");
     assert_eq!(reloaded_starters, expected_starters);
     assert_eq!(reloaded_substitutes, expected_substitutes);
+
+    // Force a late PostgreSQL insert failure after the existing lineup has been
+    // deleted and several replacement rows have been inserted. The entire
+    // command, including its idempotency receipt, must roll back.
+    let failing_lineup_player = expected_substitutes.last().copied().expect("bench player for rollback test");
+    let fail_lineup_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_lineup_insert() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{failing_lineup_player}''::uuid THEN RAISE EXCEPTION ''injected lineup persistence failure''; END IF; RETURN NEW; END;'"
+    );
+    sqlx::query(&fail_lineup_function).execute(&pool).await.expect("create lineup failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_lineup_insert BEFORE INSERT ON fd.match_lineups FOR EACH ROW EXECUTE FUNCTION fd.test_fail_lineup_insert()")
+        .execute(&pool).await.expect("install lineup failure trigger");
+    let (failed_lineup_status, failed_lineup_body) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-rollback-0001"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(failed_lineup_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected late lineup write failure must surface as a server error: {failed_lineup_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_lineup_insert ON fd.match_lineups")
+        .execute(&pool).await.expect("remove lineup failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_lineup_insert()")
+        .execute(&pool).await.expect("remove lineup failure trigger function");
+
+    let rollback_starters: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT player_id FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 AND role='starter' ORDER BY player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("lineup remains intact after rollback");
+    let rollback_substitutes: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT player_id FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 AND role='substitute' ORDER BY player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("bench remains intact after rollback");
+    let mut sorted_expected_starters = expected_starters.clone();
+    let mut sorted_expected_substitutes = expected_substitutes.clone();
+    sorted_expected_starters.sort();
+    sorted_expected_substitutes.sort();
+    assert_eq!(rollback_starters, sorted_expected_starters, "failed lineup save must not delete committed starters");
+    assert_eq!(rollback_substitutes, sorted_expected_substitutes, "failed lineup save must not leave a partial bench");
+
+    // Retrying the identical command with the same key must be accepted because
+    // the failed transaction did not leave an idempotency receipt behind.
+    let (lineup_retry_status, lineup_retry) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-rollback-0001"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(lineup_retry_status, StatusCode::OK, "lineup retry after rollback: {lineup_retry}");
+    let retry_formation: String = sqlx::query_scalar(
+        "SELECT min(formation) FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_one(&pool).await.expect("formation after lineup retry");
+    assert_eq!(retry_formation, "4-4-2");
     // A later team-level tactic change must not override this fixture's saved formation.
     sqlx::query("UPDATE fd.team_tactics SET formation='4-3-3' WHERE campaign_id=$1 AND team_id=$2")
         .bind(campaign_uuid).bind(team_id).execute(&pool).await.expect("set a different global formation");
@@ -211,6 +276,34 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
         Some(json!({"formation":"5-5-0","starter_ids":[],"substitute_ids":[]}))).await;
     assert_eq!(invalid_status, StatusCode::BAD_REQUEST);
 
+    let (duplicate_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-duplicate-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":vec![expected_starters[0];11],
+            "substitute_ids":expected_substitutes.clone()
+        })),
+    ).await;
+    assert_eq!(duplicate_lineup_status, StatusCode::BAD_REQUEST,
+        "a matchday player cannot occupy multiple lineup positions");
+
+    let mut wrong_team_starters = expected_starters.clone();
+    wrong_team_starters[0] = uuid::Uuid::new_v4();
+    let (wrong_team_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-wrong-team-player-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":wrong_team_starters,
+            "substitute_ids":expected_substitutes.clone()
+        })),
+    ).await;
+    assert_eq!(wrong_team_lineup_status, StatusCode::BAD_REQUEST,
+        "a lineup cannot reference a player outside the controlled squad");
+
     // Simulate a late injury after the manager saved the lineup. The engine
     // must promote a same-position substitute rather than abort the fixture.
     let injured_starter = expected_starters[1];
@@ -221,6 +314,94 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     sqlx::query("UPDATE fd.players SET injured_until=$1 WHERE campaign_id=$2 AND id=$3")
         .bind(fixture_date).bind(campaign_uuid).bind(injured_starter).execute(&pool).await
         .expect("mark saved starter unavailable before kickoff");
+    let (unavailable_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-unavailable-player-0001"),
+        Some(json!({
+            "formation":"4-4-2",
+            "starter_ids":expected_starters.clone(),
+            "substitute_ids":expected_substitutes.clone()
+        })),
+    ).await;
+    assert_eq!(unavailable_lineup_status, StatusCode::CONFLICT,
+        "an injured starter cannot be saved for the upcoming fixture");
+    sqlx::query("UPDATE fd.players SET injured_until=NULL WHERE campaign_id=$1 AND id=$2")
+        .bind(campaign_uuid).bind(injured_starter).execute(&pool).await
+        .expect("restore starter availability after save-validation assertion");
+
+    // Concurrent, distinct valid saves must serialize at the fixture lock. The
+    // final database state must be one full submission, never a mixed XI/bench.
+    let concurrent_roster = sqlx::query_as::<_, (uuid::Uuid, String)>(
+        "SELECT id,position FROM fd.players WHERE campaign_id=$1 AND team_id=$2 ORDER BY shirt_number")
+        .bind(campaign_uuid).bind(team_id).fetch_all(&pool).await.expect("roster for concurrent lineup saves");
+    let mut position_ids = std::collections::BTreeMap::<String, Vec<uuid::Uuid>>::new();
+    for (id, position) in concurrent_roster {
+        position_ids.entry(position).or_default().push(id);
+    }
+    let take_position = |position: &str, count: usize| {
+        position_ids.get(position).cloned().unwrap_or_default().into_iter().take(count).collect::<Vec<_>>()
+    };
+    let concurrent_433_starters = [
+        take_position("goalkeeper", 1), take_position("defender", 4),
+        take_position("midfielder", 3), take_position("forward", 3),
+    ].concat();
+    assert_eq!(concurrent_433_starters.len(), 11);
+    let concurrent_433_set: std::collections::HashSet<_> = concurrent_433_starters.iter().copied().collect();
+    let concurrent_433_substitutes: Vec<_> = position_ids.values().flatten().copied()
+        .filter(|id| !concurrent_433_set.contains(id)).take(7).collect();
+    assert_eq!(concurrent_433_substitutes.len(), 7);
+    let concurrent_433_payload = json!({
+        "formation":"4-3-3",
+        "starter_ids":concurrent_433_starters,
+        "substitute_ids":concurrent_433_substitutes
+    });
+    let lineup_uri = format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup");
+    let (save_442, save_433) = tokio::join!(
+        call(app.clone(), "POST", &lineup_uri,
+            Some("lineup-race-442-0001"), Some(lineup_payload.clone())),
+        call(app.clone(), "POST", &lineup_uri,
+            Some("lineup-race-433-0001"), Some(concurrent_433_payload.clone()))
+    );
+    assert_eq!(save_442.0, StatusCode::OK, "concurrent 4-4-2 save: {}", save_442.1);
+    assert_eq!(save_433.0, StatusCode::OK, "concurrent 4-3-3 save: {}", save_433.1);
+    let concurrent_rows = sqlx::query_as::<_, (uuid::Uuid, String, String)>(
+        "SELECT player_id,role,formation FROM fd.match_lineups WHERE campaign_id=$1 AND fixture_id=$2 AND team_id=$3 ORDER BY role,player_id")
+        .bind(campaign_uuid).bind(fixture_id).bind(team_id).fetch_all(&pool).await.expect("final concurrent lineup rows");
+    assert_eq!(concurrent_rows.len(), 18, "concurrent saves cannot leave a partial XI or bench");
+    let committed_formation = concurrent_rows[0].2.as_str();
+    assert!(committed_formation == "4-4-2" || committed_formation == "4-3-3");
+    assert!(concurrent_rows.iter().all(|row| row.2 == committed_formation),
+        "a fixture cannot contain mixed formation versions");
+    let mut committed_starters: Vec<_> = concurrent_rows.iter().filter(|row| row.1 == "starter").map(|row| row.0).collect();
+    let mut committed_substitutes: Vec<_> = concurrent_rows.iter().filter(|row| row.1 == "substitute").map(|row| row.0).collect();
+    committed_starters.sort();
+    committed_substitutes.sort();
+    let mut expected_concurrent_starters: Vec<uuid::Uuid> = serde_json::from_value(
+        if committed_formation == "4-4-2" { lineup_payload["starter_ids"].clone() } else { concurrent_433_payload["starter_ids"].clone() }
+    ).expect("winning starting XI");
+    let mut expected_concurrent_substitutes: Vec<uuid::Uuid> = serde_json::from_value(
+        if committed_formation == "4-4-2" { lineup_payload["substitute_ids"].clone() } else { concurrent_433_payload["substitute_ids"].clone() }
+    ).expect("winning bench");
+    expected_concurrent_starters.sort();
+    expected_concurrent_substitutes.sort();
+    assert_eq!(committed_starters, expected_concurrent_starters);
+    assert_eq!(committed_substitutes, expected_concurrent_substitutes);
+
+    let (restore_lineup_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}/lineup"),
+        Some("lineup-after-concurrency-01"), Some(lineup_payload.clone()),
+    ).await;
+    assert_eq!(restore_lineup_status, StatusCode::OK,
+        "restore deterministic 4-4-2 after concurrency acceptance test");
+
+    // A real-world injury may happen after a valid lineup was saved. Keep this
+    // injury active through kickoff so advance_time must promote the persisted
+    // same-position substitute rather than relying on a client-side edit.
+    sqlx::query("UPDATE fd.players SET injured_until=$1 WHERE campaign_id=$2 AND id=$3")
+        .bind(fixture_date).bind(campaign_uuid).bind(injured_starter)
+        .execute(&pool).await.expect("injure saved starter after lineup acceptance");
 
     let other_owner_app = http::router(
         AppState {
@@ -272,17 +453,156 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let (training_replay_status,training_replay)=call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("training-plan-0001"),Some(training_payload)).await;
     assert_eq!(training_replay_status,StatusCode::OK);
     assert_eq!(training_replay,training_result,"training assignment replay must not duplicate state");
+    let (training_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-0001"),
+        Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":60})),
+    ).await;
+    assert_eq!(
+        training_conflict_status,
+        StatusCode::CONFLICT,
+        "a training idempotency key cannot be reused with a different intensity"
+    );
     let (foreign_training_status,_) = call(other_owner_app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("foreign-training-0001"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":80}))).await;
     assert_eq!(foreign_training_status,StatusCode::NOT_FOUND,"another owner cannot assign training to this campaign's players");
     let (invalid_training_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-0001"),Some(json!({"player_ids":[training_player],"focus":"telepathy","intensity":80}))).await;
     assert_eq!(invalid_training_status,StatusCode::BAD_REQUEST);
-    let (invalid_intensity_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-intensity"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":101}))).await;
+    let (invalid_intensity_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-intensity-high"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":101}))).await;
     assert_eq!(invalid_intensity_status,StatusCode::BAD_REQUEST,"training intensity above 100 must be rejected");
+    let (invalid_intensity_low_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-training-intensity-low"),Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":19}))).await;
+    assert_eq!(invalid_intensity_low_status,StatusCode::BAD_REQUEST,"non-recovery training intensity below 20 must be rejected");
+    let (duplicate_training_player_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("duplicate-training-player"),Some(json!({"player_ids":[training_player,training_player],"focus":"balanced","intensity":80}))).await;
+    assert_eq!(duplicate_training_player_status,StatusCode::BAD_REQUEST,"a player cannot receive the same training assignment twice in one command");
+    let (empty_training_assignment_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("empty-training-assignment"),Some(json!({"player_ids":[],"focus":"balanced","intensity":80}))).await;
+    assert_eq!(empty_training_assignment_status,StatusCode::BAD_REQUEST,"empty training assignments must be rejected");
     let outfield_player: uuid::Uuid = sqlx::query_scalar("SELECT id FROM fd.players WHERE campaign_id=$1 AND team_id=$2 AND position<>'goalkeeper' ORDER BY shirt_number LIMIT 1")
         .bind(campaign_uuid).bind(team_id).fetch_one(&pool).await.expect("outfield player for specialist restriction");
     let (wrong_specialist_status,_) = call(app.clone(),"POST",&format!("/api/v1/campaigns/{campaign_id}/training"),Some("invalid-goalkeeping-target"),Some(json!({"player_ids":[outfield_player],"focus":"goalkeeping","intensity":80}))).await;
     assert_eq!(wrong_specialist_status,StatusCode::NOT_FOUND,"goalkeeping focus must not be assigned to an outfield player");
 
+    // Exercise atomic team-plan assignment: a failure for one player must
+    // roll back all earlier upserts and the idempotency receipt.
+    let team_player_ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT id FROM fd.players WHERE campaign_id=$1 AND team_id=$2 ORDER BY shirt_number")
+        .bind(campaign_uuid).bind(team_id).fetch_all(&pool).await.expect("controlled team player IDs");
+    assert_eq!(team_player_ids.len(), 19);
+    let failing_training_player = *team_player_ids.last().expect("player to reject");
+    let fail_training_plan_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_training_plan_write() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{failing_training_player}''::uuid THEN RAISE EXCEPTION ''injected training plan write failure''; END IF; RETURN NEW; END;'"
+    );
+    sqlx::query(&fail_training_plan_function).execute(&pool).await.expect("create training-plan failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_training_plan_write BEFORE INSERT OR UPDATE ON fd.player_training_plans FOR EACH ROW EXECUTE FUNCTION fd.test_fail_training_plan_write()")
+        .execute(&pool).await.expect("install training-plan failure trigger");
+    let team_training_payload = json!({"player_ids":team_player_ids.clone(),"focus":"passing","intensity":80});
+    let (failed_team_training_status, failed_team_training_body) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-rollback-0001"), Some(team_training_payload.clone()),
+    ).await;
+    assert_eq!(failed_team_training_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected team-plan failure must abort every upsert: {failed_team_training_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_training_plan_write ON fd.player_training_plans")
+        .execute(&pool).await.expect("remove training-plan failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_training_plan_write()")
+        .execute(&pool).await.expect("remove training-plan failure trigger function");
+    let plans_after_failure: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("plan count after failed team assignment");
+    assert_eq!(plans_after_failure, 1, "failed team assignment must not leave partial plans");
+    let preserved_plan: (String, i16) = sqlx::query_as(
+        "SELECT focus,intensity FROM fd.player_training_plans WHERE campaign_id=$1 AND player_id=$2")
+        .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("original individual plan after rollback");
+    assert_eq!(preserved_plan, ("balanced".to_owned(),80), "failed team assignment must preserve the prior individual plan");
+
+    // Retry the same idempotency key after removing the injected fault. All
+    // 19 players must receive one committed plan, with no duplicate receipt.
+    let (team_training_retry_status, team_training_retry) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-rollback-0001"), Some(team_training_payload),
+    ).await;
+    assert_eq!(team_training_retry_status, StatusCode::OK, "team training retry after rollback: {team_training_retry}");
+    assert_eq!(team_training_retry["assigned_players"], 19);
+    let committed_plan_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("committed team plans");
+    assert_eq!(committed_plan_count, 19);
+
+    // Competing team assignments serialize on the campaign row. Both calls
+    // succeed, but every player must have one consistent winner, never a mix.
+    let passing_payload = json!({"player_ids":team_player_ids.clone(),"focus":"passing","intensity":80});
+    let physical_payload = json!({"player_ids":team_player_ids.clone(),"focus":"physical","intensity":60});
+    let training_uri = format!("/api/v1/campaigns/{campaign_id}/training");
+    let (passing_result, physical_result) = tokio::join!(
+        call(app.clone(), "POST", &training_uri,
+            Some("training-race-passing-01"), Some(passing_payload)),
+        call(app.clone(), "POST", &training_uri,
+            Some("training-race-physical-01"), Some(physical_payload))
+    );
+    assert_eq!(passing_result.0, StatusCode::OK, "concurrent passing assignment: {}", passing_result.1);
+    assert_eq!(physical_result.0, StatusCode::OK, "concurrent physical assignment: {}", physical_result.1);
+    let concurrent_training = sqlx::query_as::<_, (i64, i64, i16, String, i16)>(
+        "SELECT COUNT(*),COUNT(DISTINCT focus || ':' || intensity::text),MIN(intensity),MIN(focus),MAX(intensity) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("final concurrent training plan state");
+    assert_eq!(concurrent_training.0, 19, "every controlled player must have one plan");
+    assert_eq!(concurrent_training.1, 1, "concurrent team assignments must not interleave per player");
+    let winning_focus: String = sqlx::query_scalar(
+        "SELECT MIN(focus) FROM fd.player_training_plans WHERE campaign_id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("winning concurrent training focus");
+    assert!(winning_focus == "passing" || winning_focus == "physical");
+    assert_eq!(concurrent_training.3, winning_focus);
+    let expected_intensity = if winning_focus == "passing" { 80 } else { 60 };
+    assert_eq!(concurrent_training.2, expected_intensity);
+    assert_eq!(concurrent_training.4, expected_intensity);
+
+    let (restore_individual_status, _) = call(
+        app.clone(), "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/training"),
+        Some("training-plan-restore-0001"),
+        Some(json!({"player_ids":[training_player],"focus":"balanced","intensity":80})),
+    ).await;
+    assert_eq!(restore_individual_status, StatusCode::OK, "restore the individual training scenario after team-plan rollback coverage");
+
+    // A failure while writing the daily training audit log must roll back
+    // earlier fatigue/attribute updates and leave the calendar at the old date.
+    let fail_training_player = training_player;
+    let fail_training_function = format!(
+        "CREATE OR REPLACE FUNCTION fd.test_fail_training_log_insert() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.player_id = ''{fail_training_player}''::uuid THEN RAISE EXCEPTION ''injected daily training log failure''; END IF; RETURN NEW; END;'"
+    );
+    sqlx::query(&fail_training_function).execute(&pool).await.expect("create training-log failure trigger function");
+    sqlx::query("CREATE TRIGGER fd_test_fail_training_log_insert BEFORE INSERT ON fd.player_training_log FOR EACH ROW EXECUTE FUNCTION fd.test_fail_training_log_insert()")
+        .execute(&pool).await.expect("install training-log failure trigger");
+    let (failed_advance_status, failed_advance_body) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":1})),
+    ).await;
+    assert_eq!(failed_advance_status, StatusCode::INTERNAL_SERVER_ERROR,
+        "an injected daily log failure must abort the calendar transaction: {failed_advance_body}");
+    sqlx::query("DROP TRIGGER fd_test_fail_training_log_insert ON fd.player_training_log")
+        .execute(&pool).await.expect("remove training-log failure trigger");
+    sqlx::query("DROP FUNCTION fd.test_fail_training_log_insert()")
+        .execute(&pool).await.expect("remove training-log failure trigger function");
+    let date_after_failed_advance: chrono::NaiveDate = sqlx::query_scalar(
+        "SELECT game_date FROM fd.campaigns WHERE id=$1")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("calendar date after failed transaction");
+    assert_eq!(date_after_failed_advance, chrono::NaiveDate::from_ymd_opt(2026,1,1).expect("start date"),
+        "failed advance must not move campaign time");
+    let fatigue_after_failed_advance: i16 = sqlx::query_scalar(
+        "SELECT fatigue FROM fd.players WHERE campaign_id=$1 AND id=$2")
+        .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("fatigue after failed transaction");
+    assert_eq!(fatigue_after_failed_advance, 30, "failed advance must roll back passive recovery and training fatigue");
+    let logs_after_failed_advance: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM fd.player_training_log WHERE campaign_id=$1 AND game_date=DATE '2026-01-02'")
+        .bind(campaign_uuid).fetch_one(&pool).await.expect("training logs after failed transaction");
+    assert_eq!(logs_after_failed_advance, 0, "failed advance must not leave partial daily training logs");
+
+    // Reusing the same idempotency key after removing the injected failure must
+    // commit exactly one day because the failed transaction left no receipt.
     let (one_day_status, one_day) = call(
         app.clone(),
         "POST",
@@ -294,6 +614,31 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(one_day_status, StatusCode::OK);
     assert_eq!(one_day["current_date"], "2026-01-02");
     assert_eq!(one_day["generated_events"], 0);
+    let (calendar_replay_status, calendar_replay) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":1})),
+    ).await;
+    assert_eq!(calendar_replay_status, StatusCode::OK);
+    assert_eq!(
+        calendar_replay,
+        one_day,
+        "replaying a calendar command must return its original result without advancing time twice"
+    );
+    let (calendar_conflict_status, _) = call(
+        app.clone(),
+        "POST",
+        &format!("/api/v1/campaigns/{campaign_id}/time/advance"),
+        Some("calendar-one-day-01"),
+        Some(json!({"days":2})),
+    ).await;
+    assert_eq!(
+        calendar_conflict_status,
+        StatusCode::CONFLICT,
+        "a calendar idempotency key cannot be reused with a different number of days"
+    );
     let (training_after, fatigue_after): (i16,i16)=sqlx::query_as(
         "SELECT LEAST(pace,shooting,passing,defending,physical,stamina),fatigue FROM fd.players WHERE campaign_id=$1 AND id=$2")
         .bind(campaign_uuid).bind(training_player).fetch_one(&pool).await.expect("persisted trained player");
@@ -318,6 +663,122 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     assert_eq!(trained_player_view["training_focus"],"balanced");
     assert_eq!(trained_player_view["training_intensity"],80);
     let _ = fatigue_before;
+
+    // Prove committed campaign state survives a new service instance and a
+    // separate PostgreSQL connection pool, not only a same-pool API reload.
+    let fresh_pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&database_url)
+        .await
+        .expect("fresh persistence-check pool");
+    let fresh_app = http::router(
+        AppState {
+            db: fresh_pool.clone(),
+            verifier: Arc::new(FixedVerifier(owner_id)),
+        },
+        "http://localhost:5173".parse().expect("origin"),
+    );
+
+    let (fresh_campaign_status, fresh_campaign) = call(
+        fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        fresh_campaign_status,
+        StatusCode::OK,
+        "fresh API instance must restore the campaign: {fresh_campaign}"
+    );
+    assert_eq!(fresh_campaign["campaign"]["status"], "active");
+    assert_eq!(
+        fresh_campaign["campaign"]["game_date"],
+        "2026-01-02",
+        "the committed calendar date must survive a new pool and router"
+    );
+
+    let (fresh_squad_status, fresh_squad) = call(
+        fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        fresh_squad_status,
+        StatusCode::OK,
+        "fresh API instance must restore the squad: {fresh_squad}"
+    );
+    assert_eq!(fresh_squad["formation"], "4-4-2");
+    assert_eq!(fresh_squad["next_fixture_id"], fixture_id.to_string());
+    let fresh_starters: Vec<uuid::Uuid> =
+        serde_json::from_value(fresh_squad["starter_ids"].clone())
+            .expect("fresh pool restored starter IDs");
+    let fresh_substitutes: Vec<uuid::Uuid> =
+        serde_json::from_value(fresh_squad["substitute_ids"].clone())
+            .expect("fresh pool restored substitute IDs");
+    assert_eq!(
+        fresh_starters, expected_starters,
+        "the saved fixture starters must reload from PostgreSQL"
+    );
+    assert_eq!(
+        fresh_substitutes, expected_substitutes,
+        "the saved fixture substitutes must reload from PostgreSQL"
+    );
+    let fresh_training_player = fresh_squad["players"]
+        .as_array()
+        .expect("fresh squad players")
+        .iter()
+        .find(|player| player["id"] == training_player.to_string())
+        .expect("trained player in fresh squad response");
+    assert_eq!(
+        fresh_training_player["training_focus"],
+        "balanced",
+        "the saved training focus must reload from PostgreSQL"
+    );
+    assert_eq!(
+        fresh_training_player["training_intensity"],
+        80,
+        "the saved training intensity must reload from PostgreSQL"
+    );
+
+    let foreign_fresh_app = http::router(
+        AppState {
+            db: fresh_pool.clone(),
+            verifier: Arc::new(FixedVerifier(owner_id + 1)),
+        },
+        "http://localhost:5173".parse().expect("origin"),
+    );
+    let (foreign_fresh_campaign_status, _) = call(
+        foreign_fresh_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign_fresh_campaign_status,
+        StatusCode::NOT_FOUND,
+        "a new service instance must retain campaign-owner isolation"
+    );
+    let (foreign_fresh_squad_status, _) = call(
+        foreign_fresh_app,
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/squad"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        foreign_fresh_squad_status,
+        StatusCode::NOT_FOUND,
+        "a new service instance must not expose another owner's squad"
+    );
+    fresh_pool.close().await;
 
     // A world incident is separate from the legacy calendar inbox. Exercise
     // the authenticated API, persist the player's choice, then verify that

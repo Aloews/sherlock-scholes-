@@ -1,0 +1,216 @@
+name: fd-ui-browser-e2e
+
+on:
+  push:
+    branches:
+      - work/fd-ui-auth-real-e2e-20261202
+    paths:
+      - "src/screens/FootballDynastyScreen.tsx"
+      - "src/features/football-dynasty/**"
+      - "services/football-dynasty/**"
+      - ".github/scripts/fd_ui_browser_e2e.mjs"
+      - ".github/workflows/fd-ui-browser-e2e.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/screens/FootballDynastyScreen.tsx"
+      - "src/features/football-dynasty/**"
+      - "services/football-dynasty/**"
+      - "docs/MAP.md"
+      - ".github/scripts/fd_ui_browser_e2e.mjs"
+      - ".github/workflows/fd-ui-browser-e2e.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  browser-e2e:
+    name: Real browser → Rust API → PostgreSQL → fresh context
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: football_dynasty_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d football_dynasty_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/football_dynasty_e2e
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install pinned Playwright runtime
+        run: npm install --no-save --package-lock=false playwright@1.56.1
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Validate browser test syntax
+        run: node --check .github/scripts/fd_ui_browser_e2e.mjs
+
+      - name: Validate frontend
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Apply the complete service migration chain
+        working-directory: services/football-dynasty
+        run: |
+          for migration in migrations/*.sql; do
+            echo "Applying $migration"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/living_world_postgres.sql
+          cmp migrations/0011_match_rosters_events.sql ../../supabase/migrations/20261119160000_football_dynasty_match_engine.sql
+          cmp migrations/0012_match_spatial_events.sql ../../supabase/migrations/20261120170000_football_dynasty_spatial_events.sql
+          cmp migrations/0013_living_world_core.sql ../../supabase/migrations/20261121160000_football_dynasty_living_world.sql
+          cmp migrations/0014_fixture_lineup_formation.sql ../../supabase/migrations/20261127130000_football_dynasty_fixture_lineup_formation.sql
+          cmp migrations/0015_player_training_development.sql ../../supabase/migrations/20261127140000_football_dynasty_player_training_development.sql
+          cmp migrations/0016_training_rls_initplan.sql ../../supabase/migrations/20261128150000_football_dynasty_training_rls_initplan.sql
+          cmp migrations/0017_training_owner_context_function.sql ../../supabase/migrations/20261128160000_football_dynasty_training_owner_context.sql
+
+      - name: Build the real Rust API binary
+        working-directory: services/football-dynasty
+        env:
+          DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: cargo build --release
+
+      - name: Start the real Rust API
+        working-directory: services/football-dynasty
+        env:
+          FD_DATABASE_URL: ${{ env.DATABASE_URL }}
+          FD_ALLOWED_ORIGIN: http://127.0.0.1:5173
+          FD_BIND_ADDR: 127.0.0.1:8080
+          FD_RUN_MIGRATIONS: "false"
+          FD_MAX_CONNECTIONS: "5"
+          FD_AUTH_MODE: telegram_hmac
+          FD_TELEGRAM_BOT_TOKEN: fd-ui-e2e-only-token-not-secret
+        run: |
+          nohup ./target/release/football-dynasty > "$RUNNER_TEMP/fd-api.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/health/ready; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/fd-api.log"
+          exit 1
+
+      - name: Start the real Vite frontend
+        env:
+          VITE_FD_API_URL: http://127.0.0.1:8080
+          VITE_SUPABASE_URL: http://127.0.0.1:9999
+          VITE_SUPABASE_ANON_KEY: disposable-browser-test-key
+        run: |
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 > "$RUNNER_TEMP/fd-vite.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5173/dynasty > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/fd-vite.log"
+          exit 1
+
+      - name: Exercise campaign, training, lineup, and fresh-context reload in Chromium
+        env:
+          FD_E2E_APP_URL: http://127.0.0.1:5173
+          FD_E2E_API_URL: http://127.0.0.1:8080
+          FD_E2E_BOT_TOKEN: fd-ui-e2e-only-token-not-secret
+          FD_E2E_STATE_FILE: ${{ runner.temp }}/fd-ui-e2e-state.json
+        run: node .github/scripts/fd_ui_browser_e2e.mjs
+
+      - name: Verify the browser writes exist in PostgreSQL
+        run: |
+          campaign_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).campaignId)")"
+          fixture_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).fixtureId)")"
+          individual_player_id="$(node -e "process.stdout.write(require(process.env.STATE_FILE).individualPlayerId)")"
+          date_after="$(node -e "process.stdout.write(require(process.env.STATE_FILE).dateAfter)")"
+          expected_starters="$(node -e "process.stdout.write(require(process.env.STATE_FILE).starterIds.sort().join(','))")"
+          expected_substitutes="$(node -e "process.stdout.write(require(process.env.STATE_FILE).substituteIds.sort().join(','))")"
+          expected_score="$(node -e "const s=require(process.env.STATE_FILE);process.stdout.write(s.matchScore.home+':'+s.matchScore.away)")"
+          expected_players="$(node -e "const s=require(process.env.STATE_FILE);process.stdout.write(s.players.map(p=>[p.id,p.pace,p.shooting,p.passing,p.defending,p.physical,p.goalkeeping,p.stamina,p.fatigue,p.morale,p.training_focus??'NULL',p.training_intensity??'NULL'].join(':')).sort().join(','))")"
+
+          plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id'")"
+          team_plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id' AND focus='passing' AND intensity=80")"
+          individual_plan="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id' AND player_id='$individual_player_id' AND focus='finishing' AND intensity=60")"
+
+          # Scope lineup assertions to the exact fixture edited by the browser.
+          lineup="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled)")"
+          wrong_formation="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND formation <> '4-4-2'")"
+          persisted_starters="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(player_id::text, ',' ORDER BY player_id::text), '') FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND role='starter'")"
+          persisted_substitutes="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(player_id::text, ',' ORDER BY player_id::text), '') FROM fd.match_lineups WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND team_id = (SELECT id FROM fd.teams WHERE campaign_id = '$campaign_id' AND is_player_controlled) AND role='substitute'")"
+
+          campaign_date="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT game_date::text FROM fd.campaigns WHERE id = '$campaign_id'")"
+          persisted_score="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT home_goals::text || ':' || away_goals::text FROM fd.season_fixtures WHERE campaign_id = '$campaign_id' AND id = '$fixture_id' AND status='played'")"
+          full_time_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND event_type='full_time'")"
+          match_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+          spatial_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_spatial_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+          heatmaps="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_player_heatmaps WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+          player_stats="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_match_stats WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+
+          training_log="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id'")"
+          today_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date")"
+          today_team_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date AND focus='passing' AND intensity=80")"
+          today_individual_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date AND player_id='$individual_player_id' AND focus='finishing' AND intensity=60")"
+          persisted_players="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(concat_ws(':',p.id::text,p.pace::text,p.shooting::text,p.passing::text,p.defending::text,p.physical::text,p.goalkeeping::text,p.stamina::text,p.fatigue::text,p.morale::text,COALESCE(plan.focus,'NULL'),COALESCE(plan.intensity::text,'NULL')), ',' ORDER BY p.id::text),'') FROM fd.players p LEFT JOIN fd.player_training_plans plan ON plan.campaign_id=p.campaign_id AND plan.player_id=p.id WHERE p.campaign_id='$campaign_id' AND p.team_id=(SELECT id FROM fd.teams WHERE campaign_id='$campaign_id' AND is_player_controlled)")"
+
+          echo "training_plans=$plans team_passing=$team_plans individual_finishing=$individual_plan lineup_rows=$lineup wrong_formation=$wrong_formation training_log_rows=$training_log date=$campaign_date match_score=$persisted_score full_time=$full_time_events match_events=$match_events spatial_events=$spatial_events heatmaps=$heatmaps player_stats=$player_stats"
+          test "$plans" -eq 19
+          test "$team_plans" -eq 18
+          test "$individual_plan" -eq 1
+          test "$lineup" -eq 18
+          test "$wrong_formation" -eq 0
+          test "$persisted_starters" = "$expected_starters"
+          test "$persisted_substitutes" = "$expected_substitutes"
+          test "$campaign_date" = "$date_after"
+          test "$persisted_score" = "$expected_score"
+          test "$full_time_events" -eq 1
+          test "$match_events" -gt 0
+          test "$spatial_events" -gt 0
+          test "$heatmaps" -gt 0
+          test "$player_stats" -gt 0
+          test "$training_log" -eq 38
+          test "$today_logs" -eq 19
+          test "$today_team_logs" -eq 18
+          test "$today_individual_logs" -eq 1
+          test "$persisted_players" = "$expected_players"
+        env:
+          STATE_FILE: ${{ runner.temp }}/fd-ui-e2e-state.json
+
+      - name: Preserve service logs on failure
+        if: failure()
+        run: |
+          echo "::group::Rust API"
+          cat "$RUNNER_TEMP/fd-api.log" 2>/dev/null || true
+          echo "::endgroup::"
+          echo "::group::Vite"
+          cat "$RUNNER_TEMP/fd-vite.log" 2>/dev/null || true
+          echo "::endgroup::"

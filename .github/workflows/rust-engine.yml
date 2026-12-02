@@ -10,7 +10,7 @@ on:
       - ".github/workflows/rust-engine.yml"
       - ".github/workflows/football-dynasty-rust.yml"
   push:
-    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127]
+    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, work/fd-ui-auth-real-e2e-20261202]
     paths:
       - "services/football-dynasty/**"
       - "docs/MAP.md"

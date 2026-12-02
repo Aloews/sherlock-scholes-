@@ -10,7 +10,7 @@ name: ci
 
 on:
   push:
-    branches: [main, feat/dynasty-squad-inspection-20261127]
+    branches: [main, feat/dynasty-squad-inspection-20261127, work/fd-ui-auth-real-e2e-20261202]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # Manual re-run. GitHub occasionally drops a `synchronize` event and the
