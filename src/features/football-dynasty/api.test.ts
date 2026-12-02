@@ -4,6 +4,32 @@ vi.mock('@/shared/lib/telegram', () => ({
   getRawInitData: () => 'signed-test-init-data',
 }));
 
+describe('resolveSelectedCampaignId', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubGlobal('window', { location: { origin: 'https://test.local' } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('restores the previously selected campaign when it still belongs to the available list', async () => {
+    const { resolveSelectedCampaignId } = await import('./api');
+    expect(resolveSelectedCampaignId([{ id: 'campaign-a' }, { id: 'campaign-b' }], 'campaign-b')).toBe('campaign-b');
+  });
+
+  it('falls back to the first accessible campaign when the stored selection is stale', async () => {
+    const { resolveSelectedCampaignId } = await import('./api');
+    expect(resolveSelectedCampaignId([{ id: 'campaign-a' }, { id: 'campaign-b' }], 'deleted-or-other-user')).toBe('campaign-a');
+  });
+
+  it('clears selection when the user has no campaigns', async () => {
+    const { resolveSelectedCampaignId } = await import('./api');
+    expect(resolveSelectedCampaignId([], 'campaign-a')).toBe('');
+  });
+});
+
 describe('listGameEvents', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 

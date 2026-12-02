@@ -5,12 +5,23 @@ import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarE
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
   listWorldEvents, respondToWorldEvent, listCampaigns, previewSuccession, getSquad, saveLineup, setPlayerTraining,
-  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer, canToggleLineupPlayer, canAssignGoalkeepingTraining,
+  type CampaignSummary, type CampaignView, type CampaignSquadView, type Character, type GameEvent, type SeasonView, type WorldEvent, resolveLineupSelection, toggleLineupPlayer, canToggleLineupPlayer, canAssignGoalkeepingTraining, resolveSelectedCampaignId,
 } from '@/features/football-dynasty/api';
 
 const inputClass = 'w-full rounded-xl border border-brand-border bg-brand-bg px-3 py-2.5 text-sm text-white outline-none focus:border-brand-accent';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-xl bg-brand-accent px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50';
 const quietButtonClass = 'inline-flex items-center justify-center gap-2 rounded-xl border border-brand-border bg-brand-surface px-4 py-2.5 text-sm text-white transition hover:border-brand-accent/60 disabled:opacity-50';
+
+const SELECTED_CAMPAIGN_STORAGE_KEY = 'sherlock:football-dynasty:selected-campaign';
+
+function readStoredCampaignId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(SELECTED_CAMPAIGN_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 async function loadCampaignPanels(campaignId: string, status: string) {
   let events: GameEvent[] = [];
@@ -44,6 +55,7 @@ export function FootballDynastyScreen() {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [campaign, setCampaign] = useState<CampaignView | null>(null);
   const [selectedId, setSelectedId] = useState('');
+  const [campaignListLoaded, setCampaignListLoaded] = useState(false);
   const [candidates, setCandidates] = useState<Character[]>([]);
   const [events, setEvents] = useState<GameEvent[]>([]);
   const [worldEvents, setWorldEvents] = useState<WorldEvent[]>([]);
@@ -77,7 +89,7 @@ export function FootballDynastyScreen() {
   const refreshCampaigns = useCallback(async () => {
     const rows = await listCampaigns();
     setCampaigns(rows);
-    setSelectedId((current) => current || rows[0]?.id || '');
+    setSelectedId((current) => resolveSelectedCampaignId(rows, current));
   }, []);
 
   const refreshSelected = useCallback(async (id: string, preferredTab?: 'club' | 'matches' | 'events' | 'dynasty' | 'squad') => {
@@ -108,12 +120,23 @@ export function FootballDynastyScreen() {
       .then((rows) => {
         if (!active) return;
         setCampaigns(rows);
-        setSelectedId(rows[0]?.id ?? '');
+        setSelectedId((current) => resolveSelectedCampaignId(rows, current || readStoredCampaignId()));
+        setCampaignListLoaded(true);
       })
       .catch(() => { if (active) setError(t('dynasty.error')); })
       .finally(() => { if (active) setBusy(''); });
     return () => { active = false; };
   }, [t]);
+
+  useEffect(() => {
+    if (!campaignListLoaded || typeof window === 'undefined') return;
+    try {
+      if (selectedId) window.localStorage.setItem(SELECTED_CAMPAIGN_STORAGE_KEY, selectedId);
+      else window.localStorage.removeItem(SELECTED_CAMPAIGN_STORAGE_KEY);
+    } catch {
+      // Campaign loading and switching must continue when browser storage is unavailable.
+    }
+  }, [campaignListLoaded, selectedId]);
 
   useEffect(() => {
     if (!selectedId) {

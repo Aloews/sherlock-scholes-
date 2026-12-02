@@ -7,6 +7,14 @@ export interface CampaignSummary {
   id: string; name: string; mode: 'sandbox' | 'scenario'; status: string;
   current_year: number; game_date: string; created_at: string;
 }
+
+/** Keep the last campaign only when it is still visible to the authenticated user. */
+export const resolveSelectedCampaignId = (
+  campaigns: ReadonlyArray<Pick<CampaignSummary, 'id'>>,
+  preferredId: string,
+): string => campaigns.some((campaign) => campaign.id === preferredId)
+  ? preferredId
+  : campaigns[0]?.id ?? '';
 export interface Character {
   id: string; full_name: string; age: number; life_status: 'alive' | 'deceased'; is_heir: boolean;
 }
