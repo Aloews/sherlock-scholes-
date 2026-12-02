@@ -205,6 +205,42 @@ Deno.serve(async (req: Request) => {
       }
       if (!job) return json({ error: "job_not_found" }, 404);
       if (job.status === "queued" || job.status === "running") {
+        // Recover an already-enqueued historical club request synchronously.
+        // This lets a client still polling an old job receive verified cards
+        // even when the external queue consumer never started.
+        const pending = (job.payload ?? {}) as Record<string, unknown>;
+        const pendingPrompt = clean(pending.prompt, 1000);
+        const pendingTargetCount = Number.isInteger(pending.target_card_count)
+          ? Math.min(100, Math.max(3, pending.target_card_count as number))
+          : 20;
+        const pendingCurrentIds = Array.isArray(pending.current_card_ids)
+          ? pending.current_card_ids.filter((id): id is string => typeof id === "string").slice(0, pendingTargetCount)
+          : [];
+        if (pendingPrompt.length >= 3) {
+          const recoveredCards = await loadHistoricalClubDeck(
+            supabase, pendingPrompt, pendingCurrentIds, pendingTargetCount,
+          );
+          if (recoveredCards) {
+            const era = parseDiscoveryIntent(pendingPrompt)?.era;
+            const period = era ? ` в ${era.start}–${era.end} годах` : "";
+            const pendingLanguage = pending.language === "en" ? "en" : "ru";
+            return json({
+              status: "completed",
+              job_id: job.id,
+              title: pendingPrompt,
+              message: pendingLanguage === "ru"
+                ? `Готово: ${recoveredCards.length} карточек подобраны по подтверждённой истории выступлений за клуб${period}.`
+                : `Done: ${recoveredCards.length} cards matched verified club-career records${period}.`,
+              cards: recoveredCards.map((card) => ({
+                id: card.id,
+                name: card.name,
+                name_en: card.name_en,
+                photo_url: card.photo_url,
+                category: card.category,
+              })),
+            });
+          }
+        }
         return json({ status: job.status, job_id: job.id });
       }
       if (job.status !== "completed") {
