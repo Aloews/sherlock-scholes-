@@ -120,10 +120,16 @@ describe('сторож у прогонов по расписанию', () => {
     }
   });
 
-  it('local AI schedule runs on main while manual processing remains opt-in', () => {
+  it('local AI push checks are offline and production processing stays schedule/manual-only', () => {
     const local = all.find((w) => w.name === 'local-ai-content.yml');
     expect(local, 'local AI workflow не найден').toBeDefined();
+    const offline = jobBody(local!.src, 'unit_tests');
     const process = jobBody(local!.src, 'process');
+    expect(local!.src).toContain('  push:');
+    expect(local!.src).toContain('branches: [main]');
+    expect(local!.src).toContain('.github/scripts/local_content_ai_worker.py');
+    expect(offline).not.toContain('secrets.');
+    expect(offline).not.toContain('ollama pull');
     expect(local!.src).toContain("github.ref == 'refs/heads/main'");
     expect(local!.src).toContain("github.event_name == 'schedule'");
     expect(local!.src).toContain("github.event_name == 'workflow_dispatch' && inputs.enable_processing == true");
@@ -131,13 +137,12 @@ describe('сторож у прогонов по расписанию', () => {
     expect(process).toContain('LOCAL_AI_MODEL: qwen2.5:3b');
     expect(process).toContain('OLLAMA_NO_CLOUD: "1"');
     expect(process).toContain('needs.unit_tests.result == \'success\'');
+    expect(process).not.toContain("github.event_name == 'push'");
     expect(local!.src).toContain('unit_tests:');
     expect(local!.src).not.toContain('needs.unit-tests');
-    // The dedicated worker must not be started by a source push or PR.
-    expect(local!.src).not.toContain(String.fromCharCode(10) + '  push:' + String.fromCharCode(10));
-    expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
     expect(local!.src).toContain('  schedule:');
     expect(local!.src).toContain('  workflow_dispatch:');
+    expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
