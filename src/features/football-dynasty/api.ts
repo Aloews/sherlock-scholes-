@@ -142,6 +142,12 @@ export interface LineupSelection { formation: string; starterIds: string[]; subs
 
 export interface LineupRoles { starterIds: string[]; substituteIds: string[] }
 
+/** Selected players can always be toggled off, even when the opposite group is full. */
+export const canToggleLineupPlayer = (lineup: LineupRoles, playerId: string): boolean => {
+  if (lineup.starterIds.includes(playerId) || lineup.substituteIds.includes(playerId)) return true;
+  return lineup.starterIds.length < 11 || lineup.substituteIds.length < 7;
+};
+
 /**
  * Toggle one roster player between the XI, bench and unselected pool.
  * When both groups are full, removing a selected player deliberately opens a
