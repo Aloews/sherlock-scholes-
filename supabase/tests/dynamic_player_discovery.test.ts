@@ -220,7 +220,7 @@ Deno.test("historical club deck selection requires exact club and overlapping da
 });
 
 Deno.test("historical club selection preserves existing active deck cards first and obeys target size", () => {
-  const existing = { id: "existing", name: "Existing player", category: "player", fame: 1, legend_career: null };
+  const existing = { id: "existing", name: "Existing player", category: "player", fame: 1, legend_career: { clubs: [] } };
   const rows = Array.from({ length: 5 }, (_, i) => ({
     id: "madrid-" + i, name: "Madrid player " + i, category: "player", fame: 100 - i,
     legend_career: { clubs: [{ club: "Real Madrid", years: "2000–2009" }] },
