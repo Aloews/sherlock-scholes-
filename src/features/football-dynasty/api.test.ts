@@ -230,6 +230,21 @@ describe('toggleLineupPlayer', () => {
   });
 });
 
+describe('canAssignGoalkeepingTraining', () => {
+  const players = [
+    { id: 'keeper-1', position: 'goalkeeper' as const },
+    { id: 'forward-1', position: 'forward' as const },
+  ];
+
+  it('allows team-wide or goalkeeper-specific sessions and rejects outfield/unknown targets', async () => {
+    const { canAssignGoalkeepingTraining } = await import('./api');
+    expect(canAssignGoalkeepingTraining('team', players)).toBe(true);
+    expect(canAssignGoalkeepingTraining('keeper-1', players)).toBe(true);
+    expect(canAssignGoalkeepingTraining('forward-1', players)).toBe(false);
+    expect(canAssignGoalkeepingTraining('missing-player', players)).toBe(false);
+  });
+});
+
 describe('saveLineup', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => { vi.resetModules(); fetchMock = vi.fn(); vi.stubGlobal('window', { location: { origin: 'https://test.local' } }); vi.stubGlobal('fetch', fetchMock); });
