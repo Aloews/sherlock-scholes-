@@ -322,26 +322,7 @@ describe('saveLineup', () => {
     await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
     expect(fetchMock).toHaveBeenCalledWith('https://test.local/api/v1/campaigns/campaign-1/fixtures/fixture-1/lineup', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload), headers: expect.any(Headers) }));
   });
-});    await expect(saveLineup('campaign-1', 'fixture-1', payload)).rejects.toThrow('invalid_json_response');
-    await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
-
-    const firstHeaders = fetchMock.mock.calls[0][1].headers as Headers;
-    const secondHeaders = fetchMock.mock.calls[1][1].headers as Headers;
-    expect(firstHeaders.get('idempotency-key')).toBeTruthy();
-    expect(secondHeaders.get('idempotency-key')).toBe(firstHeaders.get('idempotency-key'));
-  });
-
-  it('sends an authenticated lineup mutation to the fixture endpoint', async () => {
-    const result = { fixture_id: 'fixture-1', team_id: 'team-1', formation: '4-3-3', starters_saved: 11, substitutes_saved: 7 };
-    fetchMock.mockResolvedValue({ ok: true, json: async () => result });
-    const { saveLineup } = await import('./api');
-    const payload = { formation: '4-3-3', starter_ids: Array.from({ length: 11 }, (_, i) => `starter-${i}`), substitute_ids: Array.from({ length: 7 }, (_, i) => `sub-${i}`) };
-    await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
-    expect(fetchMock).toHaveBeenCalledWith('https://test.local/api/v1/campaigns/campaign-1/fixtures/fixture-1/lineup', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload), headers: expect.any(Headers) }));
-  });
 });
-
-
 describe('setPlayerTraining', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
