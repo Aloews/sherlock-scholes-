@@ -9,8 +9,17 @@
 
 ## Current execution audit — 2026-12-02
 
-**Active objective:** drain and verify the profile-enrichment queue without repeated upstream failures. The enqueue-timeout and worker-diagnostic security fixes are merged. Do not expand unrelated scope until the live queue is drained, output is reconciled, and the producer of current database writes is identified.
+**Active objective:** restore the Telegram Mini App AI chat using the deployed local-Qwen queue, verify one authenticated request end-to-end, then resume draining the profile-enrichment backlog. The enqueue-timeout and worker-diagnostic security fixes are merged.
 
+
+### AI chat outage and local-model recovery (P0)
+
+- **Production symptom:** the old `smart-deck-builder` Edge Function returned HTTP 502 because its direct Starimg request received HTTP 402 `api_key_token_limit_exceeded` (`insufficient_balance_error`). Supabase function logs on Dec 2 19:31–19:32 UTC confirmed the cause; this was not a frontend input bug.
+- **Root cause:** Production had `smart-deck-builder` v15 with direct Anthropic/Starimg calls, while `main` already contained the local queue implementation. The three prerequisite SQL migrations were absent and no local Ollama worker was active.
+- **Production repair completed:** migrations `20261130180000_local_ai_content_jobs`, `20261130183000_digest_schedule_independent_of_model`, and `20261201120000_local_ai_clip_title_candidates` were applied. `local_ai_jobs` now exists with RLS enabled; queue RPC privileges were read back as service-role-only.
+- **Edge Function rollout completed:** Production versions are now `smart-deck-builder` v17, `smart-deck-editorial` v4, `digest-summary` v26, and `football-digest` v36. The builder no longer calls Starimg directly; it verifies Telegram identity, enqueues a canonical card-ID selection job, and polls its owner-scoped result.
+- **Remaining runtime gate:** the GitHub-hosted Ollama worker must execute a scheduled run, load `qwen2.5:3b`, claim a job, persist the result, and complete it. The five-minute workflow was previously inert because its external `LOCAL_AI_WORKER_ENABLED` variable was not enabled. PR #468 removes that blocker for scheduled main-branch runs while keeping PR/push events offline-only and manual dispatch opt-in.
+- **Do not call the chat fully restored yet:** no successful production Ollama inference or authenticated Telegram → queued job → returned canonical cards has been observed. Verify the first scheduled run and a real user query before closing this blocker.
 ### Verified blockers
 
 - **Queue refill timeout (P0, code fix merged):** main workflow run [46690991988](https://github.com/Aloews/sherlock-scholes-/actions/runs/46690991988) failed before claiming work because `enqueue_profile_backfill_jobs` returned PostgreSQL `57014 statement timeout`. PR [#463](https://github.com/Aloews/sherlock-scholes-/pull/463) is merged. The worker now skips refill while runnable work exists, repairs bounded legacy retry-state inconsistencies with compare-and-set predicates, and scans pending work by stable keyset pagination. The database-side refill RPC remains bounded to 1,000.
@@ -29,13 +38,13 @@
 
 ### Acceptance order
 
-1. Reconcile the Dec 2 database updates with their actual producer using read-only Supabase logs/cron evidence. Do not start a second worker while another producer may be active.
-2. Run one bounded worker batch only after the producer and concurrency are understood. Verify claimed job IDs, source, status, read-after-write, and the per-job report against the database.
-3. Drain the existing 9,180 pending jobs without running the enqueue RPC over an active backlog. Keep upstream 202/403 and no-identity outcomes retryable; measure source-specific success and retry rates.
-4. Once the queue is drained and stable, revalidate the 7/7 club-rebuild failure and implement incremental bounded rebuild stages rather than increasing statement timeouts.
-5. Confirm the young-talent ranking RPC is live and fresh in production.
-6. Resume canonical FD-UI-01/02 only after a deployment slot is available and the authenticated Telegram → Axum → PostgreSQL → reload acceptance passes.
-7. Keep forecast expansion, broad rewrites, and agent-system feature work parked until these acceptance gates pass.
+1. Merge the local-AI scheduled worker activation change. Verify the exact Actions run loads local `qwen2.5:3b`, claims a job, writes its result, and marks it completed.
+2. Exercise one real Telegram-authenticated Smart Deck request and verify the full path: initData validation → canonical catalog → queue insert → local Qwen selection → owner-scoped poll → active canonical cards returned.
+3. Verify retry, terminal failure, stale-lease recovery, duplicate enqueue, and owner isolation for `local_ai_jobs`.
+4. Reconcile the Dec 2 profile-backfill database updates with their actual producer using read-only Supabase logs/cron evidence. Do not start a competing worker.
+5. Drain the existing 9,180 pending profile jobs with bounded batches. Keep upstream 202/403 and no-identity outcomes retryable; measure source-specific success and retry rates.
+6. Once the profile queue is stable, revalidate the 7/7 club-rebuild failure and implement incremental bounded rebuild stages rather than increasing statement timeouts.
+7. Confirm the young-talent ranking RPC is live and fresh in production; resume canonical FD-UI-01/02 only after authenticated Telegram → Axum → PostgreSQL → reload acceptance passes. Keep forecasts and unrelated rewrites parked.
 
 **Evidence boundary:** CI, disposable PostgreSQL, Preview, production runtime, authenticated Telegram, and production persistence are separate gates. Never report a later gate passed because an earlier one passed.
 ## 1. Mission and product outcomes
