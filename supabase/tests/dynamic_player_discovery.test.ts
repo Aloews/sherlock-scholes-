@@ -1,4 +1,5 @@
 import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { careerYears, selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
 Deno.test("Russian women footballer request extracts country and gender", () => {
   const intent = parseDiscoveryIntent("Футболистки России");
   if (!intent?.women || intent.country?.qid !== "Q159") throw new Error("women/Russia intent missing");
@@ -172,5 +173,69 @@ Deno.test("club resolver rejects non-football entities with similar names", () =
     description: "Wikimedia category",
   })) {
     throw new Error("a Wikimedia category was accepted as a football club");
+  }
+});
+
+
+Deno.test("Russian decade notation constrains Real Madrid legends to the 2000s", () => {
+  const intent = parseDiscoveryIntent("Легенды Реала «2000-х»");
+  if (!intent || intent.clubQuery !== "Real Madrid CF" ||
+      !intent.historicalClubMembership ||
+      intent.era?.start !== 2000 || intent.era.end !== 2009) {
+    throw new Error("Russian Real Madrid decade intent was not parsed");
+  }
+  const query = buildPlayerDiscoveryQuery(intent, "Q8682");
+  if (!query.includes("2000-01-01") || !query.includes("2010-01-01")) {
+    throw new Error("Russian decade was not applied to the historical club query");
+  }
+});
+
+Deno.test("historical club deck selection requires exact club and overlapping dated tenure", () => {
+  const rows = [
+    { id: "beckham", name: "David Beckham", category: "player", fame: 100,
+      legend_career: { clubs: [{ club: "Реал Мадрид", club_en: "Real Madrid Club de Fútbol", years: "2003–2007" }] } },
+    { id: "zidane", name: "Zinedine Zidane", category: "player", fame: 100,
+      legend_career: { clubs: [{ club: "Real Madrid CF", years: "2001-2006" }] } },
+    { id: "casillas", name: "Iker Casillas", category: "player", fame: 96,
+      legend_career: { clubs: [{ club: "Реал Мадрид", years: "1999–2015" }] } },
+    { id: "castilla", name: "Academy player", category: "player", fame: 99,
+      legend_career: { clubs: [{ club: "Real Madrid Castilla", years: "2003–2008" }] } },
+    { id: "barcelona", name: "Barcelona player", category: "player", fame: 99,
+      legend_career: { clubs: [{ club: "FC Barcelona", years: "2003–2008" }] } },
+    { id: "too-early", name: "Old Madrid player", category: "player", fame: 98,
+      legend_career: { clubs: [{ club: "Real Madrid", years: "1990–1999" }] } },
+    { id: "undated", name: "Undated Madrid player", category: "player", fame: 97,
+      legend_career: { clubs: [{ club: "Real Madrid", years: "" }] } },
+    { id: "beckham", name: "David Beckham duplicate", category: "player", fame: 1,
+      legend_career: { clubs: [{ club: "Real Madrid", years: "2003–2007" }] } },
+  ];
+  const selected = selectHistoricalClubPlayers(rows, "Real Madrid CF", { start: 2000, end: 2009 }, 20);
+  const ids = selected.map((row) => row.id);
+  if (ids.length !== 3 || !ids.includes("beckham") || !ids.includes("zidane") || !ids.includes("casillas")) {
+    throw new Error("exact club/date overlap selection failed: " + ids.join(","));
+  }
+  if (ids.some((id) => ["castilla", "barcelona", "too-early", "undated"].includes(id))) {
+    throw new Error("unrelated club or era card was included");
+  }
+});
+
+Deno.test("historical club selection preserves existing active deck cards first and obeys target size", () => {
+  const existing = { id: "existing", name: "Existing player", category: "player", fame: 1, legend_career: null };
+  const rows = Array.from({ length: 5 }, (_, i) => ({
+    id: "madrid-" + i, name: "Madrid player " + i, category: "player", fame: 100 - i,
+    legend_career: { clubs: [{ club: "Real Madrid", years: "2000–2009" }] },
+  }));
+  const selected = selectHistoricalClubPlayers(rows, "Real Madrid CF", { start: 2000, end: 2009 }, 3, [existing]);
+  if (selected.length !== 3 || selected[0].id !== "existing" ||
+      selected[1].id !== "madrid-0" || selected[2].id !== "madrid-1") {
+    throw new Error("existing deck preservation or target size failed");
+  }
+});
+
+Deno.test("career year ranges reject malformed and undated records", () => {
+  const current = careerYears("2018–", 2026);
+  if (current?.start !== 2018 || current.end !== 2026) throw new Error("open-ended career range failed");
+  if (careerYears("1–2012", 2026) !== null || careerYears("", 2026) !== null) {
+    throw new Error("malformed or undated career range was accepted");
   }
 });

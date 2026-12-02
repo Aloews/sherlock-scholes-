@@ -21,21 +21,22 @@ Examples:
 
 1. Authenticate the Telegram user and enforce the existing per-user quota before making external requests.
 2. Parse the prompt into explicit constraints: player intent, gender, nationality, exact age or age range, club, playing position, and historical era when stated.
-3. Query an external structured football/person source. The initial live source is Wikidata:
+3. For historical club/era prompts, first use the canonical local `legend_career` records. Match club identity exactly, require a dated tenure overlapping the requested era, preserve existing active deck cards when editing, and return canonical active card IDs synchronously. A historical request must not depend on the asynchronous local-model queue.
+4. Query an external structured football/person source. The initial live source is Wikidata:
    - require an association-football-player occupation claim;
    - resolve named clubs to a real Wikidata club entity before querying;
    - use current club statements for current-roster requests and dated club statements for historical eras;
    - use explicit gender and citizenship claims for constrained requests;
    - require day-precision dates of birth for age-constrained results;
    - cap result counts, use timeouts, and handle upstream throttling/failure.
-4. Re-validate every result after retrieval. Never trust the LLM to assert that a player exists, is a particular age, belongs to a club, or has a particular nationality/gender.
-5. Match identities by Wikidata QID first. If a legacy card has no QID, link it only when exact name + date of birth + country establish a safe match. Do not merge same-name players without enough evidence.
-6. Create or enrich the canonical row through a single service-role-only, idempotent database RPC. Serialize concurrent writes for the same QID. Do not create synthetic IDs or duplicate cards.
-7. Store only source-backed fields: canonical name, English name when available, birth date, nationality, position, photo URL and source, QID, tags, and provenance. Missing data stays null. Do not invent stats, club history, ratings, achievements, photos, or market value.
-8. Feed the returned canonical IDs into the same request's catalog and deck-building path. The LLM may select from verified canonical records only; it may not create names or IDs.
-9. For explicit constraints, selection must remain restricted to the verified result set. Never fill a constrained deck with unrelated cards from the general catalog.
-10. If fewer than three verified players exist, return a concise recoverable result without calling the LLM. If an upstream source fails for a constrained query, fail closed with a retryable error. For unconstrained requests, retain the existing catalog behavior.
-11. Keep the existing room creation and card dealing flow. No separate temporary IDs, alternate card table, or post-game-only records.
+5. Re-validate every result after retrieval. Never trust the LLM to assert that a player exists, is a particular age, belongs to a club, or has a particular nationality/gender.
+6. Match identities by Wikidata QID first. If a legacy card has no QID, link it only when exact name + date of birth + country establish a safe match. Do not merge same-name players without enough evidence.
+7. Create or enrich the canonical row through a single service-role-only, idempotent database RPC. Serialize concurrent writes for the same QID. Do not create synthetic IDs or duplicate cards.
+8. Store only source-backed fields: canonical name, English name when available, birth date, nationality, position, photo URL and source, QID, tags, and provenance. Missing data stays null. Do not invent stats, club history, ratings, achievements, photos, or market value.
+9. Feed the returned canonical IDs into the same request's catalog and deck-building path. The LLM may select from verified canonical records only; it may not create names or IDs.
+10. For explicit constraints, selection must remain restricted to the verified result set. Never fill a constrained deck with unrelated cards from the general catalog.
+11. If fewer than three verified players exist, return a concise recoverable result without calling the LLM. If an upstream source fails for a constrained query, fail closed with a retryable error. For unconstrained requests, retain the existing catalog behavior.
+12. Keep the existing room creation and card dealing flow. No separate temporary IDs, alternate card table, or post-game-only records.
 
 ## Canonical card and safety requirements
 
@@ -54,7 +55,7 @@ Unit/regression:
 - Exact age parsing and UTC boundary dates.
 - Reject year-only/low-precision birth dates for age-constrained requests.
 - Club resolution and current-roster constraints.
-- Historical club-stint overlap with a stated decade.
+- Russian and English decade notation (for example `2000-х` and `2000s`).\n- Historical club-stint overlap with a stated decade, with exact-club matching that excludes academy names such as `Real Madrid Castilla`.
 - Position-only and nationality-only requests.
 - Invalid QIDs, missing names, and malformed photo URLs.
 - Repeated discovery of the same QID returns the same canonical ID.

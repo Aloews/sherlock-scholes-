@@ -98,7 +98,7 @@ export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
     : /защитник|защитники|defender/i.test(prompt) ? "defender"
     : /полузащитник|опорник|midfielder/i.test(prompt) ? "midfielder"
     : /нападающ|форвард|striker|forward/i.test(prompt) ? "forward" : null;
-  const decade = prompt.match(/\b(19|20)(\d)0(?:-?х|s)\b/i);
+  const decade = prompt.match(/(?:^|[^\p{L}\p{N}])(19|20)(\d)0\s*[-–—]?\s*(?:s|х|е)(?=$|[^\p{L}\p{N}])/iu);
   const era = decade ? { start: Number(`${decade[1]}${decade[2]}0`), end: Number(`${decade[1]}${decade[2]}9`) } : null;
   const goalMatch = prompt.match(/\b(?:more than|over|greater than|at least)\s+(\d{1,4})\s+goals?\b|(?:более(?:\s+чем)?|свыше|больше(?:\s+чем)?|не менее)\s*(\d{1,4})\s*гол(?:а|ов|ами)?/i);
   const goalValue = goalMatch ? Number(goalMatch[1] ?? goalMatch[2]) : null;

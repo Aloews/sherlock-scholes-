@@ -1,8 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { matchesExplicitIntent, positionIntent } from "./intent.ts";
-import { discoverFootballPlayers } from "./discovery.ts";
+import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
+import { selectHistoricalClubPlayers } from "./historical.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -100,6 +101,63 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
     ...current,
   ]) byId.set(row.id, row);
   return [...byId.values()].slice(0, 1700);
+}
+
+async function loadHistoricalClubDeck(
+  supabase: any,
+  prompt: string,
+  currentIds: string[],
+  targetCardCount: number,
+): Promise<CardRow[] | null> {
+  const intent = parseDiscoveryIntent(prompt);
+  if (!intent?.clubQuery || (!intent.era && !intent.historicalClubMembership)) return null;
+
+  const fields = "id,name,name_en,photo_url,category,country,position_ru,fame,tags,legend_career";
+  const catalog: CardRow[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const { data, error } = await supabase.from("cards").select(fields)
+      .eq("active", true).eq("category", "player").not("legend_career", "is", null)
+      .order("fame", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      console.error("[smart-deck-builder] historical career catalog failed", error.message);
+      throw new Error("historical_catalog_unavailable");
+    }
+    const page = (data ?? []) as CardRow[];
+    catalog.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  const ids = [...new Set(currentIds)].slice(0, targetCardCount);
+  let currentCards: CardRow[] = [];
+  if (ids.length) {
+    const { data, error } = await supabase.from("cards").select(fields)
+      .eq("active", true).eq("category", "player").in("id", ids);
+    if (error) {
+      console.error("[smart-deck-builder] current deck card lookup failed", error.message);
+      throw new Error("catalog_unavailable");
+    }
+    const byId = new Map<string, CardRow>((data ?? []).map((card: CardRow) => [card.id, card]));
+    currentCards = ids.flatMap((id) => {
+      const card = byId.get(id);
+      return card ? [card] : [];
+    });
+  }
+
+  const selected = selectHistoricalClubPlayers(
+    catalog,
+    intent.clubQuery,
+    intent.era,
+    targetCardCount,
+    currentCards,
+  );
+  const currentSet = new Set(currentCards.map((card) => card.id));
+  const verified = selected.filter((card) =>
+    currentSet.has(card.id) || matchesExplicitIntent(card, prompt)
+  );
+  return verified.length >= 3 ? verified : null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -208,6 +266,32 @@ Deno.serve(async (req: Request) => {
       ? body.current_card_ids.filter((id: unknown): id is string => typeof id === "string").slice(0, targetCardCount)
       : [];
     if (prompt.length < 3) return json({ error: "prompt_required" }, 400);
+
+
+    // Deterministic historical-club requests use canonical local career
+    // evidence directly. They do not need a model call or a queue consumer.
+    // This path is before the AI quota so a previous provider/worker failure
+    // does not consume another attempt.
+    const historicalCards = await loadHistoricalClubDeck(
+      supabase, prompt, currentIds, targetCardCount,
+    );
+    if (historicalCards) {
+      const era = parseDiscoveryIntent(prompt)?.era;
+      const period = era ? ` в ${era.start}–${era.end} годах` : "";
+      return json({
+        title: prompt,
+        message: language === "ru"
+          ? `Готово: ${historicalCards.length} карточек подобраны по подтверждённой истории выступлений за клуб${period}.`
+          : `Done: ${historicalCards.length} cards matched verified club-career records${period}.`,
+        cards: historicalCards.map((card) => ({
+          id: card.id,
+          name: card.name,
+          name_en: card.name_en,
+          photo_url: card.photo_url,
+          category: card.category,
+        })),
+      });
+    }
 
     const { data: allowed, error: quotaError } = await supabase.rpc("consume_smart_deck_builder_quota", {
       p_player_id: playerId,
