@@ -2,7 +2,7 @@
 
 **Implementation:** merged in PR [#459](https://github.com/Aloews/sherlock-scholes-/pull/459).  
 **Merge commit:** `3d80ec22066a4385c1677a40a7f2c9956b8abfaa`.  
-**Production state:** NOT ENABLED. The three SQL migrations below are not present in the production migration history, and the four Edge Functions still have their pre-change deployed versions. No live local-model inference has been verified.
+**Production state (2026-12-02):** the three required SQL migrations are applied and the four Edge Functions have been redeployed from the repository's local-queue implementation. Production versions are `smart-deck-builder` v17, `smart-deck-editorial` v4, `digest-summary` v26, and `football-digest` v36. The Ollama worker has not yet completed a verified production job; this change enables its five-minute schedule on `main`.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ The Edge Functions handle authentication, source validation, catalog constructio
 
 The worker is bounded to four jobs per run, with a 150-second per-inference timeout and one non-cancelling concurrency group. It claims jobs using PostgreSQL RPCs, and stores successful results back in Supabase.
 
-**Release control:** the remediation branch gates the production worker behind the repository Actions variable `LOCAL_AI_WORKER_ENABLED=true`. Manual processing additionally requires the explicit `enable_processing=true` input. Keep the variable unset/false until all production release gates below are complete. This gate is part of the remediation branch and must be merged before relying on it; it does not retroactively disable the old workflow on the currently deployed `main`.
+**Release control:** the scheduled worker runs every five minutes on `main` after the production migrations and Edge Functions are deployed. Manual processing is still opt-in through `enable_processing=true`. The workflow never runs its production job for push or pull-request events. A non-cancelling concurrency group prevents overlapping queue consumers.
 
 Pull-request validation runs offline contract tests and must not load Ollama or receive production database secrets.
 
@@ -58,7 +58,7 @@ When importing a verified CityFootball roster into an existing room deck, existi
 
 ## Why the first implementation was not a production release
 
-The PR's pre-merge tests proved code-level contracts, not production activation. The merge did not apply Supabase migrations, deploy Edge Functions, or demonstrate a live model write. The initial workflow also had a scheduled worker path that could run before database prerequisites were deployed; the remediation adds an explicit release gate.
+The original PR's pre-merge tests proved code-level contracts, not production activation. This release has now applied the three queue/feed migrations and deployed all four dependent Edge Functions. Before this worker change, the schedule still required an external repository variable; an unset variable left the queue without a consumer. The schedule now runs on `main` automatically, while push/PR events remain offline-only and manual dispatch remains opt-in. The first successful scheduled run is still required as proof of live Qwen inference and read-after-write.
 
 The first post-merge run exposed an unrelated but actionable data-pipeline defect: `player-profile-data` timed out while sorting/scanning the large `player_season_stat` table to find the newest season. Production reported PostgreSQL `57014 statement timeout`. At audit time, that table had approximately 888,373 estimated rows (about 189 MB), and its indexes did not include a leading `season_id` index. The card-level `player_stats_checked_at` field already records successful refresh attempts, including valid empty/retired-player responses; it is the cheaper and more reliable scheduling checkpoint. The remediation removes the redundant stats-table scan and separates offline tests from live collection so a normal push or migration no longer starts a 1,200-player production batch.
 
@@ -66,34 +66,33 @@ The first post-merge run exposed an unrelated but actionable data-pipeline defec
 
 Production Supabase project: `konoavrduynecxblqfvq`.
 
-The production migration history ended at `20261128173853` when checked. These three migrations were absent:
+Production Supabase project: `konoavrduynecxblqfvq`.
 
-- [ ] `20261130180000_local_ai_content_jobs.sql`
-- [ ] `20261130183000_digest_schedule_independent_of_model.sql`
-- [ ] `20261201120000_local_ai_clip_title_candidates.sql`
+Applied in Production on 2026-12-02:
 
-Production Edge Function versions at audit time were still:
+- [x] `20261130180000_local_ai_content_jobs.sql`
+- [x] `20261130183000_digest_schedule_independent_of_model.sql`
+- [x] `20261201120000_local_ai_clip_title_candidates.sql`
+
+The new queue table is present with RLS enabled. Read-only privilege checks confirm the queue RPCs are executable by `service_role` and not by `anon` or `authenticated`.
+
+Production Edge Functions were redeployed from the `main` source files:
 
 | Function | Deployed version |
 |---|---:|
-| `football-digest` | 35 |
-| `smart-deck-builder` | 14 |
-| `smart-deck-editorial` | 3 |
-| `digest-summary` | 25 |
+| `football-digest` | 36 |
+| `smart-deck-builder` | 17 |
+| `smart-deck-editorial` | 4 |
+| `digest-summary` | 26 |
 
-Required before enabling the scheduled local worker:
+**Still required for end-to-end acceptance:**
 
-- [ ] Merge the remediation branch so the worker release gate is effective on `main`.
-- [ ] Apply all three migrations through the controlled migration process.
-- [ ] Deploy the four changed Edge Functions from the same merged repository SHA.
-- [ ] Verify production migration history and deployed function source/version, not merely a successful deploy request.
-- [ ] Confirm an Ollama worker loads `qwen2.5:3b`, claims an actual queued job, writes a result, and marks the job complete.
+- [ ] Merge the scheduled-worker activation change so the five-minute job actually runs on `main`.
+- [ ] Verify an Ollama worker loads `qwen2.5:3b`, claims an actual queued job, writes a result, and marks the job complete.
 - [ ] Verify PostgreSQL read-after-write for digest summary, article summary, clip title, and editorial cache.
 - [ ] Exercise a Telegram-authenticated Smart Deck request; verify canonical returned cards, preserved current selections, and owner isolation.
 - [ ] Exercise retry, terminal failure, stale-lease recovery, and duplicate enqueue behavior.
-- [ ] Only after those checks, set `LOCAL_AI_WORKER_ENABLED=true` and observe a scheduled run.
-
-No production migration, Edge Function deployment, production database write by the local worker, or live local-model inference was performed during this audit.
+- [ ] Record the exact Actions run, job report, and database evidence. Offline CI is not evidence of live inference.
 
 ## Exact verification evidence
 
