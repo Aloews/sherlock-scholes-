@@ -2,6 +2,52 @@ import { getRawInitData } from '@/shared/lib/telegram';
 
 const API_BASE = (import.meta.env.VITE_FD_API_URL as string | undefined)?.replace(/\/$/, '') || window.location.origin;
 const pendingMutationKeys = new Map<string, string>();
+const PENDING_MUTATION_STORAGE_PREFIX = 'sherlock:fd:pending-mutation:';
+
+// The fingerprint is hashed before it becomes a sessionStorage key so request
+// bodies (which may contain private campaign data) are not written to storage.
+function mutationStorageKey(fingerprint: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < fingerprint.length; index += 1) {
+    hash ^= BigInt(fingerprint.charCodeAt(index));
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return PENDING_MUTATION_STORAGE_PREFIX + hash.toString(16).padStart(16, '0');
+}
+
+function getPendingMutationKey(fingerprint: string): string {
+  const cached = pendingMutationKeys.get(fingerprint);
+  if (cached) return cached;
+
+  const storageKey = mutationStorageKey(fingerprint);
+  try {
+    const persisted = window.sessionStorage?.getItem(storageKey);
+    if (persisted) {
+      pendingMutationKeys.set(fingerprint, persisted);
+      return persisted;
+    }
+  } catch {
+    // Private mode / browser policy may disable sessionStorage; memory fallback remains safe.
+  }
+
+  const created = crypto.randomUUID();
+  pendingMutationKeys.set(fingerprint, created);
+  try {
+    window.sessionStorage?.setItem(storageKey, created);
+  } catch {
+    // Keep the key in memory when the browser blocks storage access.
+  }
+  return created;
+}
+
+function clearPendingMutationKey(fingerprint: string): void {
+  pendingMutationKeys.delete(fingerprint);
+  try {
+    window.sessionStorage?.removeItem(mutationStorageKey(fingerprint));
+  } catch {
+    // Storage cleanup is best-effort; the request result remains authoritative.
+  }
+}
 
 export interface CampaignSummary {
   id: string; name: string; mode: 'sandbox' | 'scenario'; status: string;
@@ -78,9 +124,7 @@ async function request<T>(path: string, init: RequestInit = {}, mutation = false
   // replays the committed result instead of executing the mutation twice.
   const mutationFingerprint = mutation ? path + '\n' + String(init.body ?? '') : '';
   if (mutation) {
-    const key = pendingMutationKeys.get(mutationFingerprint) ?? crypto.randomUUID();
-    pendingMutationKeys.set(mutationFingerprint, key);
-    headers.set('idempotency-key', key);
+    headers.set('idempotency-key', getPendingMutationKey(mutationFingerprint));
   }
 
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
@@ -91,10 +135,10 @@ async function request<T>(path: string, init: RequestInit = {}, mutation = false
     return {};
   });
   if (!response.ok) {
-    if (mutation && response.status < 500) pendingMutationKeys.delete(mutationFingerprint);
+    if (mutation && response.status < 500) clearPendingMutationKey(mutationFingerprint);
     throw new Error(typeof payload?.error === 'string' ? payload.error : 'request_failed');
   }
-  if (mutation) pendingMutationKeys.delete(mutationFingerprint);
+  if (mutation) clearPendingMutationKey(mutationFingerprint);
   return payload as T;
 }
 

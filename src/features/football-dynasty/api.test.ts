@@ -273,17 +273,56 @@ describe('canAssignGoalkeepingTraining', () => {
 
 describe('saveLineup', () => {
   let fetchMock: ReturnType<typeof vi.fn>;
-  beforeEach(() => { vi.resetModules(); fetchMock = vi.fn(); vi.stubGlobal('window', { location: { origin: 'https://test.local' } }); vi.stubGlobal('fetch', fetchMock); });
+  let sessionValues: Map<string, string>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    fetchMock = vi.fn();
+    sessionValues = new Map();
+    const sessionStorage = {
+      getItem: vi.fn((key: string) => sessionValues.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => { sessionValues.set(key, value); }),
+      removeItem: vi.fn((key: string) => { sessionValues.delete(key); }),
+    };
+    vi.stubGlobal('window', { location: { origin: 'https://test.local' }, sessionStorage });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
   afterEach(() => { vi.unstubAllGlobals(); });
-  it('keeps the mutation idempotency key when a successful response body cannot be parsed', async () => {
+
+  it('reuses and clears the idempotency key after reload when a successful response body was truncated', async () => {
     const result = { fixture_id: 'fixture-1', team_id: 'team-1', formation: '4-3-3', starters_saved: 11, substitutes_saved: 7 };
     fetchMock
       .mockResolvedValueOnce({ ok: true, json: async () => { throw new SyntaxError('truncated JSON'); } })
       .mockResolvedValueOnce({ ok: true, json: async () => result });
-    const { saveLineup } = await import('./api');
     const payload = { formation: '4-3-3', starter_ids: ['starter-1'], substitute_ids: [] };
+    const { saveLineup } = await import('./api');
 
     await expect(saveLineup('campaign-1', 'fixture-1', payload)).rejects.toThrow('invalid_json_response');
+    const firstHeaders = fetchMock.mock.calls[0][1].headers as Headers;
+    const persistedKey = firstHeaders.get('idempotency-key');
+    expect(persistedKey).toBeTruthy();
+    expect(sessionValues.size).toBe(1);
+
+    // Simulate a full page reload: the module's in-memory Map is discarded.
+    vi.resetModules();
+    const { saveLineup: retryLineup } = await import('./api');
+    await expect(retryLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
+
+    const secondHeaders = fetchMock.mock.calls[1][1].headers as Headers;
+    expect(secondHeaders.get('idempotency-key')).toBe(persistedKey);
+    expect(sessionValues.size).toBe(0);
+  });
+
+  it('sends an authenticated lineup mutation to the fixture endpoint', async () => {
+    const result = { fixture_id: 'fixture-1', team_id: 'team-1', formation: '4-3-3', starters_saved: 11, substitutes_saved: 7 };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => result });
+    const { saveLineup } = await import('./api');
+    const payload = { formation: '4-3-3', starter_ids: Array.from({ length: 11 }, (_, i) => `starter-${i}`), substitute_ids: Array.from({ length: 7 }, (_, i) => `sub-${i}`) };
+    await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
+    expect(fetchMock).toHaveBeenCalledWith('https://test.local/api/v1/campaigns/campaign-1/fixtures/fixture-1/lineup', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload), headers: expect.any(Headers) }));
+  });
+});    await expect(saveLineup('campaign-1', 'fixture-1', payload)).rejects.toThrow('invalid_json_response');
     await expect(saveLineup('campaign-1', 'fixture-1', payload)).resolves.toEqual(result);
 
     const firstHeaders = fetchMock.mock.calls[0][1].headers as Headers;
