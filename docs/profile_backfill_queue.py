@@ -146,6 +146,26 @@ def image_reachable(url):
         return False
 
 
+def redact_http_error_detail(detail, secrets=()):
+    """Remove credentials from upstream diagnostics before they reach Actions logs."""
+    detail = str(detail or "")
+    detail = re.sub(
+        r"(?i)([\"']?authorization[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?)[^,\s\"']+",
+        r"\1[REDACTED]",
+        detail,
+    )
+    detail = re.sub(
+        r"(?i)([\"']?(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|supabase[_-]?key)[\"']?\s*[:=]\s*[\"']?)[^,\s\"']+",
+        r"\1[REDACTED]",
+        detail,
+    )
+    detail = re.sub(r"(?i)(service_role|sb_secret)_[A-Za-z0-9_-]{8,}", "[REDACTED]", detail)
+    for secret in secrets:
+        if secret:
+            detail = detail.replace(secret, "[REDACTED]")
+    return " ".join(detail.split())[:2500]
+
+
 def request(path, params=None, method="GET", body=None):
     base=os.environ["SUPABASE_URL"].rstrip("/"); key=os.environ["SUPABASE_KEY"]
     url=base+"/rest/v1/"+path
@@ -163,13 +183,9 @@ def request(path, params=None, method="GET", body=None):
             detail = exc.read(4096).decode("utf-8", errors="replace")
         except Exception:
             detail = ""
-        detail = re.sub(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+", r"\\1[REDACTED]", detail)
-        for secret in (key, os.environ.get("SUPABASE_KEY", "")):
-            if secret:
-                detail = detail.replace(secret, "[REDACTED]")
-        detail = re.sub(r"(?i)(service_role|sb_secret)_[A-Za-z0-9_-]{8,}", "[REDACTED]", detail)
-        detail = re.sub(r"(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token)(\\s*[:=]\\s*)[^,\\s\\\"]+", r"\\1\\2[REDACTED]", detail)
-        detail = " ".join(detail.split())[:2500]
+        detail = redact_http_error_detail(
+            detail, (key, os.environ.get("SUPABASE_KEY", ""))
+        )
         raise RuntimeError(
             f"Supabase HTTP {exc.code} for {method} {path}: "
             f"{detail or exc.reason}"
