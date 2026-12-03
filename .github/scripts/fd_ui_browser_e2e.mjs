@@ -347,10 +347,15 @@ async function main() {
     // through the same UI control must run the match engine, not just move a
     // counter on the client.
     assert.equal(nextFixture.match_date, '2026-01-03');
+    const matchdayAdvanceStartedAt = Date.now();
     const matchdayAdvanceResponse = finalPage.waitForResponse((response) =>
       response.url().includes('/time/advance') && response.request().method() === 'POST');
     await finalPage.getByRole('button', { name: 'Advance 1 day', exact: true }).click();
     const matchdayAdvanceResult = await (await matchdayAdvanceResponse).json();
+    const matchdayAdvanceMs = Date.now() - matchdayAdvanceStartedAt;
+    assert.ok(matchdayAdvanceMs < 30_000,
+      `one-fixture calendar advance must stay below 30s with set-based telemetry writes; actual=${matchdayAdvanceMs}ms`);
+    console.log(`FD_MATCHDAY_ADVANCE_MS=${matchdayAdvanceMs}`);
     assert.equal(matchdayAdvanceResult.status, 'active');
     assert.equal(matchdayAdvanceResult.from_date, '2026-01-02');
     assert.equal(matchdayAdvanceResult.current_date, nextFixture.match_date);
@@ -487,6 +492,16 @@ async function main() {
         training_focus: player.training_focus, training_intensity: player.training_intensity,
       })),
       matchScore: { home: finalFixture.home_goals, away: finalFixture.away_goals },
+      matchdayAdvanceMs,
+      matchTelemetry: {
+        events: finalMatchDetail.events.length,
+        spatialEvents: finalMatchDetail.spatial_events.length,
+        movements: finalMatchDetail.spatial_events.filter((event) => event.event_type === 'movement').length,
+        passes: finalMatchDetail.spatial_events.filter((event) => event.event_type === 'pass').length,
+        tackles: finalMatchDetail.spatial_events.filter((event) => event.event_type === 'tackle').length,
+        heatmapRows: finalMatchDetail.heatmaps.length,
+        heatmapSamples: finalMatchDetail.heatmaps.reduce((sum, item) => sum + item.samples, 0),
+      },
     }, null, 2));
     console.log(`FD_UI_BROWSER_E2E_PASS campaign=${campaign.id} players=${persisted.players.length} lineup=11+7 training=passing/80 reload=fresh-context calendar=${advanceResult.from_date}->${matchdayAdvanceResult.current_date} match=${finalFixture.home_goals}-${finalFixture.away_goals}`);
   } finally {
