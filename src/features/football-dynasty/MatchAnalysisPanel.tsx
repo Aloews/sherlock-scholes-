@@ -34,6 +34,19 @@ function shortName(value: string | null, fallback: string): string {
   return value?.trim() || fallback.slice(0, 8);
 }
 
+function matchEventLabel(eventType: string, ru: boolean): string {
+  const labels: Record<string, [string, string]> = {
+    shot: ['Удар', 'Shot'],
+    goal: ['Гол', 'Goal'],
+    save: ['Сейв', 'Save'],
+    miss: ['Мимо', 'Miss'],
+    substitution: ['Замена', 'Substitution'],
+    half_time: ['Перерыв', 'Half-time'],
+    full_time: ['Финальный свисток', 'Full-time'],
+  };
+  return labels[eventType]?.[ru ? 0 : 1] ?? eventType;
+}
+
 export function MatchAnalysisPanel({
   campaignId,
   gameDate,
@@ -49,6 +62,7 @@ export function MatchAnalysisPanel({
   const [report, setReport] = useState<FixtureMatchView | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState('');
+  const [reportRetry, setReportRetry] = useState(0);
   const [eventFilter, setEventFilter] = useState<EventFilter>('all');
   const [selectedHeatmapKey, setSelectedHeatmapKey] = useState('');
 
@@ -80,7 +94,7 @@ export function MatchAnalysisPanel({
       .catch(() => { if (active) setReportError(ru ? 'Не удалось загрузить отчёт матча.' : 'The match report could not be loaded.'); })
       .finally(() => { if (active) setReportLoading(false); });
     return () => { active = false; };
-  }, [campaignId, selectedFixture?.id, selectedFixture?.status, ru, i18n.language]);
+  }, [campaignId, selectedFixture?.id, selectedFixture?.status, ru, i18n.language, reportRetry]);
 
   const counts = useMemo(() => {
     const events = report?.spatial_events ?? [];
@@ -152,10 +166,27 @@ export function MatchAnalysisPanel({
       )}
 
       {reportLoading && <div className="rounded-2xl border border-brand-border bg-brand-surface p-5 text-sm text-brand-muted">{ru ? 'Загружаем сохранённые события матча…' : 'Loading persisted match events…'}</div>}
-      {reportError && <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{reportError}</div>}
+      {reportError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">
+          <span>{reportError}</span>
+          <button type="button" className="rounded-lg border border-red-200/30 px-3 py-1.5 text-xs" onClick={() => setReportRetry((value) => value + 1)}>
+            {ru ? 'Повторить' : 'Retry'}
+          </button>
+        </div>
+      )}
 
       {report && (
         <>
+          <div className="rounded-2xl border border-brand-border bg-brand-surface p-4 sm:p-5">
+            <div className="text-xs text-brand-muted">{ru ? 'Матч' : 'Fixture'} {report.fixture.matchday} · {report.fixture.match_date}</div>
+            <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+              <div className="text-sm font-semibold">{report.fixture.home_team}</div>
+              <div className="rounded-xl bg-brand-bg px-4 py-2 text-2xl font-bold tabular-nums">
+                {report.fixture.home_goals ?? 0} : {report.fixture.away_goals ?? 0}
+              </div>
+              <div className="text-right text-sm font-semibold">{report.fixture.away_team}</div>
+            </div>
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {([
               ['movement', ru ? 'Перемещения' : 'Movements', counts.movement],
@@ -276,9 +307,10 @@ export function MatchAnalysisPanel({
                 {report.events.map((event) => (
                   <div key={event.sequence} className="rounded-xl bg-brand-bg px-3 py-2.5 text-xs">
                     <span className="font-semibold tabular-nums">{event.minute}'</span>
-                    <span className="mx-2 text-brand-muted">{event.event_type}</span>
+                    <span className="mx-2 text-brand-muted">{matchEventLabel(event.event_type, ru)}</span>
                     <span>{event.player_name ?? (ru ? 'Игрок не указан' : 'Player unavailable')}</span>
                     {event.related_player_name && <span className="text-brand-muted"> · {event.related_player_name}</span>}
+                    {event.team_name && <span className="ml-1 text-brand-muted">({event.team_name})</span>}
                   </div>
                 ))}
               </div>
