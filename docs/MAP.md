@@ -908,3 +908,9 @@ Required information architecture:
 - **Digest reliability:** `football-digest` only ingests RSS/ESPN/video sources. Migration `20261130183000_digest_schedule_independent_of_model.sql` removes the old hosted-model budget gate from the ingestion schedule.
 - **Current evidence:** implementation is on draft PR for branch `feat/local-ai-digest-deck-20261130`; CI and runtime verification are pending. Scheduled worker execution starts only after merge to the default branch. The worker's production use also requires the two reviewed migrations and Edge Function deployment.
 - **Not claimed:** no production migration, function deployment, Telegram smoke test, production write, or successful local-model job has been performed from this branch. See [LOCAL_AI_CONTENT_PIPELINE.md](./LOCAL_AI_CONTENT_PIPELINE.md) for the architecture and release gates.
+
+### Isolated 100-card Qwen smoke — 2026-12-03
+
+- Run branch: `qwen-run/deck-smoke-final-20261203`, created from main `3f051f51176e9ae7ad89fec00bcc890f7d630691`.
+- The synthetic smoke must return 100 unique IDs from the 100 synthetic canonical candidates with `selection_mode=local_qwen`. The catalogue fallback path is explicitly rejected as proof of model success.
+- This push runs the independent `deck_100_smoke` job only; the production Supabase queue processor is skipped on `qwen-run/deck-smoke-*`.
