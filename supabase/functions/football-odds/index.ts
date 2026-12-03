@@ -22,7 +22,7 @@
 // исходной квоты; ODDS_MARKETS явно переопределяет набор, но тратит больше кредитов.
 // Каждый запрос оставляет 80 кредитов для более важных live-score вызовов.
 
-import { creditCostForRequest, normalizeRegions, parseMarkets, rowsForMarkets, rotatingMarketsForDate, type SupportedMarket } from "./markets.ts";
+import { creditCostForRequest, normalizeRegions, parseMarkets, reservationDisposition, rowsForMarkets, rotatingMarketsForDate, type SupportedMarket } from "./markets.ts";
 
 const ODDS_API_KEY = Deno.env.get("ODDS_API_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -118,41 +118,95 @@ async function isMissingRpc(response: Response): Promise<boolean> {
   }
 }
 
+type ReservationResult =
+  | { kind: "reserved"; markets: SupportedMarket[] }
+  | { kind: "already_completed" }
+  | { kind: "in_progress" }
+  | { kind: "unavailable"; reason: string };
+
+async function classifyReservationCollision(requestKey: string): Promise<ReservationResult> {
+  try {
+    const params = new URLSearchParams({
+      select: "status,response_count",
+      request_key: `eq.${requestKey}`,
+      limit: "1",
+    });
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/odds_api_usage?${params.toString()}`, {
+      headers: {
+        apikey: SERVICE_ROLE,
+        Authorization: `Bearer ${SERVICE_ROLE}`,
+        Accept: "application/json",
+      },
+    });
+    if (!response.ok) {
+      return { kind: "unavailable", reason: `reservation ledger read HTTP ${response.status}` };
+    }
+    const rows = await response.json();
+    const row = Array.isArray(rows) ? rows[0] : null;
+    const status = typeof row?.status === "string" ? row.status : null;
+    const responseCount = typeof row?.response_count === "number" ? row.response_count : null;
+    const disposition = reservationDisposition(status, responseCount);
+    if (disposition === "completed") return { kind: "already_completed" };
+    if (disposition === "in_progress") return { kind: "in_progress" };
+    return {
+      kind: "unavailable",
+      reason: status === "failed"
+        ? "previous reservation failed and is locked for the day"
+        : "budget exhausted or reservation unavailable",
+    };
+  } catch {
+    return { kind: "unavailable", reason: "reservation ledger lookup failed" };
+  }
+}
+
 async function reserveRequest(
   requestKey: string, sport: string, requestedMarkets: SupportedMarket[],
-): Promise<SupportedMarket[] | null> {
+): Promise<ReservationResult> {
   try {
     const r = await rpc("reserve_odds_api_request", {
       p_request_key: requestKey, p_provider: "the-odds-api", p_sport_key: sport,
       p_region: REGION, p_markets: requestedMarkets, p_credits: creditCostForRequest(requestedMarkets, REGION),
     });
-    if (r.ok) return (await r.json()) === true ? requestedMarkets : null;
-    // Safe rollout compatibility before the migration is applied: only retain
-    // legacy h2h calls under the old budget RPC. Never request extra markets
-    // without the new request ledger and generic quote table.
-    if (await isMissingRpc(r)) {
-      // The legacy RPC accounts for one credit only; fail closed for multiple regions.
-      if (normalizeRegions(REGION).length !== 1) return null;
-      const legacy = await rpc("spend_odds_credits", { p_credits: 1 });
-      return legacy.ok && (await legacy.json()) === true ? ["h2h"] : null;
+    if (r.ok) {
+      return (await r.json()) === true
+        ? { kind: "reserved", markets: requestedMarkets }
+        : await classifyReservationCollision(requestKey);
     }
-    return null;
+    // Safe rollout compatibility before the request ledger migration exists:
+    // retain only legacy h2h calls, never extra paid markets.
+    if (await isMissingRpc(r)) {
+      if (normalizeRegions(REGION).length !== 1) {
+        return { kind: "unavailable", reason: "legacy odds budget supports one region only" };
+      }
+      const legacyAvailable = await creditsLeft();
+      if (legacyAvailable === null || legacyAvailable < RESERVE + 1) {
+        return { kind: "unavailable", reason: "legacy path cannot safely preserve the live-score reserve" };
+      }
+      const legacy = await rpc("spend_odds_credits", { p_credits: 1 });
+      return legacy.ok && (await legacy.json()) === true
+        ? { kind: "reserved", markets: ["h2h"] }
+        : { kind: "unavailable", reason: "legacy budget exhausted or request already reserved" };
+    }
+    return { kind: "unavailable", reason: `reservation RPC HTTP ${r.status}` };
   } catch {
-    return null;
+    return { kind: "unavailable", reason: "reservation request failed" };
   }
 }
 
 async function finishRequest(
   requestKey: string, status: "success" | "failed",
   responseCount: number | null, providerRemaining: number | null, errorCode: string | null,
-): Promise<void> {
+): Promise<boolean> {
   try {
-    await rpc("finish_odds_api_request", {
+    const response = await rpc("finish_odds_api_request", {
       p_request_key: requestKey, p_status: status, p_response_count: responseCount,
       p_provider_remaining: providerRemaining, p_error_code: errorCode,
     });
+    if (!response.ok) return false;
+    return (await response.json()) === true;
   } catch {
-    // The reservation remains auditable as reserved if finalization cannot be recorded.
+    // A reserved row remains visible and must not be reported as completed.
+    return false;
   }
 }
 
@@ -213,6 +267,9 @@ Deno.serve(async (req) => {
   const takenAt = new Date().toISOString();
   let written = 0, spent = 0;
   const failed: string[] = [];
+  const processedSports: string[] = [];
+  const alreadyCompletedSports: string[] = [];
+  const inProgressSports: string[] = [];
 
   if (FIXED_MARKETS !== null && FIXED_MARKETS.length === 0) return reply(500, { error: "ODDS_MARKETS must include at least one supported market" });
   for (const sport of ODDS_SPORTS) {
@@ -220,30 +277,35 @@ Deno.serve(async (req) => {
     if (requestedMarkets.length === 0) return reply(500, { error: "ODDS_MARKETS must include at least one supported market" });
     // One idempotent reservation per UTC date, sport and market set. Credits are
     // reserved before the provider request; fallback may reduce this to legacy h2h.
-    const available = await creditsLeft();
-    if (available !== null && available < RESERVE + creditCostForRequest(requestedMarkets, REGION)) {
-      failed.push(`${sport}: preserving the ${RESERVE}-credit live-score reserve`);
-      break;
-    }
     const requestKey = `${new Date().toISOString().slice(0, 10)}:${sport}:${REGION}:${requestedMarkets.join(",")}`;
-    const activeMarkets = await reserveRequest(requestKey, sport, requestedMarkets);
-    if (!activeMarkets) {
-      failed.push(`${sport}: budget exhausted or request already reserved today`);
+    const reservation = await reserveRequest(requestKey, sport, requestedMarkets);
+    if (reservation.kind === "already_completed") {
+      alreadyCompletedSports.push(sport);
+      continue;
+    }
+    if (reservation.kind === "in_progress") {
+      inProgressSports.push(sport);
+      continue;
+    }
+    if (reservation.kind === "unavailable") {
+      failed.push(`${sport}: ${reservation.reason}`);
       break;
     }
+    const activeMarkets = reservation.markets;
     spent += creditCostForRequest(activeMarkets, REGION);
     try {
       const url = `https://api.the-odds-api.com/v4/sports/${sport}/odds`
         + `?apiKey=${ODDS_API_KEY}&regions=${REGION}&markets=${activeMarkets.join(",")}&oddsFormat=decimal`;
-      const r = await fetch(url);
-      const remainingHeader = r.headers.get("x-requests-remaining");
-      const providerRemaining = remainingHeader && /^\d+$/.test(remainingHeader) ? Number(remainingHeader) : null;
-      if (!r.ok) {
-        await finishRequest(requestKey, "failed", null, providerRemaining, `http_${r.status}`);
-        failed.push(`${sport}: HTTP ${r.status}`);
+      const response = await fetch(url);
+      const remainingHeader = response.headers.get("x-requests-remaining");
+      const providerRemaining = remainingHeader && /^\\d+$/.test(remainingHeader) ? Number(remainingHeader) : null;
+      if (!response.ok) {
+        const finalized = await finishRequest(requestKey, "failed", null, providerRemaining, `http_${response.status}`);
+        if (!finalized) failed.push(`${sport}: failed to finalize HTTP ${response.status} in the request ledger`);
+        failed.push(`${sport}: HTTP ${response.status}`);
         continue;
       }
-      const events = (await r.json()) as OddsEvent[];
+      const events = (await response.json()) as OddsEvent[];
       const quoteRows = events.flatMap((event) => rowsForMarkets(event, takenAt, activeMarkets, REGION));
       let writeFailed = false;
       for (let i = 0; i < quoteRows.length; i += 200) {
@@ -263,14 +325,33 @@ Deno.serve(async (req) => {
           else { writeFailed = true; failed.push(`${sport}: legacy h2h write ${w.status}`); }
         }
       }
-      await finishRequest(requestKey, writeFailed ? "failed" : "success", events.length, providerRemaining,
-        writeFailed ? "database_write_failed" : null);
+      const finalized = await finishRequest(
+        requestKey,
+        writeFailed ? "failed" : "success",
+        events.length,
+        providerRemaining,
+        writeFailed ? "database_write_failed" : null,
+      );
+      if (!finalized) {
+        failed.push(`${sport}: reservation ledger finalization failed`);
+      } else if (!writeFailed && events.length > 0) {
+        processedSports.push(sport);
+      }
     } catch (e) {
-      await finishRequest(requestKey, "failed", null, null, "request_or_parse_failed");
+      const finalized = await finishRequest(requestKey, "failed", null, null, "request_or_parse_failed");
+      if (!finalized) failed.push(`${sport}: failed to record the provider error in the request ledger`);
       const message = e instanceof Error ? e.message : "error";
       failed.push(`${sport}: ${message.split(ODDS_API_KEY).join("[redacted]")}`);
     }
   }
 
-  return reply(200, { written, spent, left: await creditsLeft(), failed });
+  return reply(200, {
+    written,
+    spent,
+    left: await creditsLeft(),
+    processed_sports: processedSports,
+    already_completed: alreadyCompletedSports,
+    in_progress: inProgressSports,
+    failed,
+  });
 });

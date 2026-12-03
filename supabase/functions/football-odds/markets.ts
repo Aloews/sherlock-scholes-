@@ -1,5 +1,23 @@
 export type SupportedMarket = "h2h" | "h2h_2_way" | "spreads" | "totals" | "btts" | "draw_no_bet" | "double_chance" | "correct_score";
 
+export type ReservationDisposition = "completed" | "in_progress" | "unavailable";
+
+/**
+ * Interpret an idempotency-ledger collision without spending provider credits.
+ * A completed request is a successful no-op; an in-flight reservation is not
+ * complete evidence; failed, empty, missing or unknown rows remain failures.
+ */
+export function reservationDisposition(
+  status: string | null,
+  responseCount: number | null,
+): ReservationDisposition {
+  if (status === "success" && responseCount !== null && responseCount > 0) {
+    return "completed";
+  }
+  if (status === "reserved") return "in_progress";
+  return "unavailable";
+}
+
 export interface MarketOutcome {
   name?: string;
   price?: number;
