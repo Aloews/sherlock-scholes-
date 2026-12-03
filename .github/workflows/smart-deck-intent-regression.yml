@@ -2,8 +2,19 @@ name: smart-deck-intent-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/functions/smart-deck-builder/**'
+      - 'supabase/tests/smart_deck_intent.test.ts'
+      - 'supabase/tests/dynamic_player_discovery.test.ts'
+      - 'supabase/tests/smart_deck_builder_recovery.test.ts'
   push:
     branches: [main]
+    paths:
+      - 'supabase/functions/smart-deck-builder/**'
+      - 'supabase/tests/smart_deck_intent.test.ts'
+      - 'supabase/tests/dynamic_player_discovery.test.ts'
+      - 'supabase/tests/smart_deck_builder_recovery.test.ts'
   workflow_dispatch:
 
 jobs:
