@@ -337,12 +337,16 @@ pub struct MatchEventView {
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct SpatialEventView {
     pub sequence: i16, pub minute: i16, pub event_type: String,
-    pub team_id: Uuid, pub player_id: Uuid, pub related_player_id: Option<Uuid>,
+    pub team_id: Uuid, pub team_name: Option<String>,
+    pub player_id: Uuid, pub player_name: Option<String>,
+    pub related_player_id: Option<Uuid>, pub related_player_name: Option<String>,
     pub from_x: i16, pub from_y: i16, pub to_x: i16, pub to_y: i16,
 }
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct PlayerHeatmapView {
-    pub team_id: Uuid, pub player_id: Uuid, pub bins: Value, pub samples: i32,
+    pub team_id: Uuid, pub team_name: Option<String>,
+    pub player_id: Uuid, pub player_name: Option<String>,
+    pub bins: Value, pub samples: i32,
 }
 #[derive(Debug, Serialize)]
 pub struct FixtureMatchView {
@@ -1252,12 +1256,22 @@ pub async fn get_fixture(
          WHERE me.campaign_id=$1 AND me.fixture_id=$2 ORDER BY me.sequence")
         .bind(campaign_id).bind(fixture_id).fetch_all(&mut *tx).await?;
     let spatial_events = crate::fd_query_as!(SpatialEventView,
-        "SELECT sequence,minute,event_type,team_id,player_id,related_player_id,from_x,from_y,to_x,to_y
-         FROM fd.match_spatial_events WHERE campaign_id=$1 AND fixture_id=$2 ORDER BY sequence")
+        "SELECT me.sequence,me.minute,me.event_type,me.team_id,t.name AS team_name,
+                me.player_id,p.full_name AS player_name,
+                me.related_player_id,r.full_name AS related_player_name,
+                me.from_x,me.from_y,me.to_x,me.to_y
+         FROM fd.match_spatial_events me
+         LEFT JOIN fd.teams t ON t.campaign_id=me.campaign_id AND t.id=me.team_id
+         LEFT JOIN fd.players p ON p.campaign_id=me.campaign_id AND p.id=me.player_id
+         LEFT JOIN fd.players r ON r.campaign_id=me.campaign_id AND r.id=me.related_player_id
+         WHERE me.campaign_id=$1 AND me.fixture_id=$2 ORDER BY me.sequence")
         .bind(campaign_id).bind(fixture_id).fetch_all(&mut *tx).await?;
     let heatmaps = crate::fd_query_as!(PlayerHeatmapView,
-        "SELECT team_id,player_id,bins,samples FROM fd.match_player_heatmaps
-         WHERE campaign_id=$1 AND fixture_id=$2 ORDER BY team_id,player_id")
+        "SELECT mh.team_id,t.name AS team_name,mh.player_id,p.full_name AS player_name,mh.bins,mh.samples
+         FROM fd.match_player_heatmaps mh
+         LEFT JOIN fd.teams t ON t.campaign_id=mh.campaign_id AND t.id=mh.team_id
+         LEFT JOIN fd.players p ON p.campaign_id=mh.campaign_id AND p.id=mh.player_id
+         WHERE mh.campaign_id=$1 AND mh.fixture_id=$2 ORDER BY mh.team_id,mh.player_id")
         .bind(campaign_id).bind(fixture_id).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(FixtureMatchView { fixture, events, spatial_events, heatmaps }))
