@@ -48,7 +48,7 @@ COUNTRY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
 
 
 WOMEN_PLAYER_REQUEST = re.compile(
-    r"футболистк|женщин[а-яё]*\\s+футбол|женск[а-яё]*\\s+футбол|women'?s football|female players?|women players?",
+    r"футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women'?s football|female players?|women players?",
     re.IGNORECASE,
 )
 
@@ -60,11 +60,11 @@ def country_intent_codes(prompt: str) -> set[str]:
         for code, aliases in COUNTRY_INTENT_PATTERNS.items()
         if any(alias in normalized for alias in aliases if alias not in {"рф", "сша"})
     }
-    if re.search(r"(?<![\\w])рф(?![\\w])", normalized):
+    if re.search(r"(?<![\w])рф(?![\w])", normalized):
         result.add("RU")
-    if re.search(r"(?<![\\w])сша(?![\\w])", normalized):
+    if re.search(r"(?<![\w])сша(?![\w])", normalized):
         result.add("US")
-    if "великобрит" in normalized or re.search(r"(?<![\\w])uk(?![\\w])", normalized):
+    if "великобрит" in normalized or re.search(r"(?<![\w])uk(?![\w])", normalized):
         result.update({"GB", "GB-ENG", "GB-SCT", "GB-WLS"})
     return result
 
