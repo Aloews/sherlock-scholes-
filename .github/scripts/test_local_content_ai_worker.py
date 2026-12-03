@@ -387,6 +387,29 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_deck_uses_verified_catalog_ids_when_ollama_reports_timeout_url_error(self):
+        import urllib.error
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                urllib.error.URLError(TimeoutError("socket timed out"))
+            )
+            result = make_deck({
+                "prompt": "players",
+                "language": "en",
+                "target_card_count": 3,
+                "catalog": [
+                    {"id": f"valid-{n}", "name": f"Player {n}", "category": "player", "fame": 10 - n}
+                    for n in range(1, 5)
+                ],
+            })
+            self.assertEqual(result["selection_mode"], "verified_catalog_fallback")
+            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
+        finally:
+            worker.ollama_chat = original
+
     def test_deck_uses_verified_catalog_ids_when_qwen_json_is_truncated(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
