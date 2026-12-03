@@ -168,7 +168,36 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             self.assertLessEqual(len(model_catalog), 64)
             self.assertTrue(all("photo_url" not in card and "fame" not in card for card in model_catalog))
             self.assertEqual(observed["num_ctx"], 4096)
-            self.assertLessEqual(observed["num_predict"], 600)
+            self.assertEqual(observed["num_predict"], 900)
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_output_budget_scales_for_large_decks(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        observed = {}
+
+        def fake_ollama_chat(system, user, **kwargs):
+            observed["num_predict"] = kwargs.get("num_predict")
+            return json.dumps({
+                "title": "Players",
+                "message": "Ready",
+                "card_ids": ["valid-1", "valid-2", "valid-3"],
+            })
+
+        try:
+            worker.ollama_chat = fake_ollama_chat
+            result = make_deck({
+                "prompt": "players",
+                "language": "en",
+                "target_card_count": 100,
+                "catalog": [
+                    {"id": f"valid-{n}", "name": f"Player {n}", "category": "player"}
+                    for n in range(1, 101)
+                ],
+            })
+            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
+            self.assertEqual(observed["num_predict"], 1600)
         finally:
             worker.ollama_chat = original
 
