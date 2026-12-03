@@ -199,7 +199,9 @@ async function main() {
     await page.getByText('Starters: 11/11', { exact: true }).waitFor();
     await page.getByText('Bench: 7/7', { exact: true }).waitFor();
 
-    await playerCard(removedForward).getByRole('button', { name: 'Remove from lineup', exact: true }).click();
+    // The real UI exposes a short, state-dependent label; when both XI and bench
+    // are full a selected starter is intentionally offered as "Remove".
+    await playerCard(removedForward).getByRole('button', { name: 'Remove', exact: true }).click();
     await page.getByText('Starters: 10/11', { exact: true }).waitFor();
     await playerCard(promotedMidfielder).getByRole('button', { name: 'Move to XI', exact: true }).click();
     await page.getByText('Starters: 11/11', { exact: true }).waitFor();
