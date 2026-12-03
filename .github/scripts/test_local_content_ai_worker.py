@@ -479,6 +479,44 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             worker.rpc = original_rpc
             worker.enqueue_job = original_enqueue
 
+    def test_worker_run_clears_failure_after_same_job_succeeds_on_retry(self):
+        import local_content_ai_worker as worker
+
+        job = {
+            "id": "retry-job",
+            "kind": "smart_deck_build",
+            "payload": {},
+        }
+        claim_results = [[job], [job], []]
+        process_calls = 0
+
+        def fake_rpc(name, payload):
+            if name == "claim_local_ai_job":
+                return claim_results.pop(0)
+            if name == "fail_local_ai_job":
+                return "queued"
+            if name == "complete_local_ai_job":
+                return True
+            self.fail(f"unexpected RPC call: {name}")
+
+        def fake_process(_job):
+            nonlocal process_calls
+            process_calls += 1
+            if process_calls == 1:
+                raise ValueError("temporary local model decode abort")
+            return {"title": "Verified deck", "message": "3 cards", "card_ids": ["a", "b", "c"]}
+
+        with (
+            patch.object(worker, "SUPABASE_URL", "https://example.supabase.co"),
+            patch.object(worker, "SUPABASE_KEY", "test-key"),
+            patch.object(worker, "enqueue_digest_content", lambda: 0),
+            patch.object(worker, "rpc", side_effect=fake_rpc),
+            patch.object(worker, "process", side_effect=fake_process),
+            patch.object(worker, "persist_result", lambda _job, _result: None),
+        ):
+            self.assertEqual(worker.run(max_jobs=3), 1)
+        self.assertEqual(process_calls, 2)
+
     def test_worker_run_fails_closed_when_a_claimed_job_is_requeued(self):
         import local_content_ai_worker as worker
 
@@ -507,7 +545,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 side_effect=ValueError("truncated model JSON"),
             ),
         ):
-            with self.assertRaisesRegex(RuntimeError, "local_ai_job_attempts_failed=1"):
+            with self.assertRaisesRegex(RuntimeError, "local_ai_unresolved_job_failures=1"):
                 worker.run(max_jobs=1)
 
     def test_news_summary_rejects_empty_response(self):
