@@ -1599,8 +1599,8 @@ pub async fn advance_time(
                        campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
                        related_player_id,from_x,from_y,to_x,to_y
                      )
-                     SELECT $1,$2,spatial_match_row.sequence,spatial_match_row.minute,spatial_match_row.event_type,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,
-                            spatial_match_row.related_player_id,spatial_row.from_x,spatial_row.from_y,spatial_row.to_x,spatial_row.to_y
+                     SELECT $1,$2,spatial_row.sequence,spatial_row.minute,spatial_row.event_type,spatial_row.team_id,spatial_row.player_id,
+                            spatial_row.related_player_id,spatial_row.from_x,spatial_row.from_y,spatial_row.to_x,spatial_row.to_y
                      FROM UNNEST(
                        $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
                        $8::uuid[],$9::smallint[],$10::smallint[],$11::smallint[],$12::smallint[]
@@ -1625,7 +1625,7 @@ pub async fn advance_time(
                     .map(|item| item.heatmap.samples as i32).collect::<Vec<_>>();
                 crate::fd_query!(
                     "INSERT INTO fd.match_player_heatmaps(campaign_id,fixture_id,team_id,player_id,bins,samples)
-                     SELECT $1,$2,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,heatmap_row.bins,heatmap_row.samples
+                     SELECT $1,$2,heatmap_row.team_id,heatmap_row.player_id,heatmap_row.bins,heatmap_row.samples
                      FROM UNNEST($3::uuid[],$4::uuid[],$5::jsonb[],$6::integer[])
                      AS heatmap_row(team_id,player_id,bins,samples)"
                 )
@@ -1662,8 +1662,8 @@ pub async fn advance_time(
                        campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
                        related_player_id,payload
                      )
-                     SELECT $1,$2,spatial_match_row.sequence,spatial_match_row.minute,spatial_match_row.event_type,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,
-                            spatial_match_row.related_player_id,match_row.payload
+                     SELECT $1,$2,match_row.sequence,match_row.minute,match_row.event_type,match_row.team_id,match_row.player_id,
+                            match_row.related_player_id,match_row.payload
                      FROM UNNEST(
                        $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
                        $8::uuid[],$9::jsonb[]
