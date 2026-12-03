@@ -4,6 +4,7 @@ import { matchesExplicitIntent, positionIntent } from "./intent.ts";
 import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
 import { selectHistoricalClubPlayers } from "./historical.ts";
+import { buildVerifiedCatalogFallback, isRecoverableDeckWorkerError } from "./recovery.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -244,6 +245,70 @@ Deno.serve(async (req: Request) => {
         return json({ status: job.status, job_id: job.id });
       }
       if (job.status !== "completed") {
+        const failedPayload = (job.payload ?? {}) as Record<string, unknown>;
+        const failedPrompt = clean(failedPayload.prompt, 1000);
+        const failedLanguage = failedPayload.language === "en" ? "en" : "ru";
+        const failedTarget = Number.isInteger(failedPayload.target_card_count)
+          ? Math.min(100, Math.max(3, failedPayload.target_card_count as number))
+          : 20;
+        const failedCurrentIds = Array.isArray(failedPayload.current_card_ids)
+          ? failedPayload.current_card_ids
+            .filter((id): id is string => typeof id === "string")
+            .slice(0, failedTarget)
+          : [];
+        const failedCatalog = Array.isArray(failedPayload.catalog)
+          ? failedPayload.catalog
+          : [];
+
+        // Recover only known local-model timeout/truncated-JSON failures.
+        // This is a read-only poll-time reconstruction from the job's original
+        // source-backed allowlist; it never resets attempts, re-enqueues work,
+        // or treats arbitrary worker/provider failures as successful.
+        if (isRecoverableDeckWorkerError(job.error_code) && failedCatalog.length >= 3) {
+          const candidateIds = [...new Set(failedCatalog.flatMap((entry) => {
+            if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+            const id = (entry as Record<string, unknown>).id;
+            return typeof id === "string" && id.length > 0 ? [id] : [];
+          }))].slice(0, 100);
+          if (candidateIds.length >= 3) {
+            const recoveryFields = "id,name,name_en,photo_url,category,position_ru,tags";
+            const { data: canonicalRows, error: recoveryError } = await supabase
+              .from("cards")
+              .select(recoveryFields)
+              .eq("active", true)
+              .in("id", candidateIds);
+            if (recoveryError) {
+              console.error("[smart-deck-builder] failed-job catalog recovery lookup failed", recoveryError.message);
+              return json({ status: "failed", error: "catalog_unavailable" }, 503);
+            }
+            const recoveredCards = buildVerifiedCatalogFallback(
+              failedCatalog,
+              canonicalRows ?? [],
+              failedPrompt,
+              failedCurrentIds,
+              failedTarget,
+            );
+            if (recoveredCards.length >= 3) {
+              const selectionMessage = failedLanguage === "ru"
+                ? `Локальная модель не завершила подбор. Выбрано ${recoveredCards.length} карточек из сохранённого проверенного каталога; проверь соответствие запросу.`
+                : `The local model did not finish ranking. ${recoveredCards.length} cards were selected from the saved verified catalog; review the match to your request.`;
+              return json({
+                status: "completed",
+                job_id: job.id,
+                title: failedPrompt.slice(0, 70) || (failedLanguage === "ru" ? "Моя футбольная колода" : "My football deck"),
+                message: selectionMessage,
+                selection_mode: "verified_catalog_fallback",
+                cards: recoveredCards.map((card) => ({
+                  id: card.id,
+                  name: card.name,
+                  name_en: card.name_en,
+                  photo_url: card.photo_url,
+                  category: card.category,
+                })),
+              });
+            }
+          }
+        }
         return json({ status: "failed", error: job.error_code || "deck_build_failed" }, 502);
       }
 
