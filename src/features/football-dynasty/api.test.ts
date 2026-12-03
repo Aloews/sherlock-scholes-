@@ -407,6 +407,18 @@ describe('getFixtureMatch', () => {
     expect(init.headers.get('x-tg-init-data')).toBe('signed-test-init-data');
   });
 
+  it('accepts the previous spatial report shape while backend labels roll out', async () => {
+    const report = validReport();
+    delete report.spatial_events[0].team_name;
+    delete report.spatial_events[0].player_name;
+    delete report.heatmaps[0].team_name;
+    delete report.heatmaps[0].player_name;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => report });
+    const { getFixtureMatch } = await import('./api');
+
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).resolves.toEqual(report);
+  });
+
   it('rejects out-of-pitch coordinates instead of passing corrupt data to the pitch renderer', async () => {
     const report = validReport();
     report.spatial_events[0].to_x = 10001;
