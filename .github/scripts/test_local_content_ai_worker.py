@@ -174,6 +174,83 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_editorial_uses_verified_fallback_when_model_json_is_truncated(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (
+                '{"editorials":[{"id":"smart-news-pulse","title":"Новости'
+            )
+            result = make_editorial({
+                "language": "ru",
+                "candidates": [{
+                    "id": "smart-news-pulse",
+                    "family": "news",
+                    "players": ["Микель Артета", "Хаби Алонсо"],
+                    "verified_headlines": [
+                        {
+                            "title": "Тренер Арсенала высказался перед матчем",
+                            "source": "Чемпионат",
+                        },
+                        {
+                            "title": "Chelsea win late",
+                            "source": "Sky Sports",
+                        },
+                    ],
+                }],
+            })
+            row = result["editorials"][0]
+            self.assertEqual(row["id"], "smart-news-pulse")
+            self.assertEqual(row["title"], "Футбольные новости")
+            self.assertEqual(row["hook"], "Тренер Арсенала высказался перед матчем")
+            self.assertIn("2 проверенных заголовках", row["why"])
+            self.assertEqual(row["rank"], 1)
+        finally:
+            worker.ollama_chat = original
+
+    def test_editorial_fills_missing_fields_without_trusting_unknown_ids(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: json.dumps({
+                "editorials": [{
+                    "id": "smart-news-pulse",
+                    "title": "",
+                    "hook": "",
+                    "why": "",
+                    "rank": "not-a-number",
+                }, {
+                    "id": "model-invented-id",
+                    "title": "Invented",
+                    "hook": "Invented",
+                    "why": "Invented",
+                    "rank": 1,
+                }]
+            })
+            result = make_editorial({
+                "language": "en",
+                "candidates": [{
+                    "id": "smart-news-pulse",
+                    "family": "news",
+                    "players": ["Mikel Arteta"],
+                    "verified_headlines": [{
+                        "title": "Arsenal manager speaks before Brentford game",
+                        "source": "BBC Sport",
+                    }],
+                }],
+            })
+            self.assertEqual(len(result["editorials"]), 1)
+            row = result["editorials"][0]
+            self.assertEqual(row["id"], "smart-news-pulse")
+            self.assertEqual(row["title"], "Football news")
+            self.assertEqual(row["hook"], "Arsenal manager speaks before Brentford game")
+            self.assertTrue(row["why"])
+            self.assertEqual(row["rank"], 1)
+        finally:
+            worker.ollama_chat = original
+
     def test_deck_output_budget_scales_for_large_decks(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
