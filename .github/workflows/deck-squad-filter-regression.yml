@@ -2,8 +2,19 @@ name: deck-squad-filter-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261026180000_deck_squad_filters.sql'
+      - 'supabase/tests/deck_squad_filters_test_setup.sql'
+      - 'supabase/tests/deck_squad_filters.test.sql'
+      - 'supabase/functions/smart-deck-builder/**'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261026180000_deck_squad_filters.sql'
+      - 'supabase/tests/deck_squad_filters_test_setup.sql'
+      - 'supabase/tests/deck_squad_filters.test.sql'
+      - 'supabase/functions/smart-deck-builder/**'
   workflow_dispatch:
 
 jobs:
