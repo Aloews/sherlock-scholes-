@@ -66,6 +66,39 @@ Deno.test("failed deck recovery uses only active canonical IDs from the saved jo
   }
 });
 
+
+
+Deno.test("country-specific recovery excludes foreign and non-player cards", () => {
+  const savedCatalog = [
+    { id: "ru-player", category: "player", country: "RU" },
+    { id: "ru-legacy", category: "player", country: "Россия" },
+    { id: "br-player", category: "player", country: "BR" },
+    { id: "fr-player", category: "player", country: "FR" },
+    { id: "ru-club", category: "club", country: null },
+  ];
+  const canonicalRows = [
+    { id: "ru-player", name: "Russian player", category: "player", country: "RU", position_ru: "Нападающий", tags: [] },
+    { id: "ru-legacy", name: "Legacy Russian player", category: "player", country: "Россия", position_ru: "Нападающий", tags: [] },
+    { id: "br-player", name: "Brazilian player", category: "player", country: "BR", position_ru: "Нападающий", tags: [] },
+    { id: "fr-player", name: "French player", category: "player", country: "FR", position_ru: "Нападающий", tags: [] },
+    { id: "ru-club", name: "Russian club", category: "club", country: null, position_ru: null, tags: [] },
+  ];
+  const recovered = buildVerifiedCatalogFallback(
+    savedCatalog, canonicalRows, "Добавь легенды Российской Федерации футбол", [], 100,
+  );
+  if (recovered.map((card) => card.id).join(",") !== "ru-player,ru-legacy") {
+    throw new Error("country recovery leaked a foreign player or non-player card");
+  }
+  const insufficient = buildVerifiedCatalogFallback(
+    savedCatalog.filter((card) => card.id !== "ru-player" && card.id !== "ru-legacy"),
+    canonicalRows,
+    "Добавь легенды Российской Федерации футбол",
+    [],
+    100,
+  );
+  if (insufficient.length !== 0) throw new Error("country fallback must not replace missing RU candidates globally");
+});
+
 Deno.test("edit recovery preserves the caller's current cards while filtering new selections by intent", () => {
   const savedCatalog = [
     { id: "existing-club", category: "club" },
@@ -176,14 +209,21 @@ Deno.test("historical recovery keeps exact club and era constraints", () => {
 });
 
 Deno.test("historical edit fallback retains current active player cards in source order", () => {
-  const current = {
+  type TestHistoricalCard = {
+    id: string;
+    name: string;
+    category: string;
+    fame: number;
+    legend_career: { clubs: Array<{ club: string; years: string }> } | null;
+  };
+  const current: TestHistoricalCard = {
     id: "current-player",
     name: "Current Player",
     category: "player",
     fame: 20,
     legend_career: null,
   };
-  const catalog = [{
+  const catalog: TestHistoricalCard[] = [{
     id: "historical-player",
     name: "Historical Player",
     category: "player",

@@ -18,7 +18,7 @@ def main() -> int:
             "name": f"Тестовый футболист {index:03d}",
             "name_en": f"Synthetic footballer {index:03d}",
             "category": "player",
-            "country": "Россия",
+            "country": "RU",
             "position_ru": ("Вратарь", "Защитник", "Полузащитник", "Нападающий")[index % 4],
             "tags": ["Россия", "2000-е", "тестовые данные"],
             "legend_career": {
