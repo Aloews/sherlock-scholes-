@@ -607,18 +607,18 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
         candidate_id = str(candidate["id"])
         fallback = _editorial_fallback(candidate, language, index)
         model_row = model_rows.get(candidate_id, {})
-        title = str(model_row.get("title") or "").strip() or fallback["title"]
-        hook = str(model_row.get("hook") or "").strip() or fallback["hook"]
-        why = str(model_row.get("why") or "").strip() or fallback["why"]
+        # Qwen may prioritize verified candidates, but it does not author
+        # factual editorial copy. Display text always comes from source-backed
+        # headlines, era metadata and verified player records.
         try:
-            rank = max(1, min(99, int(model_row.get("rank") or index)))
+            rank = max(1, min(len(candidates), int(model_row.get("rank") or index)))
         except (TypeError, ValueError):
             rank = index
         output.append({
             "id": candidate_id,
-            "title": " ".join(title.split())[:48],
-            "hook": " ".join(hook.split())[:90],
-            "why": " ".join(why.split())[:100],
+            "title": fallback["title"],
+            "hook": fallback["hook"],
+            "why": fallback["why"],
             "rank": rank,
         })
     output.sort(key=lambda row: (row["rank"], row["id"]))
