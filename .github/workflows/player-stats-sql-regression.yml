@@ -2,8 +2,49 @@ name: player-stats-sql-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - 'docs/players_stats_transfermarkt.py'
+      - 'docs/test_players_stats_transfermarkt.py'
+      - 'docs/players_market_value_transfermarkt.py'
+      - 'docs/test_players_market_value_transfermarkt.py'
+      - 'docs/young_talent_market_watch.py'
+      - 'docs/test_young_talent_market_watch.py'
+      - 'docs/cards_honours_build.py'
+      - 'docs/test_cards_honours_build.py'
+      - 'docs/cards_tier_build.py'
+      - 'docs/test_cards_tier_build.py'
+      - 'docs/cards_photo_transfermarkt.py'
+      - 'docs/test_cards_photo_transfermarkt.py'
+      - 'docs/profile_backfill_queue.py'
+      - 'docs/test_profile_backfill_queue.py'
+      - 'docs/soccerwiki_link_refresh.py'
+      - 'docs/test_soccerwiki_link_refresh.py'
+      - 'ml/llm_finetuning/**'
   push:
-    branches: [main, fix/player-stats-cache-and-nightly-verify]
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - 'docs/players_stats_transfermarkt.py'
+      - 'docs/test_players_stats_transfermarkt.py'
+      - 'docs/players_market_value_transfermarkt.py'
+      - 'docs/test_players_market_value_transfermarkt.py'
+      - 'docs/young_talent_market_watch.py'
+      - 'docs/test_young_talent_market_watch.py'
+      - 'docs/cards_honours_build.py'
+      - 'docs/test_cards_honours_build.py'
+      - 'docs/cards_tier_build.py'
+      - 'docs/test_cards_tier_build.py'
+      - 'docs/cards_photo_transfermarkt.py'
+      - 'docs/test_cards_photo_transfermarkt.py'
+      - 'docs/profile_backfill_queue.py'
+      - 'docs/test_profile_backfill_queue.py'
+      - 'docs/soccerwiki_link_refresh.py'
+      - 'docs/test_soccerwiki_link_refresh.py'
+      - 'ml/llm_finetuning/**'
   workflow_dispatch:
 
 jobs:
