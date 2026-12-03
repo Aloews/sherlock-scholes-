@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { MatchAnalysisPanel } from '@/features/football-dynasty/MatchAnalysisPanel';
 import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarEvent, IconCoins, IconPlus, IconHourglass } from '@tabler/icons-react';
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
@@ -266,12 +267,12 @@ export function FootballDynastyScreen() {
     });
   };
 
-  const advance = (days: number) => {
+  const advance = (days: number, preferredTab?: 'club' | 'matches' | 'events' | 'dynasty' | 'squad') => {
     if (!campaign) return;
     void run('advance', async () => {
       const preserveSquadTab = activeTab === 'squad';
       await advanceGameTime(campaign.campaign.id, days);
-      await refreshSelected(campaign.campaign.id, preserveSquadTab ? 'squad' : undefined);
+      await refreshSelected(campaign.campaign.id, preferredTab ?? (preserveSquadTab ? 'squad' : undefined));
       if (preserveSquadTab) setSquad(await getSquad(campaign.campaign.id));
       await refreshCampaigns();
     });
@@ -473,25 +474,15 @@ export function FootballDynastyScreen() {
                     </table>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-brand-border bg-brand-surface p-4 sm:p-6">
-                  <div className="mb-4 text-sm font-semibold">{i18n.language.startsWith('ru') ? 'Календарь матчей' : 'Fixture calendar'}</div>
-                  <div className="space-y-2">
-                    {season.fixtures.map((fixture) => (
-                      <div key={fixture.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-bg px-3 py-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[11px] text-brand-muted">{i18n.language.startsWith('ru') ? 'Тур' : 'Matchday'} {fixture.matchday} · {new Date(fixture.match_date + 'T00:00:00Z').toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</div>
-                          <div className="mt-1 text-sm font-medium">{fixture.home_team} <span className="mx-1 text-brand-muted">{fixture.status === 'played' ? `${fixture.home_goals} : ${fixture.away_goals}` : '—'}</span> {fixture.away_team}</div>
-                        </div>
-                        <span className={`rounded-full px-2 py-1 text-[10px] ${fixture.status === 'played' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-white/5 text-brand-muted'}`}>
-                          {fixture.status === 'played' ? (i18n.language.startsWith('ru') ? 'Завершён' : 'Played') : (i18n.language.startsWith('ru') ? 'Ожидается' : 'Upcoming')}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <MatchAnalysisPanel
+                  campaignId={campaign.campaign.id}
+                  gameDate={campaign.campaign.game_date}
+                  fixtures={season.fixtures}
+                  busy={busy !== ''}
+                  onAdvanceToFixture={(days) => advance(days, 'matches')}
+                />
               </section>
             )}
-
 
             {activeTab === 'events' && (
               <section className="mb-6 rounded-2xl border border-brand-border bg-brand-surface p-4 sm:p-6">
