@@ -93,8 +93,8 @@ describe('MatchAnalysisPanel', () => {
 
     expect(await screen.findByText('Тепловая карта игрока')).toBeTruthy();
     expect(screen.getByText('Перемещения')).toBeTruthy();
-    expect(screen.getByText('Передачи')).toBeTruthy();
-    expect(screen.getByText('Отборы')).toBeTruthy();
+    expect(screen.getAllByText('Передачи').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Отборы').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Тепловая карта игрока')).toBeTruthy();
     expect(screen.getByText('Хронология действий')).toBeTruthy();
     expect(screen.getByText('Протокол матча')).toBeTruthy();
