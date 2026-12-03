@@ -52,7 +52,7 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
   const position = positionIntent(prompt);
   const countries = countryIntent(prompt);
   const category = categoryIntent(prompt);
-  const womenRequested = /футболистк|женщин[а-яё]*\\s+футбол|женск[а-яё]*\\s+футбол|women'?s football|female players?|women players?/i.test(prompt);
+  const womenRequested = /футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women'?s football|female players?|women players?/i.test(prompt);
   const countryCategories = countries
     ? (womenRequested ? ["player", "woman"] : [category ?? "player"])
     : [];
