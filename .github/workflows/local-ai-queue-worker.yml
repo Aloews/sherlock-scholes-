@@ -1,9 +1,10 @@
 name: local-ai-queue-worker
 
 on:
+  # Only explicit Qwen run branches may create push-triggered worker runs.
+  # Main commits are already covered by CI and must not supersede a queued smoke.
   push:
     branches:
-      - main
       - 'qwen-run/**'
   schedule:
     - cron: "*/5 * * * *"
@@ -13,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: local-ai-queue-worker
+  # Push smoke/worker runs cannot replace a queued scheduled/manual run, and
+  # routine main pushes do not occupy this concurrency slot at all.
+  group: local-ai-queue-worker-${{ github.event_name == 'push' && 'push' || 'worker' }}
   cancel-in-progress: false
 
 jobs:
