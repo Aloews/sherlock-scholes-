@@ -90,7 +90,7 @@ Deno.test("country-specific recovery excludes foreign and non-player cards", () 
     throw new Error("country recovery leaked a foreign player or non-player card");
   }
   const insufficient = buildVerifiedCatalogFallback(
-    savedCatalog.filter((card) => card.id !== "ru-player"),
+    savedCatalog.filter((card) => card.id !== "ru-player" && card.id !== "ru-legacy"),
     canonicalRows,
     "Добавь легенды Российской Федерации футбол",
     [],
