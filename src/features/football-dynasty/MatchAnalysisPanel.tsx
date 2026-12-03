@@ -239,9 +239,9 @@ export function MatchAnalysisPanel({
                     </div>
                   </div>
                   <div className="mt-3 flex items-center justify-between text-[11px] text-brand-muted">
-                    <span>{ru ? 'Свои ворота' : 'Own goal'}</span>
+                    <span>{ru ? 'Ворота хозяев поля' : 'Home goal'}</span>
                     <span>{ru ? `Замеров: ${heatmap.samples}` : `Samples: ${heatmap.samples}`}</span>
-                    <span>{ru ? 'Ворота соперника' : 'Opposition goal'}</span>
+                    <span>{ru ? 'Ворота гостей' : 'Away goal'}</span>
                   </div>
                 </>
               ) : (
