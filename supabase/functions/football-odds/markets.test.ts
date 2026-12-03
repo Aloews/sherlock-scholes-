@@ -1,4 +1,4 @@
-import { creditCostForRequest, normalizeRegions, parseMarkets, rowsForMarkets, rotatingMarketsForDate, type OddsEventPayload } from "./markets.ts";
+import { creditCostForRequest, normalizeRegions, parseMarkets, reservationDisposition, rowsForMarkets, rotatingMarketsForDate, type OddsEventPayload } from "./markets.ts";
 
 Deno.test("market list defaults to h2h and deduplicates explicit markets", () => {
   if (parseMarkets(undefined).join(",") !== "h2h") throw new Error("default market changed");
@@ -89,4 +89,31 @@ Deno.test("API credit cost counts unique regions and each requested market", () 
   let threw = false;
   try { creditCostForRequest(["h2h"], " , "); } catch { threw = true; }
   if (!threw) throw new Error("empty region list should fail closed");
+});
+
+
+Deno.test("a completed idempotency reservation is a successful no-op", () => {
+  if (reservationDisposition("success", 21) !== "completed") {
+    throw new Error("a successful reservation with provider events must be complete");
+  }
+  if (reservationDisposition("success", 0) !== "unavailable") {
+    throw new Error("an empty provider response must not be treated as completed");
+  }
+  if (reservationDisposition("success", null) !== "unavailable") {
+    throw new Error("a completed row without event evidence must not pass");
+  }
+});
+
+Deno.test("an in-flight reservation is not confused with a completed request", () => {
+  if (reservationDisposition("reserved", null) !== "in_progress") {
+    throw new Error("an active reservation must remain in progress");
+  }
+});
+
+Deno.test("failed, absent and unknown reservations fail closed", () => {
+  for (const status of ["failed", "cancelled", "unknown", null]) {
+    if (reservationDisposition(status, 21) !== "unavailable") {
+      throw new Error("reservation status must fail closed: " + status);
+    }
+  }
 });
