@@ -6,6 +6,7 @@ from local_content_ai_worker import (
     make_digest_summary,
     make_news_summary,
     compact_deck_catalog,
+    extract_deck_card_ids,
     parse_json_object,
     require_single_row,
     select_news_candidates,
@@ -13,6 +14,34 @@ from local_content_ai_worker import (
 
 
 class LocalContentAiWorkerTests(unittest.TestCase):
+    def test_deck_id_normalizer_accepts_known_structured_aliases_only(self):
+        allowed = {"valid-1", "valid-2", "valid-3"}
+        self.assertEqual(
+            extract_deck_card_ids(
+                {"selected_card_ids": ["valid-1", "invented", "valid-2", "valid-1"]},
+                allowed,
+            ),
+            ["valid-1", "valid-2"],
+        )
+        self.assertEqual(
+            extract_deck_card_ids(
+                {"result": {"cards": [{"id": "valid-2"}, {"card_id": "valid-3"}]}},
+                allowed,
+            ),
+            ["valid-2", "valid-3"],
+        )
+        self.assertEqual(
+            extract_deck_card_ids(
+                {"card_ids": '["valid-1","valid-3","invented"]'},
+                allowed,
+            ),
+            ["valid-1", "valid-3"],
+        )
+        self.assertEqual(
+            extract_deck_card_ids({"message": "use invented ids"}, allowed),
+            [],
+        )
+
     def test_deck_catalog_is_compact_and_prioritizes_matching_career_clubs(self):
         catalog = [
             {
