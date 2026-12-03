@@ -16,6 +16,7 @@ on:
       - 'docs/test_profile_backfill_queue.py'
       - 'docs/test_soccerwiki_link_refresh.py'
       - 'docs/test_cards_photo_transfermarkt.py'
+      - 'football_scraper/requirements.txt'
   pull_request:
     branches: [main]
     paths:
