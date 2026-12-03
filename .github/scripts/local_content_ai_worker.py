@@ -566,26 +566,29 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
         f"{'English' if language == 'en' else 'Russian'}."
     )
     model_rows: dict[str, dict[str, Any]] = {}
+    # Keep transport/model errors retryable; only malformed structured output
+    # falls back to the verified source metadata below.
+    model_response = ollama_chat(
+        system, json.dumps({"candidates": candidates}, ensure_ascii=False),
+        json_mode=True,
+        num_predict=min(2000, max(1200, len(candidates) * 100)),
+        num_ctx=8192,
+    )
     try:
-        parsed = parse_json_object(ollama_chat(
-            system, json.dumps({"candidates": candidates}, ensure_ascii=False),
-            json_mode=True,
-            num_predict=min(2000, max(1200, len(candidates) * 100)),
-            num_ctx=8192,
-        ))
-        raw_editorials = parsed.get("editorials")
-        if isinstance(raw_editorials, list):
-            allowed = {str(row["id"]) for row in candidates}
-            for row in raw_editorials:
-                if not isinstance(row, dict):
-                    continue
-                row_id = str(row.get("id") or "")
-                if row_id in allowed:
-                    model_rows[row_id] = row
-    except json.JSONDecodeError:
-        # Truncated JSON must not poison an otherwise fully verified editorial
-        # candidate set. We fall back only to source-backed candidate fields.
-        model_rows = {}
+        parsed = parse_json_object(model_response)
+    except ValueError:
+        # Truncated JSON or a non-object response must not poison an otherwise
+        # fully verified editorial candidate set.
+        parsed = {}
+    raw_editorials = parsed.get("editorials")
+    if isinstance(raw_editorials, list):
+        allowed = {str(row["id"]) for row in candidates}
+        for row in raw_editorials:
+            if not isinstance(row, dict):
+                continue
+            row_id = str(row.get("id") or "")
+            if row_id in allowed:
+                model_rows[row_id] = row
 
     output = []
     for index, candidate in enumerate(candidates, start=1):
