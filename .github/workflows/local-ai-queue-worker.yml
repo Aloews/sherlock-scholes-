@@ -30,7 +30,7 @@ jobs:
     needs: contract
     concurrency:
       group: local-ai-deck-100-smoke
-      cancel-in-progress: false
+      cancel-in-progress: true
     if: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'qwen-run/deck-smoke-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
