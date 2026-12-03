@@ -75,6 +75,27 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         self.assertNotIn("photo_url", compact[0])
         self.assertNotIn("fame", compact[0])
 
+    def test_deck_catalog_preserves_all_candidates_for_100_card_requests(self):
+        catalog = [
+            {
+                "id": f"card-{index:03d}",
+                "name": f"Player {index}",
+                "name_en": f"Player {index}",
+                "category": "player",
+                "country": "Russia",
+                "fame": 1000 - index,
+                "photo_url": "https://example.test/photo.jpg",
+            }
+            for index in range(100)
+        ]
+
+        compact = compact_deck_catalog(catalog, "Легенды России 2000-х", [], 100)
+
+        self.assertEqual(len(compact), 100)
+        self.assertEqual(len({card["id"] for card in compact}), 100)
+        self.assertEqual({card["id"] for card in compact}, {card["id"] for card in catalog})
+        self.assertTrue(all("photo_url" not in card for card in compact))
+
     def test_deck_catalog_keeps_current_cards_for_edit_requests(self):
         catalog = [
             {
@@ -335,10 +356,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
 
         def fake_ollama_chat(system, user, **kwargs):
             observed["num_predict"] = kwargs.get("num_predict")
+            observed["num_ctx"] = kwargs.get("num_ctx")
             return json.dumps({
                 "title": "Players",
                 "message": "Ready",
-                "card_ids": ["valid-1", "valid-2", "valid-3"],
+                "card_ids": [f"valid-{n}" for n in range(1, 101)],
             })
 
         try:
@@ -352,8 +374,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                     for n in range(1, 101)
                 ],
             })
-            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
-            self.assertEqual(observed["num_predict"], 1600)
+            self.assertEqual(len(result["card_ids"]), 100)
+            self.assertEqual(result["card_ids"][0], "valid-1")
+            self.assertEqual(result["card_ids"][-1], "valid-100")
+            self.assertEqual(observed["num_predict"], 2400)
+            self.assertEqual(observed["num_ctx"], 8192)
         finally:
             worker.ollama_chat = original
 
