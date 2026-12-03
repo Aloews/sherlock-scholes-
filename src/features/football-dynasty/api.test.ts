@@ -350,3 +350,43 @@ describe('setPlayerTraining', () => {
     expect(JSON.parse(init.body)).toEqual({ player_ids: ['player-1'], focus: 'balanced', intensity: 80 });
   });
 });
+
+
+describe('getFixtureMatch', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    fetchMock = vi.fn();
+    vi.stubGlobal('window', { location: { origin: 'https://test.local' } });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('loads persisted match events, spatial actions and player heatmaps through the authenticated API', async () => {
+    const report = {
+      fixture: { id: 'fixture-1', status: 'played' },
+      events: [],
+      spatial_events: [{
+        sequence: 4, minute: 12, event_type: 'pass', team_id: 'team-1', team_name: 'Home',
+        player_id: 'player-1', player_name: 'Midfielder', related_player_id: 'player-2',
+        related_player_name: 'Forward', from_x: 1200, from_y: 3400, to_x: 2400, to_y: 5100,
+      }],
+      heatmaps: [{
+        team_id: 'team-1', team_name: 'Home', player_id: 'player-1',
+        player_name: 'Midfielder', bins: Array.from({ length: 10 }, () => Array(10).fill(0)), samples: 18,
+      }],
+    };
+    fetchMock.mockResolvedValue({ ok: true, json: async () => report });
+    const { getFixtureMatch } = await import('./api');
+
+    await expect(getFixtureMatch('campaign/one', 'fixture one')).resolves.toEqual(report);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://test.local/api/v1/campaigns/campaign%2Fone/fixtures/fixture%20one');
+    expect(init.headers.get('x-tg-init-data')).toBe('signed-test-init-data');
+    expect(init.method).toBeUndefined();
+  });
+});
