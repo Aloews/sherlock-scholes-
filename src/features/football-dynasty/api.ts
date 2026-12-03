@@ -89,22 +89,22 @@ export interface MatchEventView {
   minute: number;
   event_type: string;
   team_id: string | null;
-  team_name: string | null;
+  team_name?: string | null;
   player_id: string | null;
-  player_name: string | null;
+  player_name?: string | null;
   related_player_id: string | null;
-  related_player_name: string | null;
+  related_player_name?: string | null;
 }
 export interface SpatialEventView {
   sequence: number;
   minute: number;
   event_type: 'movement' | 'pass' | 'tackle';
   team_id: string;
-  team_name: string | null;
+  team_name?: string | null;
   player_id: string;
-  player_name: string | null;
+  player_name?: string | null;
   related_player_id: string | null;
-  related_player_name: string | null;
+  related_player_name?: string | null;
   from_x: number;
   from_y: number;
   to_x: number;
@@ -112,9 +112,9 @@ export interface SpatialEventView {
 }
 export interface PlayerHeatmapView {
   team_id: string;
-  team_name: string | null;
+  team_name?: string | null;
   player_id: string;
-  player_name: string | null;
+  player_name?: string | null;
   bins: number[][];
   samples: number;
 }
@@ -213,8 +213,8 @@ export const getSeason = (campaignId: string) =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const isTextOrNull = (value: unknown): value is string | null =>
-  value === null || typeof value === 'string';
+const isTextOrNull = (value: unknown): value is string | null | undefined =>
+  value === undefined || value === null || typeof value === 'string';
 const isNonNegativeInteger = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const isPitchCoordinate = (value: unknown): value is number =>
