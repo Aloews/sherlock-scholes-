@@ -18,6 +18,20 @@ on:
       - 'docs/test_cards_photo_transfermarkt.py'
   pull_request:
     branches: [main]
+    paths:
+      - 'docs/players_stats_transfermarkt.py'
+      - 'docs/test_players_stats_transfermarkt.py'
+      - 'docs/cards_photo_from_qid.py'
+      - 'docs/cards_photo_transfermarkt.py'
+      - 'docs/cards_photo_credits.py'
+      - 'docs/profile_backfill_queue.py'
+      - 'docs/soccerwiki_link_refresh.py'
+      - 'docs/soccerwiki_players.py'
+      - 'football_scraper/tests/test_soccerwiki_player.py'
+      - 'docs/test_profile_backfill_queue.py'
+      - 'docs/test_soccerwiki_link_refresh.py'
+      - 'docs/test_cards_photo_transfermarkt.py'
+      - 'football_scraper/requirements.txt'
   schedule:
     - cron: '0 11 * * *'
     - cron: '0 3,19 * * *'
@@ -39,6 +53,7 @@ concurrency:
   # collectors share one lock with the market-value refresh pipeline.
   group: player-profile-data-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'live' || github.run_id }}
   cancel-in-progress: false
+
 
 jobs:
   tests:
