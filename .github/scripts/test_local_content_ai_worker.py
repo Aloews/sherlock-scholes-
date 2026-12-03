@@ -82,7 +82,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "name": f"Player {index}",
                 "name_en": f"Player {index}",
                 "category": "player",
-                "country": "Russia",
+                "country": "RU",
                 "fame": 1000 - index,
                 "photo_url": "https://example.test/photo.jpg",
             }
@@ -95,6 +95,67 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         self.assertEqual(len({card["id"] for card in compact}), 100)
         self.assertEqual({card["id"] for card in compact}, {card["id"] for card in catalog})
         self.assertTrue(all("photo_url" not in card for card in compact))
+
+
+
+    def test_country_intent_filters_catalog_and_fallback_to_requested_nation(self):
+        import local_content_ai_worker as worker
+
+        catalog = [
+            {"id": "ru-1", "name": "Андрей Аршавин", "category": "player", "country": "RU", "fame": 90},
+            {"id": "ru-2", "name": "Игорь Акинфеев", "category": "player", "country": "RU", "fame": 85},
+            {"id": "ru-legacy", "name": "Российская карточка старого формата", "category": "player", "country": "Россия", "fame": 80},
+            {"id": "br-1", "name": "Роналдиньо", "category": "player", "country": "BR", "fame": 100},
+            {"id": "fr-1", "name": "Зинедин Зидан", "category": "player", "country": "FR", "fame": 99},
+            {"id": "club-1", "name": "Арсенал", "category": "club", "country": None, "fame": 100},
+            {"id": "trophy-1", "name": "Кубок мира", "category": "trophy", "country": None, "fame": 100},
+        ]
+        compact = worker.compact_deck_catalog(
+            catalog,
+            "Добавь легенда Российской Федерации футбол",
+            target_card_count=20,
+        )
+        self.assertEqual({row["id"] for row in compact}, {"ru-1", "ru-2", "ru-legacy"})
+        self.assertEqual({row["country"] for row in compact}, {"RU", "Россия"})
+        self.assertEqual({row["category"] for row in compact}, {"player"})
+
+    def test_country_intent_is_not_satisfied_by_global_fallback(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                TimeoutError("local model timed out")
+            )
+            with self.assertRaisesRegex(ValueError, "not_enough_catalog_candidates"):
+                worker.make_deck({
+                    "prompt": "Легенды Российской Федерации",
+                    "language": "ru",
+                    "target_card_count": 20,
+                    "catalog": [
+                        {"id": "br-1", "name": "Ronaldinho", "category": "player", "country": "BR"},
+                        {"id": "fr-1", "name": "Zidane", "category": "player", "country": "FR"},
+                        {"id": "club-1", "name": "Arsenal", "category": "club"},
+                    ],
+                })
+        finally:
+            worker.ollama_chat = original
+
+    def test_explicit_category_and_country_filter_are_combined(self):
+        import local_content_ai_worker as worker
+
+        catalog = [
+            {"id": "ru-coach", "name": "Тренер RU", "category": "coach", "country": "RU"},
+            {"id": "ru-player", "name": "Игрок RU", "category": "player", "country": "RU"},
+            {"id": "br-coach", "name": "Coach BR", "category": "coach", "country": "BR"},
+        ]
+        compact = worker.compact_deck_catalog(
+            catalog,
+            "Российские тренеры",
+            target_card_count=20,
+        )
+        self.assertEqual([row["id"] for row in compact], ["ru-coach"])
+
 
     def test_deck_catalog_keeps_current_cards_for_edit_requests(self):
         catalog = [
@@ -395,7 +456,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "target_card_count": 100,
                 "catalog": [
                     {"id": f"valid-{n}", "name": f"Игрок {n}", "category": "player",
-                     "country": "Россия", "fame": 100 - n}
+                     "country": "RU", "fame": 100 - n}
                     for n in range(1, 101)
                 ],
             })
@@ -486,9 +547,9 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "language": "ru",
                 "target_card_count": 3,
                 "catalog": [
-                    {"id": "valid-1", "name": "Player One", "category": "player"},
-                    {"id": "valid-2", "name": "Player Two", "category": "player"},
-                    {"id": "valid-3", "name": "Player Three", "category": "player"},
+                    {"id": "valid-1", "name": "Player One", "category": "player", "country": "RU"},
+                    {"id": "valid-2", "name": "Player Two", "category": "player", "country": "RU"},
+                    {"id": "valid-3", "name": "Player Three", "category": "player", "country": "RU"},
                 ],
             })
             self.assertEqual(result["title"], "Легенды сборной России 2000-х")

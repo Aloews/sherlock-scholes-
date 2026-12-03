@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { matchesExplicitIntent, positionIntent } from "./intent.ts";
+import { categoryIntent, countryIntent, countryStorageValues, matchesExplicitIntent, positionIntent } from "./intent.ts";
 import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
 import { selectHistoricalClubPlayers } from "./historical.ts";
@@ -50,7 +50,19 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
     "commentator", "position", "woman", "derby", "trophy", "era",
   ];
   const position = positionIntent(prompt);
-  const [playersResult, clubsResult, positionResult, positionTagResult, ...otherResults] = await Promise.all([
+  const countries = countryIntent(prompt);
+  const category = categoryIntent(prompt);
+  const womenRequested = /футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women'?s football|female players?|women players?/i.test(prompt);
+  const countryCategories = countries
+    ? (womenRequested ? ["player", "woman"] : [category ?? "player"])
+    : [];
+  const countryResult = countries
+    ? supabase.from("cards").select(fields).eq("active", true)
+        .in("country", countryStorageValues(countries)).in("category", countryCategories)
+        .order("fame", { ascending: false, nullsFirst: false }).limit(1000)
+    : Promise.resolve({ data: [], error: null });
+  const [countryRows, playersRows, clubsRows, positionRows, positionTagRows, ...categoryResults] = await Promise.all([
+    countryResult,
     supabase.from("cards").select(fields).eq("active", true).eq("category", "player")
       .order("fame", { ascending: false, nullsFirst: false }).limit(250),
     supabase.from("cards").select(fields).eq("active", true).eq("category", "club")
@@ -63,11 +75,11 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
       ? supabase.from("cards").select(fields).eq("active", true).eq("category", "player")
           .overlaps("tags", position.tags).limit(300)
       : Promise.resolve({ data: [], error: null }),
-    ...nonPlayerCategories.map((category) => supabase.from("cards").select(fields)
-      .eq("active", true).eq("category", category).order("name", { ascending: true }).limit(80)),
+    ...nonPlayerCategories.map((cardCategory) => supabase.from("cards").select(fields)
+      .eq("active", true).eq("category", cardCategory).order("name", { ascending: true }).limit(80)),
   ]);
-  if (playersResult.error || clubsResult.error || positionResult.error || positionTagResult.error ||
-      otherResults.some((result) => result.error)) throw new Error("catalog_unavailable");
+  if (countryRows.error || playersRows.error || clubsRows.error || positionRows.error || positionTagRows.error ||
+      categoryResults.some((result) => result.error)) throw new Error("catalog_unavailable");
 
   const tokens = [...new Set(prompt.split(/[^\p{L}\p{N}]+/u).filter((x) => x.length >= 3))].slice(0, 8);
   let named: CardRow[] = [];
@@ -93,11 +105,14 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
 
   const byId = new Map<string, CardRow>();
   for (const row of [
-    ...(positionResult.data ?? []) as CardRow[],
-    ...(positionTagResult.data ?? []) as CardRow[],
-    ...(playersResult.data ?? []) as CardRow[],
-    ...(clubsResult.data ?? []) as CardRow[],
-    ...otherResults.flatMap((result) => (result.data ?? []) as CardRow[]),
+    // Explicit country candidates are inserted first so the saved 1,700-row
+    // allowlist cannot crowd out the requested nation with global popularity.
+    ...(countryRows.data ?? []) as CardRow[],
+    ...(positionRows.data ?? []) as CardRow[],
+    ...(positionTagRows.data ?? []) as CardRow[],
+    ...(playersRows.data ?? []) as CardRow[],
+    ...(clubsRows.data ?? []) as CardRow[],
+    ...categoryResults.flatMap((result) => (result.data ?? []) as CardRow[]),
     ...named,
     ...current,
   ]) byId.set(row.id, row);
@@ -309,7 +324,7 @@ Deno.serve(async (req: Request) => {
             return typeof id === "string" && id.length > 0 ? [id] : [];
           }))].slice(0, 100);
           if (candidateIds.length >= 3) {
-            const recoveryFields = "id,name,name_en,photo_url,category,position_ru,tags";
+            const recoveryFields = "id,name,name_en,photo_url,category,country,position_ru,tags";
             const { data: canonicalRows, error: recoveryError } = await supabase
               .from("cards")
               .select(recoveryFields)
@@ -367,11 +382,11 @@ Deno.serve(async (req: Request) => {
 
       // Re-read the canonical cards after local inference. A model can rank
       // cards; it cannot revive a disabled card or fabricate a canonical row.
-      const fields = "id,name,name_en,photo_url,category,position_ru,tags";
+      const fields = "id,name,name_en,photo_url,category,country,position_ru,tags";
       const { data: currentRows, error: cardsError } = await supabase.from("cards")
         .select(fields).eq("active", true).in("id", selectedIds);
       if (cardsError) return json({ status: "failed", error: "catalog_unavailable" }, 503);
-      type SelectedCard = Pick<CardRow, "id" | "name" | "name_en" | "photo_url" | "category" | "position_ru" | "tags">;
+      type SelectedCard = Pick<CardRow, "id" | "name" | "name_en" | "photo_url" | "category" | "country" | "position_ru" | "tags">;
       const byId = new Map<string, SelectedCard>(
         (currentRows ?? []).map((card: SelectedCard): [string, SelectedCard] => [card.id, card]),
       );
