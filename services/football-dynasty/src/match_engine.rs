@@ -334,9 +334,9 @@ pub fn simulate_player_match(
         }
 
         // Deterministic event-backed movement and possession actions.
-        for (squad, active, opposition, direction) in [
-            (home, &home_active, &away_active, 1_i32),
-            (away, &away_active, &home_active, -1_i32),
+        for (squad, active, opposition_squad, opposition, direction) in [
+            (home, &home_active, away, &away_active, 1_i32),
+            (away, &away_active, home, &home_active, -1_i32),
         ] {
             for (index, player) in active.iter().enumerate() {
                 let current = *positions.get(&player.id).unwrap_or(&crate::spatial::PitchPoint::new(5_000, 5_000));
@@ -362,7 +362,7 @@ pub fn simulate_player_match(
                         .find(|(_, point)| from.blocks_passing_lane(to, *point, 180));
                     if minute % 3 == 0 {
                         if let Some((defender, point)) = blocker {
-                            spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Tackle, team_id: squad.team_id, player_id: defender.id, related_player_id: Some(carrier.id), from: point, to: from });
+                            spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Tackle, team_id: opposition_squad.team_id, player_id: defender.id, related_player_id: Some(carrier.id), from: point, to: from });
                         } else {
                             spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Pass, team_id: squad.team_id, player_id: carrier.id, related_player_id: Some(receiver.id), from, to });
                         }
@@ -495,6 +495,78 @@ mod tests {
             assert!(event.related_player_id != event.player_id);
         }
     }
+    #[test]
+    fn spatial_telemetry_records_movement_passes_tackles_and_player_heatmaps() {
+        let (home, away) = (squad(0), squad(1000));
+        let result = simulate_player_match(
+            42,
+            Uuid::from_u128(9000),
+            &home,
+            &away,
+            MatchRules::default(),
+            &[],
+            &[],
+        ).unwrap();
+
+        let movement_count = result.spatial_events.iter()
+            .filter(|event| event.kind == SpatialEventKind::Movement).count();
+        let pass_count = result.spatial_events.iter()
+            .filter(|event| event.kind == SpatialEventKind::Pass).count();
+        let tackle_count = result.spatial_events.iter()
+            .filter(|event| event.kind == SpatialEventKind::Tackle).count();
+
+        assert!(movement_count >= 22, "every starting player should contribute at least one movement event, got {movement_count}");
+        assert!(pass_count > 0, "expected event-backed passes");
+        assert!(tackle_count > 0, "expected at least one interception/tackle");
+
+        for (index, event) in result.spatial_events.iter().enumerate() {
+            assert_eq!(event.sequence, index as u16, "spatial sequence must be contiguous");
+            for coordinate in [event.from.x, event.from.y, event.to.x, event.to.y] {
+                assert!(coordinate <= crate::spatial::PITCH_MAX);
+            }
+            match event.kind {
+                SpatialEventKind::Movement => {
+                    assert!(event.related_player_id.is_none());
+                }
+                SpatialEventKind::Pass => {
+                    assert!(event.related_player_id.is_some());
+                    if home.starting.starters.iter().any(|player| player.id == event.player_id) {
+                        assert_eq!(event.team_id, home.team_id);
+                    } else {
+                        assert_eq!(event.team_id, away.team_id);
+                    }
+                }
+                SpatialEventKind::Tackle => {
+                    let defender_is_home = home.starting.starters.iter()
+                        .chain(home.bench.iter())
+                        .any(|player| player.id == event.player_id);
+                    let attacker_is_home = event.related_player_id.is_some_and(|id|
+                        home.starting.starters.iter().chain(home.bench.iter())
+                            .any(|player| player.id == id)
+                    );
+                    assert_ne!(defender_is_home, attacker_is_home,
+                        "the tackler and dispossessed player must belong to opposing teams");
+                    assert_eq!(event.team_id, if defender_is_home { home.team_id } else { away.team_id },
+                        "a tackle belongs to the defending player's team");
+                }
+            }
+        }
+
+        for (team, squad) in [(home.team_id, &home), (away.team_id, &away)] {
+            let team_heatmaps: Vec<_> = result.heatmaps.iter()
+                .filter(|item| item.team_id == team)
+                .collect();
+            assert_eq!(team_heatmaps.len(), squad.starting.starters.len());
+            for item in team_heatmaps {
+                assert!(item.heatmap.samples > 0);
+                let recorded: u32 = item.heatmap.bins.iter().flatten().copied().sum();
+                assert_eq!(recorded, item.heatmap.samples,
+                    "heatmap sample count must match the sum of its 10x10 bins");
+                assert!(squad.starting.starters.iter().any(|player| player.id == item.player_id));
+            }
+        }
+    }
+
     #[test]
     fn legal_substitution_uses_bench_player_and_records_both_ids() {
         let (home,away)=(squad(0),squad(1000));
