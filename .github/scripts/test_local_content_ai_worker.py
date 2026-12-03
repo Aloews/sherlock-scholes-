@@ -9,6 +9,7 @@ from local_content_ai_worker import (
     make_news_summary,
     compact_deck_catalog,
     extract_deck_card_ids,
+    extract_deck_card_indices,
     parse_json_object,
     require_single_row,
     select_news_candidates,
@@ -16,6 +17,100 @@ from local_content_ai_worker import (
 
 
 class LocalContentAiWorkerTests(unittest.TestCase):
+    def test_deck_index_extractor_accepts_only_unique_in_range_integers(self):
+        self.assertEqual(
+            extract_deck_card_indices(
+                {"card_indices": [100, 1, 2, 1, 0, 101, True, "3", None]},
+                100,
+            ),
+            [100, 1, 2],
+        )
+        self.assertEqual(
+            extract_deck_card_indices(
+                {"result": {"card_indices": [3, 2, 1]}},
+                3,
+            ),
+            [3, 2, 1],
+        )
+        self.assertEqual(extract_deck_card_indices({"card_ids": ["uuid-a"]}, 10), [])
+        self.assertEqual(extract_deck_card_indices({"card_indices": [1, 2]}, 0), [])
+
+    def test_deck_model_receives_short_indexes_not_canonical_ids(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        observed = {}
+
+        def fake_ollama_chat(system, user, **kwargs):
+            observed["system"] = system
+            observed["payload"] = json.loads(user)
+            observed["kwargs"] = kwargs
+            return json.dumps({
+                "title": "Verified selection",
+                "message": "Three canonical cards",
+                "card_indices": [3, 1, 2],
+            })
+
+        catalog = [
+            {"id": "550e8400-e29b-41d4-a716-446655440001", "name": "Player One", "category": "player"},
+            {"id": "550e8400-e29b-41d4-a716-446655440002", "name": "Player Two", "category": "player"},
+            {"id": "550e8400-e29b-41d4-a716-446655440003", "name": "Player Three", "category": "player"},
+        ]
+        try:
+            worker.ollama_chat = fake_ollama_chat
+            result = make_deck({
+                "prompt": "players",
+                "language": "en",
+                "target_card_count": 3,
+                "current_card_ids": [catalog[0]["id"]],
+                "catalog": catalog,
+            })
+        finally:
+            worker.ollama_chat = original
+
+        payload = observed["payload"]
+        self.assertEqual(
+            result["card_ids"],
+            [catalog[2]["id"], catalog[0]["id"], catalog[1]["id"]],
+        )
+        self.assertEqual(result["selection_mode"], "local_qwen")
+        self.assertEqual(payload["current_card_indices"], [1])
+        self.assertNotIn("current_card_ids", payload)
+        self.assertEqual([row["index"] for row in payload["catalog"]], [1, 2, 3])
+        self.assertTrue(all("id" not in row for row in payload["catalog"]))
+        self.assertNotIn("550e8400-e29b-41d4-a716-446655440001", json.dumps(payload))
+        schema = observed["kwargs"]["json_schema"]
+        self.assertEqual(schema["properties"]["card_indices"]["items"]["minimum"], 1)
+        self.assertEqual(schema["properties"]["card_indices"]["items"]["maximum"], 3)
+        self.assertEqual(schema["properties"]["card_indices"]["minItems"], 3)
+        self.assertTrue(schema["properties"]["card_indices"]["uniqueItems"])
+        self.assertNotIn("UUIDs", observed["system"] or "")
+
+    def test_deck_duplicate_or_forged_indexes_fail_closed_to_verified_catalog(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: json.dumps({
+                "title": "Model output",
+                "message": "Bad indexes",
+                "card_indices": [1, 1, 2, 999, 0],
+            })
+            catalog = [
+                {"id": f"canonical-{index}", "name": f"Player {index}", "category": "player"}
+                for index in range(1, 5)
+            ]
+            result = make_deck({
+                "prompt": "players",
+                "language": "en",
+                "target_card_count": 4,
+                "catalog": catalog,
+            })
+            self.assertEqual(result["selection_mode"], "verified_catalog_fallback")
+            self.assertEqual(result["card_ids"], [row["id"] for row in catalog])
+        finally:
+            worker.ollama_chat = original
+
     def test_deck_id_normalizer_accepts_known_structured_aliases_only(self):
         allowed = {"valid-1", "valid-2", "valid-3"}
         self.assertEqual(
@@ -377,7 +472,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             self.assertEqual(len(result["card_ids"]), 100)
             self.assertEqual(result["card_ids"][0], "valid-1")
             self.assertEqual(result["card_ids"][-1], "valid-100")
-            self.assertEqual(observed["num_predict"], 2400)
+            self.assertEqual(observed["num_predict"], 1200)
             self.assertEqual(observed["num_ctx"], 8192)
         finally:
             worker.ollama_chat = original
