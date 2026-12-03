@@ -263,6 +263,37 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             worker.rpc = original_rpc
             worker.enqueue_job = original_enqueue
 
+    def test_worker_run_fails_closed_when_a_claimed_job_is_requeued(self):
+        import local_content_ai_worker as worker
+
+        job = {
+            "id": "test-job",
+            "kind": "smart_deck_build",
+            "payload": {},
+        }
+        claim_results = [[job], []]
+
+        def fake_rpc(name, payload):
+            if name == "claim_local_ai_job":
+                return claim_results.pop(0)
+            if name == "fail_local_ai_job":
+                return "queued"
+            self.fail(f"unexpected RPC call: {name}")
+
+        with (
+            unittest.mock.patch.object(worker, "SUPABASE_URL", "https://example.supabase.co"),
+            unittest.mock.patch.object(worker, "SUPABASE_KEY", "test-key"),
+            unittest.mock.patch.object(worker, "enqueue_digest_content", lambda: 0),
+            unittest.mock.patch.object(worker, "rpc", side_effect=fake_rpc),
+            unittest.mock.patch.object(
+                worker,
+                "process",
+                side_effect=ValueError("truncated model JSON"),
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "local_ai_job_attempts_failed=1"):
+                worker.run(max_jobs=1)
+
     def test_news_summary_rejects_empty_response(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
