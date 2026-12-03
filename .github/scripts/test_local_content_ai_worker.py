@@ -96,20 +96,46 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         # The Ollama call is patched so the test is fully offline.
         import local_content_ai_worker as worker
         original = worker.ollama_chat
-        try:
-            worker.ollama_chat = lambda *args, **kwargs: json.dumps({
+        observed = {}
+
+        def fake_ollama_chat(system, user, **kwargs):
+            observed["payload"] = json.loads(user)
+            return json.dumps({
                 "title": "Premier League",
                 "message": "Ready",
                 "card_ids": ["valid-1", "invented-id", "valid-2", "valid-1", "valid-3"],
             })
+
+        try:
+            worker.ollama_chat = fake_ollama_chat
+            catalog = [
+                {
+                    "id": f"valid-{n}",
+                    "name": f"Verified Player {n}",
+                    "category": "player",
+                    "fame": 1000 - n,
+                    "photo_url": "https://example.test/photo.jpg",
+                }
+                for n in range(1, 4)
+            ]
+            catalog.extend({
+                "id": f"fallback-{n}",
+                "name": f"Fallback Player {n}",
+                "category": "player",
+                "fame": 0,
+                "photo_url": "https://example.test/fallback.jpg",
+            } for n in range(300))
             payload = {
                 "prompt": "football players",
                 "language": "en",
                 "target_card_count": 3,
-                "catalog": [{"id": f"valid-{n}"} for n in range(1, 4)],
+                "catalog": catalog,
             }
             result = make_deck(payload)
             self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
+            model_catalog = observed["payload"]["catalog"]
+            self.assertLessEqual(len(model_catalog), 80)
+            self.assertTrue(all("photo_url" not in card and "fame" not in card for card in model_catalog))
         finally:
             worker.ollama_chat = original
 
