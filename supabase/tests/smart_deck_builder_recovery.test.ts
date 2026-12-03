@@ -1,3 +1,5 @@
+import { selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
+
 import {
   buildVerifiedCatalogFallback,
   isRecoverableDeckWorkerError,
@@ -128,6 +130,75 @@ Deno.test("failed deck recovery is limited to known timeout and truncation error
     if (isRecoverableDeckWorkerError(error)) {
       throw new Error(`unexpectedly recovered non-model-output error: ${String(error)}`);
     }
+  }
+});
+
+Deno.test("historical recovery keeps exact club and era constraints", () => {
+  const catalog = [
+    {
+      id: "real-2000s",
+      name: "Player Real 2000s",
+      category: "player",
+      fame: 95,
+      legend_career: { clubs: [{ club: "Real Madrid CF", years: "2002-2008" }] },
+    },
+    {
+      id: "barca-2000s",
+      name: "Player Barcelona 2000s",
+      category: "player",
+      fame: 100,
+      legend_career: { clubs: [{ club: "FC Barcelona", years: "2002-2008" }] },
+    },
+    {
+      id: "real-2010s",
+      name: "Player Real 2010s",
+      category: "player",
+      fame: 98,
+      legend_career: { clubs: [{ club: "Real Madrid CF", years: "2012-2018" }] },
+    },
+    {
+      id: "real-coach",
+      name: "Real Madrid Coach",
+      category: "coach",
+      fame: 99,
+      legend_career: { clubs: [{ club: "Real Madrid CF", years: "2002-2008" }] },
+    },
+  ];
+  const selected = selectHistoricalClubPlayers(
+    catalog,
+    "Real Madrid CF",
+    { start: 2000, end: 2009 },
+    100,
+  );
+  if (selected.map((card) => card.id).join(",") !== "real-2000s") {
+    throw new Error(`historical fallback ignored club/era constraints: ${selected.map((card) => card.id).join(",")}`);
+  }
+});
+
+Deno.test("historical edit fallback retains current active player cards in source order", () => {
+  const current = {
+    id: "current-player",
+    name: "Current Player",
+    category: "player",
+    fame: 20,
+    legend_career: null,
+  };
+  const catalog = [{
+    id: "historical-player",
+    name: "Historical Player",
+    category: "player",
+    fame: 90,
+    legend_career: { clubs: [{ club: "Real Madrid CF", years: "2000-2005" }] },
+  }];
+  const selected = selectHistoricalClubPlayers(
+    catalog,
+    "Real Madrid CF",
+    { start: 2000, end: 2009 },
+    3,
+    [current],
+  );
+  if (selected.map((card) => card.id).join(",") !== "current-player,historical-player") {
+    throw new Error(`historical edit fallback lost current cards: ${selected.map((card) => card.id).join(",")}`);
   }
 });
 
