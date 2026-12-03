@@ -61,7 +61,7 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
         .in("country", countries).in("category", countryCategories)
         .order("fame", { ascending: false, nullsFirst: false }).limit(1000)
     : Promise.resolve({ data: [], error: null });
-  const [playersResult, clubsResult, positionResult, positionTagResult, ...otherResults] = await Promise.all([
+  const [countryRows, playersRows, clubsRows, positionRows, positionTagRows, ...categoryResults] = await Promise.all([
     countryResult,
     supabase.from("cards").select(fields).eq("active", true).eq("category", "player")
       .order("fame", { ascending: false, nullsFirst: false }).limit(250),
@@ -75,11 +75,9 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
       ? supabase.from("cards").select(fields).eq("active", true).eq("category", "player")
           .overlaps("tags", position.tags).limit(300)
       : Promise.resolve({ data: [], error: null }),
-    ...nonPlayerCategories.map((category) => supabase.from("cards").select(fields)
-      .eq("active", true).eq("category", category).order("name", { ascending: true }).limit(80)),
+    ...nonPlayerCategories.map((cardCategory) => supabase.from("cards").select(fields)
+      .eq("active", true).eq("category", cardCategory).order("name", { ascending: true }).limit(80)),
   ]);
-  const [countryRows, playersRows, clubsRows, positionRows, positionTagRows, ...categoryResults] =
-    [playersResult, clubsResult, positionResult, positionTagResult, ...otherResults];
   if (countryRows.error || playersRows.error || clubsRows.error || positionRows.error || positionTagRows.error ||
       categoryResults.some((result) => result.error)) throw new Error("catalog_unavailable");
 
