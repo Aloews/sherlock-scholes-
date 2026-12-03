@@ -119,3 +119,33 @@ jobs:
       - name: Preserve local model diagnostics on failure
         if: failure()
         run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
+
+  watch:
+    if: always()
+    needs: [contract, deck_100_smoke, process]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require contract and expected smoke/processing outcomes
+        env:
+          CONTRACT_RESULT: ${{ needs.contract.result }}
+          DECK_SMOKE_RESULT: ${{ needs.deck_100_smoke.result }}
+          PROCESS_RESULT: ${{ needs.process.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          test "$CONTRACT_RESULT" = "success"
+          case "$EVENT_NAME:$REF_NAME" in
+            push:main)
+              test "$DECK_SMOKE_RESULT" = "skipped"
+              test "$PROCESS_RESULT" = "skipped"
+              ;;
+            push:qwen-run/deck-smoke-*)
+              test "$DECK_SMOKE_RESULT" = "success"
+              test "$PROCESS_RESULT" = "skipped"
+              ;;
+            *)
+              test "$DECK_SMOKE_RESULT" = "skipped"
+              test "$PROCESS_RESULT" = "success"
+              ;;
+          esac
