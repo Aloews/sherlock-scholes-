@@ -350,3 +350,94 @@ describe('setPlayerTraining', () => {
     expect(JSON.parse(init.body)).toEqual({ player_ids: ['player-1'], focus: 'balanced', intensity: 80 });
   });
 });
+
+
+describe('getFixtureMatch', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    fetchMock = vi.fn();
+    vi.stubGlobal('window', { location: { origin: 'https://test.local' } });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const validReport = () => {
+    const bins = Array.from({ length: 10 }, () => Array<number>(10).fill(0));
+    bins[4][5] = 1;
+    return {
+      fixture: {
+        id: 'fixture-1', season_year: 2046, matchday: 1, match_date: '2046-01-06',
+        home_team: 'Northbridge United', away_team: 'Riverside FC', status: 'played',
+        home_goals: 2, away_goals: 1,
+      },
+      events: [{
+        sequence: 0, minute: 12, event_type: 'goal',
+        team_id: 'team-1', team_name: 'Northbridge United',
+        player_id: 'player-1', player_name: 'Alex Forward',
+        related_player_id: null, related_player_name: null,
+      }],
+      spatial_events: [{
+        sequence: 0, minute: 1, event_type: 'movement',
+        team_id: 'team-1', team_name: 'Northbridge United',
+        player_id: 'player-1', player_name: 'Alex Forward',
+        related_player_id: null, related_player_name: null,
+        from_x: 5000, from_y: 7000, to_x: 5100, to_y: 7200,
+      }],
+      heatmaps: [{
+        team_id: 'team-1', team_name: 'Northbridge United',
+        player_id: 'player-1', player_name: 'Alex Forward',
+        bins, samples: 1,
+      }],
+    };
+  };
+
+  it('loads the owner-scoped fixture report with real spatial events and 10x10 heatmaps', async () => {
+    const report = validReport();
+    fetchMock.mockResolvedValue({ ok: true, json: async () => report });
+    const { getFixtureMatch } = await import('./api');
+
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).resolves.toEqual(report);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://test.local/api/v1/campaigns/campaign-1/fixtures/fixture-1');
+    expect(init.headers.get('x-tg-init-data')).toBe('signed-test-init-data');
+  });
+
+  it('accepts the previous spatial report shape while backend labels roll out', async () => {
+    const report = validReport();
+    delete report.spatial_events[0].team_name;
+    delete report.spatial_events[0].player_name;
+    delete report.heatmaps[0].team_name;
+    delete report.heatmaps[0].player_name;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => report });
+    const { getFixtureMatch } = await import('./api');
+
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).resolves.toEqual(report);
+  });
+
+  it('rejects out-of-pitch coordinates instead of passing corrupt data to the pitch renderer', async () => {
+    const report = validReport();
+    report.spatial_events[0].to_x = 10001;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => report });
+    const { getFixtureMatch } = await import('./api');
+
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).rejects.toThrow('invalid_fixture_match_response');
+  });
+
+  it('rejects malformed heatmap dimensions and mismatched sample totals', async () => {
+    const malformedBins = validReport();
+    malformedBins.heatmaps[0].bins = [[1]];
+    fetchMock.mockResolvedValue({ ok: true, json: async () => malformedBins });
+    const { getFixtureMatch } = await import('./api');
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).rejects.toThrow('invalid_fixture_match_response');
+
+    const mismatch = validReport();
+    mismatch.heatmaps[0].samples = 2;
+    fetchMock.mockResolvedValue({ ok: true, json: async () => mismatch });
+    await expect(getFixtureMatch('campaign-1', 'fixture-1')).rejects.toThrow('invalid_fixture_match_response');
+  });
+});
