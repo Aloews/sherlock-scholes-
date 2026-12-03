@@ -112,7 +112,7 @@ The Rust engine should borrow design principles, not proprietary code, assets or
 ### Delivery layers
 
 1. **Player execution model (active):** effective attributes depend on fatigue and morale; pressing has a measurable physical cost. Keep integer arithmetic and deterministic seeds.
-2. **Spatial primitives (implemented foundation):** normalized 0–10,000 pitch coordinates, bounded deterministic movement, nine tactical zones, distance calculations and event-count heatmaps. These are pure domain primitives; player coordinates and match-event persistence are the next integration step.
+2. **Spatial primitives and first match-event pipeline (engine/storage implemented):** normalized 0–10,000 pitch coordinates, bounded deterministic player movement, passing-lane intersection and 10×10 heatmaps are now used by the match engine. Spatial events and player heatmaps are persisted with each simulated fixture and returned by the owner-scoped fixture report endpoint. PR #478 adds the player-facing report panel; this is not yet a production release. The current model is deterministic first-pass geometry, not realistic continuous ball/possession tracking.
 3. **Tactical state machine:** in-possession, transition, pressing, settled defence and counter-attack phases; manager changes at half-time or from match events; opponent adaptation with bounded decision intervals.
 4. **Spatial match model:** pitch zones, player occupancy, passing lanes, pressure, carries and shot locations. Persist compact event coordinates; derive heatmaps/action zones from event streams.
 5. **Persistent world simulation:** autonomous rival clubs, squad rotation, training, contracts, scouting, transfers, injuries, finances and reputation. Use deterministic daily ticks and idempotent outbox events.
@@ -124,7 +124,7 @@ The Rust engine should borrow design principles, not proprietary code, assets or
 - Fatigue and morale alter effective player execution monotonically within bounded limits.
 - Pressing intensity changes stamina cost and has tactical upside/downside.
 - Tactical changes alter event distributions and opponent response, not just labels.
-- Spatial data reconciles with shots, passes, carries and player minutes.
+- Persisted spatial data reconciles with player movement, completed pass/interception events, player identities and heatmap sample totals; higher-fidelity ball/possession and shot-location reconciliation remains a separate acceptance milestone.
 - Background club decisions are deterministic, idempotent and survive restart.
 - LOD and full simulation produce consistent final league tables under the same rules.
 - Replay of the same seed and match identity produces byte-equivalent event sequences.
