@@ -442,7 +442,9 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "explicit category, country, club, era and position constraints. For an "
         "edit request, start with current_card_ids and apply the requested change; "
         "for a new deck, do not keep current cards automatically. Return JSON only "
-        "with title, message and card_ids. card_ids must contain between 3 and "
+        "with title, message and card_ids. Keep title under 70 characters and "
+        "message under 120 characters. Return only compact JSON with no markdown "
+        "or explanations. card_ids must contain between 3 and "
         f"{target} unique exact IDs. Write title and message in "
         f"{'English' if payload.get('language') == 'en' else 'Russian'}."
     )
@@ -454,7 +456,7 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     }, ensure_ascii=False)
     parsed = parse_json_object(ollama_chat(
         system, user, json_mode=True,
-        num_predict=min(600, max(400, target * 12)),
+        num_predict=min(1600, max(900, target * 20)),
         num_ctx=4096,
     ))
     selected = extract_deck_card_ids(parsed, allowed)
