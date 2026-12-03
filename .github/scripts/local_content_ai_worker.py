@@ -143,7 +143,7 @@ def enqueue_digest_content() -> int:
 
 
 def ollama_chat(system: str, user: str, *, json_mode: bool = False,
-                num_predict: int = 700) -> str:
+                num_predict: int = 700, num_ctx: int = 8192) -> str:
     payload: dict[str, Any] = {
         "model": MODEL,
         "stream": False,
@@ -153,7 +153,7 @@ def ollama_chat(system: str, user: str, *, json_mode: bool = False,
         ],
         "options": {
             "temperature": 0.1,
-            "num_ctx": 8192,
+            "num_ctx": max(2048, min(8192, int(num_ctx))),
             "num_predict": num_predict,
         },
     }
@@ -269,7 +269,7 @@ def compact_deck_catalog(
         return []
 
     target = max(3, min(100, int(target_card_count or 20)))
-    limit = min(160, max(80, target * 4))
+    limit = min(64, max(32, target * 2))
     current = {
         str(value).strip()
         for value in (current_card_ids or [])
@@ -411,7 +411,9 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "catalog": catalog,
     }, ensure_ascii=False)
     parsed = parse_json_object(ollama_chat(
-        system, user, json_mode=True, num_predict=min(2500, max(800, target * 20))
+        system, user, json_mode=True,
+        num_predict=min(600, max(400, target * 12)),
+        num_ctx=4096,
     ))
     raw_ids = parsed.get("card_ids")
     if not isinstance(raw_ids, list):
