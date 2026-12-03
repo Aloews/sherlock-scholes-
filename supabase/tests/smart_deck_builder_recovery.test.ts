@@ -207,14 +207,21 @@ Deno.test("historical recovery keeps exact club and era constraints", () => {
 });
 
 Deno.test("historical edit fallback retains current active player cards in source order", () => {
-  const current = {
+  type TestHistoricalCard = {
+    id: string;
+    name: string;
+    category: string;
+    fame: number;
+    legend_career: { clubs: Array<{ club: string; years: string }> } | null;
+  };
+  const current: TestHistoricalCard = {
     id: "current-player",
     name: "Current Player",
     category: "player",
     fame: 20,
     legend_career: null,
   };
-  const catalog = [{
+  const catalog: TestHistoricalCard[] = [{
     id: "historical-player",
     name: "Historical Player",
     category: "player",
