@@ -30,7 +30,7 @@ function eventLabel(event: SpatialEventView, ru: boolean): string {
   return ru ? 'Отбор' : 'Tackle';
 }
 
-function shortName(value: string | null, fallback: string): string {
+function shortName(value: string | null | undefined, fallback: string): string {
   return value?.trim() || fallback.slice(0, 8);
 }
 
