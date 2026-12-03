@@ -559,5 +559,42 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             worker.ollama_chat = original
 
 
+    def test_ollama_chat_passes_bounded_repeat_penalty_to_local_runtime(self):
+        import local_content_ai_worker as worker
+
+        with patch.object(
+            worker,
+            "request_json",
+            return_value={"message": {"content": "verified response"}},
+        ) as request:
+            result = worker.ollama_chat(
+                "system",
+                "user",
+                json_mode=True,
+                num_predict=321,
+                num_ctx=12_000,
+                repeat_penalty=1.15,
+            )
+
+        self.assertEqual(result, "verified response")
+        payload = request.call_args.args[1]
+        self.assertEqual(payload["options"]["repeat_penalty"], 1.15)
+        self.assertEqual(payload["options"]["num_predict"], 321)
+        self.assertEqual(payload["options"]["num_ctx"], 8192)
+        self.assertEqual(payload["format"], "json")
+
+    def test_ollama_chat_rejects_unsafe_repeat_penalty_before_request(self):
+        import local_content_ai_worker as worker
+
+        with patch.object(worker, "request_json") as request:
+            for penalty in (0.99, 2.01):
+                with self.subTest(penalty=penalty):
+                    with self.assertRaisesRegex(
+                        ValueError, "invalid_local_model_repeat_penalty"
+                    ):
+                        worker.ollama_chat("system", "user", repeat_penalty=penalty)
+        request.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
