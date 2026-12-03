@@ -97,3 +97,13 @@ jobs:
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/football_dynasty_owner_rls.test.sql
       - name: Compile release binary
         run: cargo build --release
+
+      # Export the exact Cargo resolution exercised by Clippy/tests/release.
+      # The Vercel container consumes this committed lockfile with --locked.
+      - name: Export resolved Football Dynasty Cargo.lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: football-dynasty-cargo-lock
+          path: services/football-dynasty/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
