@@ -30,7 +30,7 @@ jobs:
 
   process:
     needs: contract
-    if: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[run-qwen-smoke]') }}
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
