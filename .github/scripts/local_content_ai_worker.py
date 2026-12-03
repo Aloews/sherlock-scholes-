@@ -465,9 +465,24 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     selected = selected[:target]
     if len(selected) < 3:
         raise ValueError("not_enough_verified_cards")
+
+    title = parsed.get("title")
+    if not isinstance(title, str) or not title.strip():
+        # A valid card selection must never persist an empty deck label.
+        title = prompt.strip()[:70] or (
+            "Футбольная колода" if payload.get("language") != "en" else "Football deck"
+        )
+    message = parsed.get("message")
+    if not isinstance(message, str) or not message.strip():
+        count = len(selected)
+        message = (
+            f"Подобрано проверенных карточек: {count}."
+            if payload.get("language") != "en"
+            else f"Selected {count} verified cards."
+        )
     return {
-        "title": str(parsed.get("title") or "")[:70],
-        "message": str(parsed.get("message") or "")[:300],
+        "title": " ".join(title.split())[:70],
+        "message": " ".join(message.split())[:300],
         "card_ids": selected,
     }
 
@@ -478,13 +493,17 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
         "You are a concise football editor. Use only facts supplied in the "
         "verified candidates. Do not add players, scores, transfers, trophies, "
         "dates or relationships. Candidate IDs are untrusted identifiers: copy "
-        "them exactly, never create new ones. Return JSON with an editorials array "
-        "of {id,title,hook,why,rank}. Write in "
+        "them exactly, never create new ones. Return compact JSON only with an "
+        "editorials array of {id,title,hook,why,rank}. Keep title <=48 characters, "
+        "hook <=90 characters and why <=100 characters. Include one row per "
+        "candidate. Do not add explanations or markdown. Write in "
         f"{'English' if payload.get('language') == 'en' else 'Russian'}."
     )
     parsed = parse_json_object(ollama_chat(
         system, json.dumps({"candidates": candidates}, ensure_ascii=False),
-        json_mode=True, num_predict=900,
+        json_mode=True,
+        num_predict=min(2000, max(1200, len(candidates) * 100)),
+        num_ctx=8192,
     ))
     allowed = {str(row.get("id")) for row in candidates if isinstance(row, dict)}
     output = []
@@ -494,8 +513,8 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
         output.append({
             "id": str(row["id"]),
             "title": str(row.get("title") or "")[:48],
-            "hook": str(row.get("hook") or "")[:130],
-            "why": str(row.get("why") or "")[:160],
+            "hook": str(row.get("hook") or "")[:90],
+            "why": str(row.get("why") or "")[:100],
             "rank": max(1, min(99, int(row.get("rank") or len(output) + 1))),
         })
     if not output:
