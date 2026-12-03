@@ -84,7 +84,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         self.assertEqual(schema["properties"]["card_indices"]["items"]["maximum"], 3)
         self.assertEqual(schema["properties"]["card_indices"]["minItems"], 3)
         self.assertTrue(schema["properties"]["card_indices"]["uniqueItems"])
-        self.assertNotIn("UUIDs", observed["system"] or "")
+        self.assertIn("Do not return UUIDs", observed["system"] or "")
 
     def test_deck_duplicate_or_forged_indexes_fail_closed_to_verified_catalog(self):
         import local_content_ai_worker as worker
