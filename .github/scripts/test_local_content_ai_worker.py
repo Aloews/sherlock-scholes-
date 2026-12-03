@@ -5,6 +5,7 @@ from local_content_ai_worker import (
     make_deck,
     make_digest_summary,
     make_news_summary,
+    compact_deck_catalog,
     parse_json_object,
     require_single_row,
     select_news_candidates,
@@ -12,6 +13,61 @@ from local_content_ai_worker import (
 
 
 class LocalContentAiWorkerTests(unittest.TestCase):
+    def test_deck_catalog_is_compact_and_prioritizes_matching_career_clubs(self):
+        catalog = [
+            {
+                "id": f"popular-{index}",
+                "name": f"Popular Player {index}",
+                "name_en": f"Popular Player {index}",
+                "category": "player",
+                "fame": 1000 - index,
+                "photo_url": "https://example.test/photo.jpg",
+                "legend_career": {"clubs": [{"club": "Unrelated FC", "years": "2000-2001"}]},
+            }
+            for index in range(300)
+        ]
+        catalog.append({
+            "id": "real-career-player",
+            "name": "Игрок Реала",
+            "name_en": "Madrid Player",
+            "category": "player",
+            "fame": 1,
+            "photo_url": "https://example.test/private-photo.jpg",
+            "legend_career": {"clubs": [{"club": "Real Madrid", "years": "2010-2018"}]},
+        })
+
+        compact = compact_deck_catalog(catalog, "Легенды Реала", [], 20)
+
+        self.assertLessEqual(len(compact), 80)
+        self.assertEqual(compact[0]["id"], "real-career-player")
+        self.assertIn("Real Madrid (2010-2018)", compact[0]["clubs"])
+        self.assertNotIn("photo_url", compact[0])
+        self.assertNotIn("fame", compact[0])
+
+    def test_deck_catalog_keeps_current_cards_for_edit_requests(self):
+        catalog = [
+            {
+                "id": f"popular-{index}",
+                "name": f"Popular Player {index}",
+                "category": "player",
+                "fame": 1000 - index,
+            }
+            for index in range(200)
+        ]
+        catalog.append({
+            "id": "current-low-rank",
+            "name": "Current Player",
+            "category": "player",
+            "fame": 0,
+        })
+
+        compact = compact_deck_catalog(
+            catalog, "players", ["current-low-rank"], target_card_count=20
+        )
+
+        self.assertLessEqual(len(compact), 80)
+        self.assertEqual(compact[0]["id"], "current-low-rank")
+
     def test_parse_json_object_accepts_fenced_json(self):
         self.assertEqual(parse_json_object('```json\n{"card_ids":["a"]}\n```'), {"card_ids": ["a"]})
 
