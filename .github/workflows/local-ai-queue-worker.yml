@@ -38,7 +38,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       LOCAL_AI_MODEL: qwen2.5:3b
-      LOCAL_AI_MAX_JOBS: "4"
+      LOCAL_AI_MAX_JOBS: ${{ startsWith(github.ref_name, 'qwen-run/editorial-') && '1' || '4' }}
       LOCAL_AI_TIMEOUT_SECONDS: "240"
       OLLAMA_HOST: http://127.0.0.1:11434
       OLLAMA_MODELS: /tmp/ollama-models
