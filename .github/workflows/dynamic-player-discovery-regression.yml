@@ -2,8 +2,19 @@ name: dynamic-player-discovery-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261018143317_dynamic_player_discovery.sql'
+      - 'supabase/tests/dynamic_player_discovery_test_setup.sql'
+      - 'supabase/tests/dynamic_player_discovery.test.sql'
+      - 'supabase/functions/smart-deck-builder/**'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261018143317_dynamic_player_discovery.sql'
+      - 'supabase/tests/dynamic_player_discovery_test_setup.sql'
+      - 'supabase/tests/dynamic_player_discovery.test.sql'
+      - 'supabase/functions/smart-deck-builder/**'
   workflow_dispatch:
 
 jobs:
