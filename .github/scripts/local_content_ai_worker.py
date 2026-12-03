@@ -376,6 +376,48 @@ def compact_deck_catalog(
     return [row[4] for row in ranked[:limit]]
 
 
+def extract_deck_card_ids(parsed: dict[str, Any], allowed_ids: set[str]) -> list[str]:
+    """Accept common structured-output aliases while keeping an exact catalog allowlist."""
+    candidates: Any = None
+    containers: list[Any] = [parsed]
+    for key in ("result", "data", "deck", "selection"):
+        value = parsed.get(key)
+        if isinstance(value, dict):
+            containers.append(value)
+
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+        for key in ("card_ids", "selected_card_ids", "selected_ids", "ids", "cards", "players"):
+            value = container.get(key)
+            if value is not None:
+                candidates = value
+                break
+        if candidates is not None:
+            break
+
+    if isinstance(candidates, str):
+        try:
+            candidates = json.loads(candidates)
+        except (TypeError, ValueError):
+            # A single exact ID is acceptable; arbitrary prose is not.
+            candidates = [candidates.strip()] if candidates.strip() in allowed_ids else []
+
+    if not isinstance(candidates, list):
+        return []
+
+    selected: list[str] = []
+    for item in candidates:
+        if isinstance(item, dict):
+            item = item.get("id") or item.get("card_id")
+        if not isinstance(item, (str, int)):
+            continue
+        value = str(item).strip()
+        if value in allowed_ids and value not in selected:
+            selected.append(value)
+    return selected
+
+
 def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     raw_catalog = payload.get("catalog")
     if not isinstance(raw_catalog, list) or len(raw_catalog) < 3:
@@ -415,16 +457,10 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         num_predict=min(600, max(400, target * 12)),
         num_ctx=4096,
     ))
-    raw_ids = parsed.get("card_ids")
-    if not isinstance(raw_ids, list):
-        raise ValueError("invalid_card_ids")
-    selected = []
-    for value in raw_ids:
-        value = str(value)
-        if value in allowed and value not in selected:
-            selected.append(value)
-        if len(selected) >= target:
-            break
+    selected = extract_deck_card_ids(parsed, allowed)
+    if len(selected) < 3:
+        raise ValueError("not_enough_verified_card_ids")
+    selected = selected[:target]
     if len(selected) < 3:
         raise ValueError("not_enough_verified_cards")
     return {
