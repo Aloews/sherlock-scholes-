@@ -379,6 +379,14 @@ jobs:
           expected_starters="$(node -e "process.stdout.write(require(process.env.STATE_FILE).starterIds.sort().join(','))")"
           expected_substitutes="$(node -e "process.stdout.write(require(process.env.STATE_FILE).substituteIds.sort().join(','))")"
           expected_score="$(node -e "const s=require(process.env.STATE_FILE);process.stdout.write(s.matchScore.home+':'+s.matchScore.away)")"
+          expected_match_events="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.events))")"
+          expected_spatial_events="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.spatialEvents))")"
+          expected_movements="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.movements))")"
+          expected_passes="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.passes))")"
+          expected_tackles="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.tackles))")"
+          expected_heatmaps="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.heatmapRows))")"
+          expected_heatmap_samples="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchTelemetry.heatmapSamples))")"
+          matchday_advance_ms="$(node -e "process.stdout.write(String(require(process.env.STATE_FILE).matchdayAdvanceMs))")"
           expected_players="$(node -e "const s=require(process.env.STATE_FILE);process.stdout.write(s.players.map(p=>[p.id,p.pace,p.shooting,p.passing,p.defending,p.physical,p.goalkeeping,p.stamina,p.fatigue,p.morale,p.training_focus??'NULL',p.training_intensity??'NULL'].join(':')).sort().join(','))")"
 
           plans="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_plans WHERE campaign_id = '$campaign_id'")"
@@ -396,7 +404,11 @@ jobs:
           full_time_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND event_type='full_time'")"
           match_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
           spatial_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_spatial_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+          movement_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_spatial_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND event_type='movement'")"
+          pass_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_spatial_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND event_type='pass'")"
+          tackle_events="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_spatial_events WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id' AND event_type='tackle'")"
           heatmaps="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.match_player_heatmaps WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
+          heatmap_samples="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(sum(samples),0) FROM fd.match_player_heatmaps WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
           player_stats="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_match_stats WHERE campaign_id = '$campaign_id' AND fixture_id = '$fixture_id'")"
 
           training_log="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id'")"
@@ -405,7 +417,7 @@ jobs:
           today_individual_logs="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM fd.player_training_log WHERE campaign_id = '$campaign_id' AND game_date = '$date_after'::date AND player_id='$individual_player_id' AND focus='finishing' AND intensity=60")"
           persisted_players="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT COALESCE(string_agg(concat_ws(':',p.id::text,p.pace::text,p.shooting::text,p.passing::text,p.defending::text,p.physical::text,p.goalkeeping::text,p.stamina::text,p.fatigue::text,p.morale::text,COALESCE(plan.focus,'NULL'),COALESCE(plan.intensity::text,'NULL')), ',' ORDER BY p.id::text),'') FROM fd.players p LEFT JOIN fd.player_training_plans plan ON plan.campaign_id=p.campaign_id AND plan.player_id=p.id WHERE p.campaign_id='$campaign_id' AND p.team_id=(SELECT id FROM fd.teams WHERE campaign_id='$campaign_id' AND is_player_controlled)")"
 
-          echo "training_plans=$plans team_passing=$team_plans individual_finishing=$individual_plan lineup_rows=$lineup wrong_formation=$wrong_formation training_log_rows=$training_log date=$campaign_date match_score=$persisted_score full_time=$full_time_events match_events=$match_events spatial_events=$spatial_events heatmaps=$heatmaps player_stats=$player_stats"
+          echo "training_plans=$plans team_passing=$team_plans individual_finishing=$individual_plan lineup_rows=$lineup wrong_formation=$wrong_formation training_log_rows=$training_log date=$campaign_date match_score=$persisted_score matchday_advance_ms=$matchday_advance_ms full_time=$full_time_events match_events=$match_events spatial_events=$spatial_events movements=$movement_events passes=$pass_events tackles=$tackle_events heatmaps=$heatmaps heatmap_samples=$heatmap_samples player_stats=$player_stats"
           test "$plans" -eq 19
           test "$team_plans" -eq 18
           test "$individual_plan" -eq 1
@@ -416,9 +428,14 @@ jobs:
           test "$campaign_date" = "$date_after"
           test "$persisted_score" = "$expected_score"
           test "$full_time_events" -eq 1
-          test "$match_events" -gt 0
-          test "$spatial_events" -gt 0
-          test "$heatmaps" -gt 0
+          test "$match_events" -eq "$expected_match_events"
+          test "$spatial_events" -eq "$expected_spatial_events"
+          test "$movement_events" -eq "$expected_movements"
+          test "$pass_events" -eq "$expected_passes"
+          test "$tackle_events" -eq "$expected_tackles"
+          test "$heatmaps" -eq "$expected_heatmaps"
+          test "$heatmap_samples" -eq "$expected_heatmap_samples"
+          test "$matchday_advance_ms" -lt 30000
           test "$player_stats" -gt 0
           test "$training_log" -eq 38
           test "$today_logs" -eq 19
