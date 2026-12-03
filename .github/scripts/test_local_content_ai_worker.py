@@ -82,7 +82,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "name": f"Player {index}",
                 "name_en": f"Player {index}",
                 "category": "player",
-                "country": "Russia",
+                "country": "RU",
                 "fame": 1000 - index,
                 "photo_url": "https://example.test/photo.jpg",
             }
@@ -455,7 +455,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "target_card_count": 100,
                 "catalog": [
                     {"id": f"valid-{n}", "name": f"Игрок {n}", "category": "player",
-                     "country": "Россия", "fame": 100 - n}
+                     "country": "RU", "fame": 100 - n}
                     for n in range(1, 101)
                 ],
             })
