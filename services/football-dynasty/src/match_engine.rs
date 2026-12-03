@@ -485,6 +485,40 @@ mod tests {
         }, bench }
     }
     #[test]
+    fn spatial_actions_are_attributed_to_the_player_and_their_actual_team() {
+        let (home, away) = (squad(0), squad(1000));
+        let result = simulate_player_match(
+            42, Uuid::from_u128(9000), &home, &away, MatchRules::default(), &[], &[],
+        ).unwrap();
+        let team_for_player = |id: Uuid| {
+            if id.as_u128() < 1000 { home.team_id } else { away.team_id }
+        };
+
+        assert!(result.spatial_events.iter().any(|event| event.kind == SpatialEventKind::Movement));
+        assert!(result.spatial_events.iter().any(|event| {
+            matches!(event.kind, SpatialEventKind::Pass | SpatialEventKind::Tackle)
+        }));
+        assert!(!result.heatmaps.is_empty());
+
+        for event in &result.spatial_events {
+            match event.kind {
+                SpatialEventKind::Movement | SpatialEventKind::Pass => {
+                    assert_eq!(event.team_id, team_for_player(event.player_id));
+                    if event.kind == SpatialEventKind::Pass {
+                        assert_eq!(event.related_player_id.map(team_for_player), Some(event.team_id));
+                    }
+                }
+                SpatialEventKind::Tackle => {
+                    let carrier_team = event.related_player_id.map(team_for_player)
+                        .expect("a tackle identifies the dispossessed player");
+                    assert_ne!(carrier_team, team_for_player(event.player_id));
+                    assert_eq!(event.team_id, team_for_player(event.player_id));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn player_match_replays_with_goal_attribution() {
         let (home,away)=(squad(0),squad(1000));
         let a=simulate_player_match(42,Uuid::from_u128(9000),&home,&away,MatchRules::default(),&[],&[]).unwrap();
