@@ -190,7 +190,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             model_catalog = observed["payload"]["catalog"]
             self.assertLessEqual(len(model_catalog), 64)
             self.assertTrue(all("photo_url" not in card and "fame" not in card for card in model_catalog))
-            self.assertEqual(observed["num_ctx"], 4096)
+            self.assertEqual(observed["num_ctx"], 8192)
             self.assertEqual(observed["num_predict"], 900)
         finally:
             worker.ollama_chat = original
@@ -379,6 +379,95 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             self.assertEqual(result["card_ids"][-1], "valid-100")
             self.assertEqual(observed["num_predict"], 2400)
             self.assertEqual(observed["num_ctx"], 8192)
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_uses_only_verified_catalog_ids_when_qwen_times_out(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                TimeoutError("local model timed out")
+            )
+            result = make_deck({
+                "prompt": "Легенды сборной России 2000-х",
+                "language": "ru",
+                "target_card_count": 100,
+                "catalog": [
+                    {"id": f"valid-{n}", "name": f"Игрок {n}", "category": "player",
+                     "country": "Россия", "fame": 100 - n}
+                    for n in range(1, 101)
+                ],
+            })
+            self.assertEqual(result["selection_mode"], "verified_catalog_fallback")
+            self.assertEqual(len(result["card_ids"]), 100)
+            self.assertTrue(all(card_id.startswith("valid-") for card_id in result["card_ids"]))
+            self.assertIn("проверь соответствие запросу", result["message"])
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_uses_verified_catalog_ids_when_qwen_json_is_truncated(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: '{"card_ids":["invented"'
+            result = make_deck({
+                "prompt": "players",
+                "language": "en",
+                "target_card_count": 4,
+                "catalog": [
+                    {"id": f"valid-{n}", "name": f"Player {n}", "category": "player", "fame": 100 - n}
+                    for n in range(1, 7)
+                ],
+            })
+            self.assertEqual(result["selection_mode"], "verified_catalog_fallback")
+            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3", "valid-4"])
+            self.assertIn("verified catalogue", result["message"])
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_does_not_hide_non_timeout_transport_errors_with_fallback(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                RuntimeError("local_model_unavailable")
+            )
+            with self.assertRaisesRegex(RuntimeError, "local_model_unavailable"):
+                make_deck({
+                    "prompt": "players",
+                    "language": "en",
+                    "catalog": [
+                        {"id": "valid-1", "name": "Player One", "category": "player"},
+                        {"id": "valid-2", "name": "Player Two", "category": "player"},
+                        {"id": "valid-3", "name": "Player Three", "category": "player"},
+                    ],
+                })
+        finally:
+            worker.ollama_chat = original
+
+    def test_editorial_uses_verified_fallback_when_qwen_times_out(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                TimeoutError("local model timed out")
+            )
+            result = make_editorial({
+                "language": "ru",
+                "candidates": [{
+                    "id": "smart-news-pulse",
+                    "family": "news",
+                    "players": ["Микель Артета"],
+                    "verified_headlines": [{
+                        "title": "Тренер Арсенала высказался перед матчем",
+                        "source": "Чемпионат",
+                    }],
+                }],
+            })
+            self.assertEqual(result["editorials"][0]["id"], "smart-news-pulse")
+            self.assertEqual(result["editorials"][0]["hook"], "Тренер Арсенала высказался перед матчем")
+            self.assertEqual(result["editorials"][0]["rank"], 1)
         finally:
             worker.ollama_chat = original
 
