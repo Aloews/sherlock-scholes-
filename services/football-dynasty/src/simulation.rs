@@ -1564,49 +1564,114 @@ pub async fn advance_time(
             .bind(away_goals)
             .execute(&mut *tx)
             .await?;
-            for spatial in &result.spatial_events {
-                let event_type = match spatial.kind {
-                    crate::match_engine::SpatialEventKind::Movement => "movement",
-                    crate::match_engine::SpatialEventKind::Pass => "pass",
-                    crate::match_engine::SpatialEventKind::Tackle => "tackle",
-                };
+            // Persist each event family with one set-based INSERT instead of one
+            // network round-trip per event. A 90-minute match emits roughly two
+            // thousand movement rows; the old per-row loop made advancing several
+            // matchdays vulnerable to the Vercel Container's 300-second request cap.
+            // These bulk writes stay inside the same fixture transaction as the
+            // score, player stats and chronicle so partial match reports cannot leak.
+            if !result.spatial_events.is_empty() {
+                let sequences = result.spatial_events.iter()
+                    .map(|event| event.sequence as i16).collect::<Vec<_>>();
+                let minutes = result.spatial_events.iter()
+                    .map(|event| event.minute as i16).collect::<Vec<_>>();
+                let event_types = result.spatial_events.iter().map(|event| match event.kind {
+                    crate::match_engine::SpatialEventKind::Movement => "movement".to_owned(),
+                    crate::match_engine::SpatialEventKind::Pass => "pass".to_owned(),
+                    crate::match_engine::SpatialEventKind::Tackle => "tackle".to_owned(),
+                }).collect::<Vec<_>>();
+                let team_ids = result.spatial_events.iter()
+                    .map(|event| event.team_id).collect::<Vec<_>>();
+                let player_ids = result.spatial_events.iter()
+                    .map(|event| event.player_id).collect::<Vec<_>>();
+                let related_player_ids = result.spatial_events.iter()
+                    .map(|event| event.related_player_id).collect::<Vec<_>>();
+                let from_x = result.spatial_events.iter()
+                    .map(|event| event.from.x as i16).collect::<Vec<_>>();
+                let from_y = result.spatial_events.iter()
+                    .map(|event| event.from.y as i16).collect::<Vec<_>>();
+                let to_x = result.spatial_events.iter()
+                    .map(|event| event.to.x as i16).collect::<Vec<_>>();
+                let to_y = result.spatial_events.iter()
+                    .map(|event| event.to.y as i16).collect::<Vec<_>>();
                 crate::fd_query!(
-                    "INSERT INTO fd.match_spatial_events(campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,related_player_id,from_x,from_y,to_x,to_y) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)"
+                    "INSERT INTO fd.match_spatial_events(
+                       campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
+                       related_player_id,from_x,from_y,to_x,to_y
+                     )
+                     SELECT $1,$2,row.sequence,row.minute,row.event_type,row.team_id,row.player_id,
+                            row.related_player_id,row.from_x,row.from_y,row.to_x,row.to_y
+                     FROM UNNEST(
+                       $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
+                       $8::uuid[],$9::smallint[],$10::smallint[],$11::smallint[],$12::smallint[]
+                     ) AS row(sequence,minute,event_type,team_id,player_id,related_player_id,
+                              from_x,from_y,to_x,to_y)"
                 )
-                .bind(campaign_id).bind(fixture_id).bind(spatial.sequence as i16)
-                .bind(spatial.minute as i16).bind(event_type).bind(spatial.team_id)
-                .bind(spatial.player_id).bind(spatial.related_player_id)
-                .bind(spatial.from.x as i16).bind(spatial.from.y as i16)
-                .bind(spatial.to.x as i16).bind(spatial.to.y as i16)
-                .execute(&mut *tx).await?;
-            }
-            for item in &result.heatmaps {
-                crate::fd_query!(
-                    "INSERT INTO fd.match_player_heatmaps(campaign_id,fixture_id,team_id,player_id,bins,samples) VALUES($1,$2,$3,$4,$5,$6)"
-                )
-                .bind(campaign_id).bind(fixture_id).bind(item.team_id).bind(item.player_id)
-                .bind(json!(item.heatmap.bins)).bind(item.heatmap.samples as i32)
+                .bind(campaign_id).bind(fixture_id)
+                .bind(sequences).bind(minutes).bind(event_types).bind(team_ids)
+                .bind(player_ids).bind(related_player_ids)
+                .bind(from_x).bind(from_y).bind(to_x).bind(to_y)
                 .execute(&mut *tx).await?;
             }
 
-            for event in &result.events {
-                let event_type=match event.kind {
-                    PlayerMatchEventKind::Shot=>"shot",
-                    PlayerMatchEventKind::Goal=>"goal",
-                    PlayerMatchEventKind::Save=>"save",
-                    PlayerMatchEventKind::Miss=>"miss",
-                    PlayerMatchEventKind::Substitution=>"substitution",
-                    PlayerMatchEventKind::HalfTime=>"half_time",
-                    PlayerMatchEventKind::FullTime=>"full_time",
-                };
+            if !result.heatmaps.is_empty() {
+                let team_ids = result.heatmaps.iter()
+                    .map(|item| item.team_id).collect::<Vec<_>>();
+                let player_ids = result.heatmaps.iter()
+                    .map(|item| item.player_id).collect::<Vec<_>>();
+                let bins = result.heatmaps.iter()
+                    .map(|item| json!(item.heatmap.bins)).collect::<Vec<_>>();
+                let samples = result.heatmaps.iter()
+                    .map(|item| item.heatmap.samples as i32).collect::<Vec<_>>();
                 crate::fd_query!(
-                    "INSERT INTO fd.match_events(campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,related_player_id,payload)
-                     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)"
+                    "INSERT INTO fd.match_player_heatmaps(campaign_id,fixture_id,team_id,player_id,bins,samples)
+                     SELECT $1,$2,row.team_id,row.player_id,row.bins,row.samples
+                     FROM UNNEST($3::uuid[],$4::uuid[],$5::jsonb[],$6::integer[])
+                     AS row(team_id,player_id,bins,samples)"
                 )
-                .bind(campaign_id).bind(fixture_id).bind(event.sequence as i16)
-                .bind(event.minute as i16).bind(event_type).bind(event.team_id)
-                .bind(event.player_id).bind(event.related_player_id)
-                .bind(json!({"player_id":event.player_id,"related_player_id":event.related_player_id}))
+                .bind(campaign_id).bind(fixture_id)
+                .bind(team_ids).bind(player_ids).bind(bins).bind(samples)
+                .execute(&mut *tx).await?;
+            }
+
+            if !result.events.is_empty() {
+                let sequences = result.events.iter()
+                    .map(|event| event.sequence as i16).collect::<Vec<_>>();
+                let minutes = result.events.iter()
+                    .map(|event| event.minute as i16).collect::<Vec<_>>();
+                let event_types = result.events.iter().map(|event| match event.kind {
+                    PlayerMatchEventKind::Shot => "shot".to_owned(),
+                    PlayerMatchEventKind::Goal => "goal".to_owned(),
+                    PlayerMatchEventKind::Save => "save".to_owned(),
+                    PlayerMatchEventKind::Miss => "miss".to_owned(),
+                    PlayerMatchEventKind::Substitution => "substitution".to_owned(),
+                    PlayerMatchEventKind::HalfTime => "half_time".to_owned(),
+                    PlayerMatchEventKind::FullTime => "full_time".to_owned(),
+                }).collect::<Vec<_>>();
+                let team_ids = result.events.iter()
+                    .map(|event| event.team_id).collect::<Vec<_>>();
+                let player_ids = result.events.iter()
+                    .map(|event| event.player_id).collect::<Vec<_>>();
+                let related_player_ids = result.events.iter()
+                    .map(|event| event.related_player_id).collect::<Vec<_>>();
+                let payloads = result.events.iter()
+                    .map(|event| json!({"player_id":event.player_id,"related_player_id":event.related_player_id}))
+                    .collect::<Vec<_>>();
+                crate::fd_query!(
+                    "INSERT INTO fd.match_events(
+                       campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
+                       related_player_id,payload
+                     )
+                     SELECT $1,$2,row.sequence,row.minute,row.event_type,row.team_id,row.player_id,
+                            row.related_player_id,row.payload
+                     FROM UNNEST(
+                       $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
+                       $8::uuid[],$9::jsonb[]
+                     ) AS row(sequence,minute,event_type,team_id,player_id,related_player_id,payload)"
+                )
+                .bind(campaign_id).bind(fixture_id)
+                .bind(sequences).bind(minutes).bind(event_types).bind(team_ids)
+                .bind(player_ids).bind(related_player_ids).bind(payloads)
                 .execute(&mut *tx).await?;
             }
             crate::fd_query!(
