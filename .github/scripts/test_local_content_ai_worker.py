@@ -174,6 +174,48 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_editorial_falls_back_on_ollama_repetition_abort_only(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            def repeat_abort(*args, **kwargs):
+                raise RuntimeError(
+                    'http_500:{"error":"prediction aborted, token repeat limit reached"}'
+                )
+
+            worker.ollama_chat = repeat_abort
+            result = make_editorial({
+                "language": "en",
+                "candidates": [{
+                    "id": "smart-news-pulse",
+                    "family": "news",
+                    "players": ["Mikel Arteta"],
+                    "verified_headlines": [{
+                        "title": "Arsenal manager speaks before Brentford game",
+                        "source": "BBC Sport",
+                    }],
+                }],
+            })
+            self.assertEqual(len(result["editorials"]), 1)
+            self.assertEqual(result["editorials"][0]["id"], "smart-news-pulse")
+            self.assertEqual(result["editorials"][0]["title"], "Football news")
+
+            worker.ollama_chat = lambda *args, **kwargs: (_ for _ in ()).throw(
+                RuntimeError("http_503:model unavailable")
+            )
+            with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+                make_editorial({
+                    "language": "en",
+                    "candidates": [{
+                        "id": "smart-news-pulse",
+                        "family": "news",
+                        "players": ["Mikel Arteta"],
+                    }],
+                })
+        finally:
+            worker.ollama_chat = original
+
     def test_editorial_uses_verified_fallback_when_model_json_is_truncated(self):
         import local_content_ai_worker as worker
 
