@@ -11,7 +11,10 @@ export function reservationDisposition(
   status: string | null,
   responseCount: number | null,
 ): ReservationDisposition {
-  if (status === "success" && responseCount !== null && responseCount > 0) {
+  // A valid provider response may contain zero events (for example, an
+  // off-season league). The ledger status distinguishes that completed call
+  // from a reservation that never received a provider response.
+  if (status === "success" && responseCount !== null && responseCount >= 0) {
     return "completed";
   }
   if (status === "reserved") return "in_progress";
