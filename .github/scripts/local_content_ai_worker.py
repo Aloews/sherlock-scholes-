@@ -143,7 +143,18 @@ def enqueue_digest_content() -> int:
 
 
 def ollama_chat(system: str, user: str, *, json_mode: bool = False,
-                num_predict: int = 700, num_ctx: int = 8192) -> str:
+                num_predict: int = 700, num_ctx: int = 8192,
+                repeat_penalty: float | None = None) -> str:
+    options: dict[str, Any] = {
+        "temperature": 0.1,
+        "num_ctx": max(2048, min(8192, int(num_ctx))),
+        "num_predict": num_predict,
+    }
+    if repeat_penalty is not None:
+        penalty = float(repeat_penalty)
+        if not 1.0 <= penalty <= 2.0:
+            raise ValueError("invalid_local_model_repeat_penalty")
+        options["repeat_penalty"] = penalty
     payload: dict[str, Any] = {
         "model": MODEL,
         "stream": False,
@@ -151,11 +162,7 @@ def ollama_chat(system: str, user: str, *, json_mode: bool = False,
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        "options": {
-            "temperature": 0.1,
-            "num_ctx": max(2048, min(8192, int(num_ctx))),
-            "num_predict": num_predict,
-        },
+        "options": options,
     }
     if json_mode:
         payload["format"] = "json"
