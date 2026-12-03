@@ -1,5 +1,6 @@
 import json
 import unittest
+from unittest.mock import patch
 
 from local_content_ai_worker import (
     make_deck,
@@ -281,11 +282,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             self.fail(f"unexpected RPC call: {name}")
 
         with (
-            unittest.mock.patch.object(worker, "SUPABASE_URL", "https://example.supabase.co"),
-            unittest.mock.patch.object(worker, "SUPABASE_KEY", "test-key"),
-            unittest.mock.patch.object(worker, "enqueue_digest_content", lambda: 0),
-            unittest.mock.patch.object(worker, "rpc", side_effect=fake_rpc),
-            unittest.mock.patch.object(
+            patch.object(worker, "SUPABASE_URL", "https://example.supabase.co"),
+            patch.object(worker, "SUPABASE_KEY", "test-key"),
+            patch.object(worker, "enqueue_digest_content", lambda: 0),
+            patch.object(worker, "rpc", side_effect=fake_rpc),
+            patch.object(
                 worker,
                 "process",
                 side_effect=ValueError("truncated model JSON"),
