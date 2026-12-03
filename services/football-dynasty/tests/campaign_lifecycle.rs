@@ -397,6 +397,42 @@ async fn founder_heir_death_and_succession_are_persistent_and_idempotent() {
     let played_status: String = sqlx::query_scalar("SELECT status FROM fd.season_fixtures WHERE id=$1 AND campaign_id=$2")
         .bind(fixture_id).bind(campaign_uuid).fetch_one(&pool).await.expect("played fixture status");
     assert_eq!(played_status, "played", "the match engine must consume the fixture-specific 4-4-2");
+
+    // The player-facing match report must expose the same persisted telemetry
+    // created by the Rust match engine, under the authenticated campaign owner.
+    let (report_status, report) = call(
+        app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}"),
+        None,
+        None,
+    ).await;
+    assert_eq!(report_status, StatusCode::OK, "fixture report: {report}");
+    assert_eq!(report["fixture"]["id"], fixture_id.to_string());
+    let spatial_events = report["spatial_events"].as_array().expect("spatial event list");
+    assert!(!spatial_events.is_empty(), "played fixture must persist spatial movement");
+    assert!(spatial_events.iter().any(|event| event["event_type"] == "movement"));
+    assert!(spatial_events.iter().any(|event| event["event_type"] == "pass" || event["event_type"] == "tackle"),
+        "player report must include possession actions");
+    assert!(spatial_events.iter().any(|event| event["player_name"].as_str().is_some_and(|name| !name.is_empty())),
+        "spatial actions must resolve player names for the UI");
+    let heatmaps = report["heatmaps"].as_array().expect("player heatmap list");
+    assert!(!heatmaps.is_empty(), "played fixture must persist player heatmaps");
+    assert!(heatmaps.iter().any(|heatmap| heatmap["samples"].as_i64().is_some_and(|samples| samples > 0)));
+    assert!(heatmaps.iter().all(|heatmap| {
+        heatmap["bins"].as_array().is_some_and(|rows| rows.len() == 10
+            && rows.iter().all(|row| row.as_array().is_some_and(|bins| bins.len() == 10)))
+    }), "each player heatmap must expose its 10x10 grid");
+
+    let (foreign_report_status, _) = call(
+        other_owner_app.clone(),
+        "GET",
+        &format!("/api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}"),
+        None,
+        None,
+    ).await;
+    assert_eq!(foreign_report_status, StatusCode::NOT_FOUND,
+        "a different Telegram owner must not read the fixture analysis");
     let selected_starters_used: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM fd.player_match_stats WHERE campaign_id=$1 AND fixture_id=$2 AND player_id=ANY($3) AND started=true")
         .bind(campaign_uuid).bind(fixture_id).bind(&expected_starters).fetch_one(&pool).await.expect("persisted selected starter stats");
     assert_eq!(selected_starters_used, 10, "the unavailable saved starter must not start");
