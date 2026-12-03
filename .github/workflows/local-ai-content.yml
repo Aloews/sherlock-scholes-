@@ -1,14 +1,10 @@
 name: local-ai-content
 
 on:
-  # Pushes only validate the local worker contract offline. The production
-  # queue consumer below remains schedule/manual-only.
+  # Every main push runs only the inexpensive offline contract tests.
+  # Production queue processing remains schedule/manual-only.
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/local-ai-content.yml"
-      - ".github/scripts/local_content_ai_worker.py"
-      - ".github/scripts/test_local_content_ai_worker.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
