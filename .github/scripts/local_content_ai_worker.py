@@ -23,6 +23,85 @@ MAX_JOBS = int(os.environ.get("LOCAL_AI_MAX_JOBS", "4"))
 TIMEOUT_SECONDS = int(os.environ.get("LOCAL_AI_TIMEOUT_SECONDS", "360"))
 
 
+COUNTRY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
+    "RU": ("росси", "россий", "русск", "рф", "russia", "russian"),
+    "BR": ("бразил", "brazil", "brazilian"),
+    "AR": ("аргентин", "argentina", "argentinian"),
+    "FR": ("франц", "france", "french"),
+    "ES": ("испан", "spain", "spanish"),
+    "DE": ("герман", "немец", "germany", "german"),
+    "IT": ("итал", "italy", "italian"),
+    "PT": ("португал", "portugal", "portuguese"),
+    "NL": ("нидерланд", "голланд", "netherlands", "dutch"),
+    "GB-ENG": ("англи", "england", "english"),
+    "GB-SCT": ("шотланд", "scotland", "scottish"),
+    "GB-WLS": ("уэльс", "wales", "welsh"),
+    "UA": ("украин", "ukraine", "ukrainian"),
+    "HR": ("хорват", "croatia", "croatian"),
+    "PL": ("польш", "poland", "polish"),
+    "SE": ("швед", "sweden", "swedish"),
+    "NO": ("норвег", "norway", "norwegian"),
+    "US": ("сша", "американ", "united states", "usa", "american"),
+    "MX": ("мексик", "mexico", "mexican"),
+    "JP": ("япон", "japan", "japanese"),
+}
+
+
+WOMEN_PLAYER_REQUEST = re.compile(
+    r"футболистк|женщин[а-яё]*\\s+футбол|женск[а-яё]*\\s+футбол|women'?s football|female players?|women players?",
+    re.IGNORECASE,
+)
+
+
+def country_intent_codes(prompt: str) -> set[str]:
+    normalized = str(prompt or "").casefold().replace("ё", "е")
+    result = {
+        code
+        for code, aliases in COUNTRY_INTENT_PATTERNS.items()
+        if any(alias in normalized for alias in aliases if alias not in {"рф", "сша"})
+    }
+    if re.search(r"(?<![\\w])рф(?![\\w])", normalized):
+        result.add("RU")
+    if re.search(r"(?<![\\w])сша(?![\\w])", normalized):
+        result.add("US")
+    if "великобрит" in normalized or re.search(r"(?<![\\w])uk(?![\\w])", normalized):
+        result.update({"GB", "GB-ENG", "GB-SCT", "GB-WLS"})
+    return result
+
+
+def _country_deck_categories(prompt: str) -> set[str]:
+    normalized = str(prompt or "").casefold().replace("ё", "е")
+    if WOMEN_PLAYER_REQUEST.search(normalized):
+        return {"player", "woman"}
+    explicit_categories = (
+        (("coach", "тренер"), "coach"),
+        (("referee", "арбитр", "судья"), "referee"),
+        (("stadium", "стадион"), "stadium"),
+        (("commentator", "комментатор"), "commentator"),
+        (("derby", "дерби"), "derby"),
+        (("trophy", "трофей", "кубок"), "trophy"),
+        (("club nickname", "прозвище клуба"), "club_nickname"),
+        (("club", "клуб"), "club"),
+        (("era", "эпоха"), "era"),
+        (("term", "термин"), "term"),
+        (("position", "позиция"), "position"),
+    )
+    for aliases, category in explicit_categories:
+        if any(alias in normalized for alias in aliases):
+            return {category}
+    return {"player"}
+
+
+def _is_verified_women_player(card: dict[str, Any]) -> bool:
+    if str(card.get("category") or "") == "woman":
+        return True
+    tags = card.get("tags")
+    if not isinstance(tags, list):
+        return False
+    normalized = {str(tag).casefold() for tag in tags}
+    return bool(normalized.intersection({"women", "female", "women's", "female-player"}))
+
+
 def request_json(url: str, payload: dict[str, Any] | None = None, *,
                  method: str = "GET", headers: dict[str, str] | None = None,
                  timeout: int = 30) -> Any:
@@ -289,6 +368,9 @@ def compact_deck_catalog(
 
     target = max(3, min(100, int(target_card_count or 20)))
     limit = min(100, max(32, target * 2))
+    requested_countries = country_intent_codes(prompt)
+    requested_categories = _country_deck_categories(prompt) if requested_countries else set()
+    women_requested = bool(WOMEN_PLAYER_REQUEST.search(str(prompt or "")))
     current = {
         str(value).strip()
         for value in (current_card_ids or [])
@@ -344,6 +426,15 @@ def compact_deck_catalog(
         category = str(raw.get("category") or "")[:40]
         tags_raw = raw.get("tags")
         tags = [str(value)[:48] for value in tags_raw[:5] if value] if isinstance(tags_raw, list) else []
+
+        # An explicit country request is a hard retrieval constraint, not
+        # merely a ranking hint. If the saved source catalog does not contain
+        # matching canonical cards, return fewer/none and fail closed.
+        if requested_countries:
+            if country.upper() not in requested_countries or category not in requested_categories:
+                continue
+            if women_requested and category == "player" and not _is_verified_women_player(raw):
+                continue
 
         career_raw = raw.get("legend_career")
         career_clubs: list[str] = []
