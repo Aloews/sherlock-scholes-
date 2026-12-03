@@ -1,4 +1,4 @@
-import { matchesExplicitIntent } from "./intent.ts";
+import { countryIntent, matchesExplicitIntent } from "./intent.ts";
 
 export interface VerifiedDeckCard {
   id: string;
@@ -43,6 +43,7 @@ export function buildVerifiedCatalogFallback(
 
   const target = Math.max(3, Math.min(100, Math.trunc(targetCardCount || 20)));
   const current = new Set(currentCardIds.filter((id) => typeof id === "string"));
+  const countries = countryIntent(prompt);
   const allowedOrder: string[] = [];
   const allowed = new Set<string>();
 
@@ -77,7 +78,9 @@ export function buildVerifiedCatalogFallback(
   return allowedOrder
     .map((id) => canonicalById.get(id))
     .filter((card): card is VerifiedDeckCard => Boolean(
-      card && (current.has(card.id) || matchesExplicitIntent(card, prompt))
+      card &&
+      (!countries || (card.country !== null && countries.includes(card.country.toUpperCase()))) &&
+      (current.has(card.id) || matchesExplicitIntent(card, prompt))
     ))
     .slice(0, target);
 }
