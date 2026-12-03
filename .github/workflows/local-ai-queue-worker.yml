@@ -33,3 +33,47 @@ jobs:
       - name: Validate local worker contract offline
         working-directory: .github/scripts
         run: python -m unittest -v test_local_content_ai_worker.py
+
+  process:
+    needs: contract
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      LOCAL_AI_MODEL: qwen2.5:3b
+      LOCAL_AI_MAX_JOBS: "4"
+      OLLAMA_HOST: http://127.0.0.1:11434
+      OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore bounded local model cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ollama-models
+          key: ollama-qwen2.5-3b-linux-v1
+      - name: Install local Ollama runtime
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama.service 2>/dev/null || true
+          ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+      - name: Load local Qwen model
+        run: ollama pull "$LOCAL_AI_MODEL"
+      - name: Process bounded local AI queue
+        run: python .github/scripts/local_content_ai_worker.py
+      - name: Preserve local model diagnostics on failure
+        if: failure()
+        run: tail -n 250 "$RUNNER_TEMP/ollama.log" || true
