@@ -673,7 +673,9 @@ def run(max_jobs: int = MAX_JOBS) -> int:
         raise RuntimeError("SUPABASE_URL or SUPABASE_KEY is missing")
     enqueue_digest_content()
     processed = 0
-    attempt_failures = 0
+    # A transient failure is unresolved only while that same job has not
+    # subsequently completed within this bounded run.
+    unresolved_failures: set[str] = set()
     for _ in range(max_jobs):
         claimed = rpc("claim_local_ai_job", {})
         if not isinstance(claimed, list) or not claimed:
@@ -688,10 +690,11 @@ def run(max_jobs: int = MAX_JOBS) -> int:
             })
             if ok is not True:
                 raise RuntimeError("local_ai_job_completion_not_confirmed")
+            unresolved_failures.discard(str(job["id"]))
             print(f"job={job['id']} kind={job['kind']} status=completed")
             processed += 1
         except Exception as exc:
-            attempt_failures += 1
+            unresolved_failures.add(str(job["id"]))
             code = type(exc).__name__ + ":" + str(exc)[:160]
             status = rpc("fail_local_ai_job", {
                 "p_job_id": job["id"],
@@ -708,13 +711,14 @@ def run(max_jobs: int = MAX_JOBS) -> int:
                     video_id = urllib.parse.quote(str(payload.get("video_id") or ""), safe="")
                     rest_patch(f"goal_clips?video_id=eq.{video_id}", {"title_generated": ""})
             print(f"job={job['id']} kind={job.get('kind')} status={status} error={code[:180]}")
-    if attempt_failures:
+    if unresolved_failures:
+        failed_count = len(unresolved_failures)
         print(
             f"local_ai_jobs_completed={processed} "
-            f"local_ai_job_attempt_failures={attempt_failures}",
+            f"local_ai_unresolved_job_failures={failed_count}",
             file=sys.stderr,
         )
-        raise RuntimeError(f"local_ai_job_attempts_failed={attempt_failures}")
+        raise RuntimeError(f"local_ai_unresolved_job_failures={failed_count}")
     return processed
 
 
