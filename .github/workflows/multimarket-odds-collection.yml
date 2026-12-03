@@ -41,13 +41,34 @@ jobs:
             exit 1
           fi
           written=$(printf '%s' "$response" | jq -r '.written // 0')
-          if [ "$written" -lt 1 ]; then
-            echo "::error::No odds rows were written"
-            exit 1
-          fi
+          processed=$(printf '%s' "$response" | jq -r '(.processed_sports // []) | length')
+          already_completed=$(printf '%s' "$response" | jq -r '(.already_completed // []) | length')
+          in_progress=$(printf '%s' "$response" | jq -r '(.in_progress // []) | length')
           spent=$(printf '%s' "$response" | jq -r '.spent // 0')
           left=$(printf '%s' "$response" | jq -r '.left // "unknown"')
-          echo "written=$written credits_spent=$spent credits_left=$left"
+          echo "written=$written processed_leagues=$processed already_completed_leagues=$already_completed in_progress_leagues=$in_progress credits_spent=$spent credits_left=$left"
+
+      - name: Verify all ten daily league reservations are complete
+        run: |
+          today=$(date -u +%F)
+          ledger=$(curl --fail-with-body --silent --show-error --max-time 30 \
+            --get "$SUPABASE_URL/rest/v1/odds_api_usage" \
+            --data-urlencode "select=sport_key,status,response_count" \
+            --data-urlencode "request_key=like.${today}:*" \
+            --data-urlencode "provider=eq.the-odds-api" \
+            --data-urlencode "order=sport_key.asc" \
+            --header "apikey: $SUPABASE_KEY" \
+            --header "Authorization: Bearer $SUPABASE_KEY")
+          expected='["soccer_epl","soccer_spain_la_liga","soccer_italy_serie_a","soccer_germany_bundesliga","soccer_france_ligue_one","soccer_russia_premier_league","soccer_netherlands_eredivisie","soccer_portugal_primeira_liga","soccer_uefa_champs_league","soccer_uefa_europa_league"]'
+          if ! printf '%s' "$ledger" | jq -e --argjson expected "$expected" '
+            ([.[] | select(.status == "success" and (.response_count // 0) > 0) | .sport_key] | unique | sort)
+            == ($expected | sort)
+          ' >/dev/null; then
+            echo "::error::The daily odds ledger does not prove successful provider responses for all ten leagues"
+            printf '%s\n' "$ledger" | jq .
+            exit 1
+          fi
+          printf '%s\n' "$ledger" | jq .
 
       - name: Verify today's market quotes are readable after write
         run: |
