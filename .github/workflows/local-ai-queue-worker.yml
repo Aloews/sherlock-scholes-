@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: local-ai-queue-worker
-  cancel-in-progress: false
-
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -31,6 +27,9 @@ jobs:
 
   deck_100_smoke:
     needs: contract
+    concurrency:
+      group: local-ai-deck-100-smoke
+      cancel-in-progress: false
     if: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'qwen-run/deck-smoke-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -75,6 +74,9 @@ jobs:
 
   process:
     needs: contract
+    concurrency:
+      group: local-ai-production-queue
+      cancel-in-progress: false
     if: ${{ github.event_name != 'push' || (startsWith(github.ref_name, 'qwen-run/') && !startsWith(github.ref_name, 'qwen-run/deck-smoke-')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
