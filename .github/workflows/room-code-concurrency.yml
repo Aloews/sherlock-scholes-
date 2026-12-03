@@ -2,8 +2,17 @@ name: room-code-concurrency
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261013100000_fix_room_code_generator.sql'
+      - 'supabase/tests/room_code_generation_test_setup.sql'
+      - 'supabase/tests/room_code_concurrency.sh'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261013100000_fix_room_code_generator.sql'
+      - 'supabase/tests/room_code_generation_test_setup.sql'
+      - 'supabase/tests/room_code_concurrency.sh'
   workflow_dispatch:
 
 jobs:
