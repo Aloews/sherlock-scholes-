@@ -29,9 +29,9 @@ export function countryIntent(prompt: string): string[] | null {
   for (const country of COUNTRY_INTENTS) {
     if (country.aliases.some((alias) => normalized.includes(alias))) codes.add(country.code);
   }
-  if (/(^|[^\\p{L}\\p{N}])рф($|[^\\p{L}\\p{N}])/u.test(normalized)) codes.add("RU");
-  if (/(^|[^\\p{L}\\p{N}])сша($|[^\\p{L}\\p{N}])/u.test(normalized)) codes.add("US");
-  if (normalized.includes("великобрит") || /(^|[^\\p{L}\\p{N}])uk($|[^\\p{L}\\p{N}])/u.test(normalized)) {
+  if (/(^|[^а-яёa-z0-9])рф($|[^а-яёa-z0-9])/i.test(normalized)) codes.add("RU");
+  if (/(^|[^а-яёa-z0-9])сша($|[^а-яёa-z0-9])/i.test(normalized)) codes.add("US");
+  if (normalized.includes("великобрит") || /(^|[^а-яёa-z0-9])uk($|[^а-яёa-z0-9])/i.test(normalized)) {
     ["GB", "GB-ENG", "GB-SCT", "GB-WLS"].forEach((code) => codes.add(code));
   }
   return codes.size ? [...codes] : null;
@@ -71,9 +71,6 @@ export function matchesExplicitIntent(
   const countries = countryIntent(prompt);
   const effectiveCategory = category ?? (countries ? "player" : null);
   if (countries && (!card.country || !countries.includes(card.country.toUpperCase()))) return false;
-  const womenRequested = WOMEN_PLAYER_REQUEST.test(prompt);
-  const position = positionIntent(prompt);
-  const category = categoryIntent(prompt);
   if (womenRequested) {
     if (card.category === "woman") return true;
     if (card.category !== "player") return false;
