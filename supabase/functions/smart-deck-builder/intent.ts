@@ -23,6 +23,23 @@ const COUNTRY_INTENTS: Array<{ code: string; aliases: string[] }> = [
   { code: "JP", aliases: ["япон", "japan", "japanese"] },
 ];
 
+const COUNTRY_STORAGE_ALIASES: Record<string, string[]> = {
+  RU: ["RU", "Россия", "Russia", "Russian Federation"],
+};
+
+export function countryStorageValues(codes: string[]): string[] {
+  return [...new Set(codes.flatMap((code) => COUNTRY_STORAGE_ALIASES[code] ?? [code]))];
+}
+
+export function countryMatchesIntent(country: string | null | undefined, codes: string[]): boolean {
+  const normalized = String(country ?? "").trim().toLocaleLowerCase().replace(/ё/g, "е");
+  if (!normalized) return false;
+  const code = ["ru", "россия", "russia", "russian federation"].includes(normalized)
+    ? "RU"
+    : normalized.toUpperCase();
+  return codes.includes(code);
+}
+
 export function countryIntent(prompt: string): string[] | null {
   const normalized = String(prompt ?? "").toLocaleLowerCase().replace(/ё/g, "е");
   const codes = new Set<string>();
@@ -70,7 +87,7 @@ export function matchesExplicitIntent(
   const category = categoryIntent(prompt);
   const countries = countryIntent(prompt);
   const effectiveCategory = category ?? (countries ? "player" : null);
-  if (countries && (!card.country || !countries.includes(card.country.toUpperCase()))) return false;
+  if (countries && !countryMatchesIntent(card.country, countries)) return false;
   if (womenRequested) {
     if (card.category === "woman") return true;
     if (card.category !== "player") return false;

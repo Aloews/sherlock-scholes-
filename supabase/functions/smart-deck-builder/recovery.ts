@@ -1,4 +1,4 @@
-import { countryIntent, matchesExplicitIntent } from "./intent.ts";
+import { countryIntent, countryMatchesIntent, matchesExplicitIntent } from "./intent.ts";
 
 export interface VerifiedDeckCard {
   id: string;
@@ -79,7 +79,7 @@ export function buildVerifiedCatalogFallback(
     .map((id) => canonicalById.get(id))
     .filter((card): card is VerifiedDeckCard => Boolean(
       card &&
-      (!countries || (card.country !== null && countries.includes(card.country.toUpperCase()))) &&
+      (!countries || countryMatchesIntent(card.country, countries)) &&
       (current.has(card.id) || matchesExplicitIntent(card, prompt))
     ))
     .slice(0, target);

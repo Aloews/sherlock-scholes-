@@ -47,6 +47,18 @@ COUNTRY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
 }
 
 
+COUNTRY_STORAGE_ALIASES: dict[str, set[str]] = {
+    "RU": {"RU", "РОССИЯ", "RUSSIA", "RUSSIAN FEDERATION"},
+}
+
+
+def canonical_country_code(value: Any) -> str:
+    normalized = str(value or "").strip().casefold().replace("ё", "е")
+    if normalized in {"ru", "россия", "russia", "russian federation"}:
+        return "RU"
+    return normalized.upper()
+
+
 WOMEN_PLAYER_REQUEST = re.compile(
     r"футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women'?s football|female players?|women players?",
     re.IGNORECASE,
@@ -431,7 +443,7 @@ def compact_deck_catalog(
         # merely a ranking hint. If the saved source catalog does not contain
         # matching canonical cards, return fewer/none and fail closed.
         if requested_countries:
-            if country.upper() not in requested_countries or category not in requested_categories:
+            if canonical_country_code(country) not in requested_countries or category not in requested_categories:
                 continue
             if women_requested and category == "player" and not _is_verified_women_player(raw):
                 continue

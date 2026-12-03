@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { categoryIntent, countryIntent, matchesExplicitIntent, positionIntent } from "./intent.ts";
+import { categoryIntent, countryIntent, countryStorageValues, matchesExplicitIntent, positionIntent } from "./intent.ts";
 import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
 import { selectHistoricalClubPlayers } from "./historical.ts";
@@ -58,7 +58,7 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
     : [];
   const countryResult = countries
     ? supabase.from("cards").select(fields).eq("active", true)
-        .in("country", countries).in("category", countryCategories)
+        .in("country", countryStorageValues(countries)).in("category", countryCategories)
         .order("fame", { ascending: false, nullsFirst: false }).limit(1000)
     : Promise.resolve({ data: [], error: null });
   const [countryRows, playersRows, clubsRows, positionRows, positionTagRows, ...categoryResults] = await Promise.all([

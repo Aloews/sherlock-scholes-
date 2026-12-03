@@ -104,6 +104,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         catalog = [
             {"id": "ru-1", "name": "Андрей Аршавин", "category": "player", "country": "RU", "fame": 90},
             {"id": "ru-2", "name": "Игорь Акинфеев", "category": "player", "country": "RU", "fame": 85},
+            {"id": "ru-legacy", "name": "Российская карточка старого формата", "category": "player", "country": "Россия", "fame": 80},
             {"id": "br-1", "name": "Роналдиньо", "category": "player", "country": "BR", "fame": 100},
             {"id": "fr-1", "name": "Зинедин Зидан", "category": "player", "country": "FR", "fame": 99},
             {"id": "club-1", "name": "Арсенал", "category": "club", "country": None, "fame": 100},
@@ -114,8 +115,8 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             "Добавь легенда Российской Федерации футбол",
             target_card_count=20,
         )
-        self.assertEqual([row["id"] for row in compact], ["ru-1", "ru-2"])
-        self.assertEqual({row["country"] for row in compact}, {"RU"})
+        self.assertEqual([row["id"] for row in compact], ["ru-1", "ru-2", "ru-legacy"])
+        self.assertEqual({row["country"] for row in compact}, {"RU", "Россия"})
         self.assertEqual({row["category"] for row in compact}, {"player"})
 
     def test_country_intent_is_not_satisfied_by_global_fallback(self):

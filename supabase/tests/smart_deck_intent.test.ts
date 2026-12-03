@@ -1,12 +1,18 @@
-import { categoryIntent, countryIntent, matchesExplicitIntent, positionIntent } from "../functions/smart-deck-builder/intent.ts";
+import { categoryIntent, countryIntent, countryStorageValues, matchesExplicitIntent, positionIntent } from "../functions/smart-deck-builder/intent.ts";
 
 
 Deno.test("Russian Federation intent is a hard RU country constraint", () => {
   const prompt = "Добавь легенды Российской Федерации футбол";
   const countries = countryIntent(prompt);
   if (!countries?.includes("RU")) throw new Error("Russian Federation must resolve to RU");
+  if (!countryStorageValues(countries).includes("Россия")) {
+    throw new Error("legacy Russian country value is missing from the DB query aliases");
+  }
   if (!matchesExplicitIntent({ category: "player", country: "RU", position_ru: null, tags: [] }, prompt)) {
     throw new Error("RU player rejected");
+  }
+  if (!matchesExplicitIntent({ category: "player", country: "Россия", position_ru: null, tags: [] }, prompt)) {
+    throw new Error("legacy Russian country value rejected");
   }
   if (matchesExplicitIntent({ category: "player", country: "BR", position_ru: null, tags: [] }, prompt)) {
     throw new Error("Brazilian player accepted for Russia");
