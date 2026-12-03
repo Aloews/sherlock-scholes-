@@ -546,9 +546,9 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "language": "ru",
                 "target_card_count": 3,
                 "catalog": [
-                    {"id": "valid-1", "name": "Player One", "category": "player"},
-                    {"id": "valid-2", "name": "Player Two", "category": "player"},
-                    {"id": "valid-3", "name": "Player Three", "category": "player"},
+                    {"id": "valid-1", "name": "Player One", "category": "player", "country": "RU"},
+                    {"id": "valid-2", "name": "Player Two", "category": "player", "country": "RU"},
+                    {"id": "valid-3", "name": "Player Three", "category": "player", "country": "RU"},
                 ],
             })
             self.assertEqual(result["title"], "Легенды сборной России 2000-х")
