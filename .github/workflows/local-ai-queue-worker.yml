@@ -4,16 +4,32 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      enable_processing:
+        description: "Run the local Qwen queue worker immediately."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
+concurrency:
+  group: local-ai-queue-worker
+  cancel-in-progress: false
+
 jobs:
-  workflow-dispatch-smoke:
+  contract:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
-      - name: Confirm GitHub Actions scheduled a job
-        run: |
-          echo "workflow_id_dispatch_verified=true"
-          echo "commit=$GITHUB_SHA"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate local worker contract offline
+        working-directory: .github/scripts
+        run: python -m unittest -v test_local_content_ai_worker.py
