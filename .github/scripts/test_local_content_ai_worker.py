@@ -38,7 +38,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
 
         compact = compact_deck_catalog(catalog, "Легенды Реала", [], 20)
 
-        self.assertLessEqual(len(compact), 80)
+        self.assertLessEqual(len(compact), 64)
         self.assertEqual(compact[0]["id"], "real-career-player")
         self.assertIn("Real Madrid (2010-2018)", compact[0]["clubs"])
         self.assertNotIn("photo_url", compact[0])
@@ -65,7 +65,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             catalog, "players", ["current-low-rank"], target_card_count=20
         )
 
-        self.assertLessEqual(len(compact), 80)
+        self.assertLessEqual(len(compact), 64)
         self.assertEqual(compact[0]["id"], "current-low-rank")
 
     def test_parse_json_object_accepts_fenced_json(self):
@@ -100,6 +100,8 @@ class LocalContentAiWorkerTests(unittest.TestCase):
 
         def fake_ollama_chat(system, user, **kwargs):
             observed["payload"] = json.loads(user)
+            observed["num_ctx"] = kwargs.get("num_ctx")
+            observed["num_predict"] = kwargs.get("num_predict")
             return json.dumps({
                 "title": "Premier League",
                 "message": "Ready",
@@ -134,8 +136,10 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             result = make_deck(payload)
             self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
             model_catalog = observed["payload"]["catalog"]
-            self.assertLessEqual(len(model_catalog), 80)
+            self.assertLessEqual(len(model_catalog), 64)
             self.assertTrue(all("photo_url" not in card and "fame" not in card for card in model_catalog))
+            self.assertEqual(observed["num_ctx"], 4096)
+            self.assertLessEqual(observed["num_predict"], 600)
         finally:
             worker.ollama_chat = original
 
