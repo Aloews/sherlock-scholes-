@@ -1599,12 +1599,12 @@ pub async fn advance_time(
                        campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
                        related_player_id,from_x,from_y,to_x,to_y
                      )
-                     SELECT $1,$2,row.sequence,row.minute,row.event_type,row.team_id,row.player_id,
-                            row.related_player_id,row.from_x,row.from_y,row.to_x,row.to_y
+                     SELECT $1,$2,spatial_match_row.sequence,spatial_match_row.minute,spatial_match_row.event_type,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,
+                            spatial_match_row.related_player_id,spatial_row.from_x,spatial_row.from_y,spatial_row.to_x,spatial_row.to_y
                      FROM UNNEST(
                        $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
                        $8::uuid[],$9::smallint[],$10::smallint[],$11::smallint[],$12::smallint[]
-                     ) AS row(sequence,minute,event_type,team_id,player_id,related_player_id,
+                     ) AS spatial_row(sequence,minute,event_type,team_id,player_id,related_player_id,
                               from_x,from_y,to_x,to_y)"
                 )
                 .bind(campaign_id).bind(fixture_id)
@@ -1625,9 +1625,9 @@ pub async fn advance_time(
                     .map(|item| item.heatmap.samples as i32).collect::<Vec<_>>();
                 crate::fd_query!(
                     "INSERT INTO fd.match_player_heatmaps(campaign_id,fixture_id,team_id,player_id,bins,samples)
-                     SELECT $1,$2,row.team_id,row.player_id,row.bins,row.samples
+                     SELECT $1,$2,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,heatmap_row.bins,heatmap_row.samples
                      FROM UNNEST($3::uuid[],$4::uuid[],$5::jsonb[],$6::integer[])
-                     AS row(team_id,player_id,bins,samples)"
+                     AS heatmap_row(team_id,player_id,bins,samples)"
                 )
                 .bind(campaign_id).bind(fixture_id)
                 .bind(team_ids).bind(player_ids).bind(bins).bind(samples)
@@ -1662,12 +1662,12 @@ pub async fn advance_time(
                        campaign_id,fixture_id,sequence,minute,event_type,team_id,player_id,
                        related_player_id,payload
                      )
-                     SELECT $1,$2,row.sequence,row.minute,row.event_type,row.team_id,row.player_id,
-                            row.related_player_id,row.payload
+                     SELECT $1,$2,spatial_match_row.sequence,spatial_match_row.minute,spatial_match_row.event_type,spatial_heatmap_match_row.team_id,spatial_heatmap_match_row.player_id,
+                            spatial_match_row.related_player_id,match_row.payload
                      FROM UNNEST(
                        $3::smallint[],$4::smallint[],$5::text[],$6::uuid[],$7::uuid[],
                        $8::uuid[],$9::jsonb[]
-                     ) AS row(sequence,minute,event_type,team_id,player_id,related_player_id,payload)"
+                     ) AS match_row(sequence,minute,event_type,team_id,player_id,related_player_id,payload)"
                 )
                 .bind(campaign_id).bind(fixture_id)
                 .bind(sequences).bind(minutes).bind(event_types).bind(team_ids)
