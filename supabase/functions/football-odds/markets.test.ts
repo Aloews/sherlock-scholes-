@@ -96,8 +96,8 @@ Deno.test("a completed idempotency reservation is a successful no-op", () => {
   if (reservationDisposition("success", 21) !== "completed") {
     throw new Error("a successful reservation with provider events must be complete");
   }
-  if (reservationDisposition("success", 0) !== "unavailable") {
-    throw new Error("an empty provider response must not be treated as completed");
+  if (reservationDisposition("success", 0) !== "completed") {
+    throw new Error("a successful empty provider response must be a completed no-op");
   }
   if (reservationDisposition("success", null) !== "unavailable") {
     throw new Error("a completed row without event evidence must not pass");
