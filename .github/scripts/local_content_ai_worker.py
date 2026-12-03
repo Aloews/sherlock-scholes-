@@ -568,18 +568,30 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
     model_rows: dict[str, dict[str, Any]] = {}
     # Keep transport/model errors retryable; only malformed structured output
     # falls back to the verified source metadata below.
-    model_response = ollama_chat(
-        system, json.dumps({"candidates": candidates}, ensure_ascii=False),
-        json_mode=True,
-        num_predict=min(2000, max(1200, len(candidates) * 100)),
-        num_ctx=8192,
-    )
     try:
-        parsed = parse_json_object(model_response)
-    except ValueError:
-        # Truncated JSON or a non-object response must not poison an otherwise
-        # fully verified editorial candidate set.
+        model_response = ollama_chat(
+            system, json.dumps({"candidates": candidates}, ensure_ascii=False),
+            json_mode=True,
+            num_predict=min(2000, max(1200, len(candidates) * 100)),
+            repeat_penalty=1.15,
+            num_ctx=8192,
+        )
+    except RuntimeError as exc:
+        # Ollama may abort an editorial response after repetitive decoding.
+        # This specific generation failure can safely use verified source data;
+        # connection, authentication and all other HTTP errors still retry/fail.
+        if "prediction aborted, token repeat limit reached" not in str(exc).lower():
+            raise
+        model_response = ""
+    if not model_response:
         parsed = {}
+    else:
+        try:
+            parsed = parse_json_object(model_response)
+        except ValueError:
+            # Truncated JSON or a non-object response must not poison an
+            # otherwise fully verified editorial candidate set.
+            parsed = {}
     raw_editorials = parsed.get("editorials")
     if isinstance(raw_editorials, list):
         allowed = {str(row["id"]) for row in candidates}
