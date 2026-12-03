@@ -2,8 +2,17 @@ name: accumulator-settlement-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261021110000_accumulator_settlement_security_observability.sql'
+      - 'supabase/tests/accumulator_settlement_test_setup.sql'
+      - 'supabase/tests/accumulator_settlement_regression.test.sql'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261021110000_accumulator_settlement_security_observability.sql'
+      - 'supabase/tests/accumulator_settlement_test_setup.sql'
+      - 'supabase/tests/accumulator_settlement_regression.test.sql'
   workflow_dispatch:
 
 jobs:
