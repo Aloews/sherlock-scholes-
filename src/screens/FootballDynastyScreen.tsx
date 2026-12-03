@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { MatchAnalysisPanel } from '@/features/football-dynasty/MatchAnalysisPanel';
 import { IconArrowLeft, IconCrown, IconBuildingStadium, IconUsers, IconCalendarEvent, IconCoins, IconPlus, IconHourglass } from '@tabler/icons-react';
 import {
   advanceGameTime, createCampaign, createHeir, executeSuccession, getCampaign, getSeason, listGameEvents, resolveGameEvent,
@@ -74,6 +75,7 @@ export function FootballDynastyScreen() {
   const [trainingFocus, setTrainingFocus] = useState<'finishing' | 'passing' | 'defending' | 'physical' | 'goalkeeping' | 'balanced' | 'recovery'>('balanced');
   const [trainingIntensity, setTrainingIntensity] = useState(60);
   const [season, setSeason] = useState<SeasonView | null>(null);
+  const [selectedFixtureId, setSelectedFixtureId] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -137,6 +139,10 @@ export function FootballDynastyScreen() {
       // Campaign loading and switching must continue when browser storage is unavailable.
     }
   }, [campaignListLoaded, selectedId]);
+
+  useEffect(() => {
+    setSelectedFixtureId('');
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -215,6 +221,7 @@ export function FootballDynastyScreen() {
   }, [squad, squadFixtureDate, campaign?.campaign.game_date]);
 
   const nextFixture = squad?.next_fixture_id ? season?.fixtures.find((fixture) => fixture.id === squad.next_fixture_id) : undefined;
+  const selectedFixture = season?.fixtures.find((fixture) => fixture.id === selectedFixtureId && fixture.status === 'played') ?? null;
   const goalkeepingTrainingAllowed = squad ? canAssignGoalkeepingTraining(trainingTarget, squad.players) : trainingTarget === 'team';
   const toggleLineupRole = (playerId: string) => {
     const next = toggleLineupPlayer({ starterIds, substituteIds }, playerId);
@@ -477,18 +484,26 @@ export function FootballDynastyScreen() {
                   <div className="mb-4 text-sm font-semibold">{i18n.language.startsWith('ru') ? 'Календарь матчей' : 'Fixture calendar'}</div>
                   <div className="space-y-2">
                     {season.fixtures.map((fixture) => (
-                      <div key={fixture.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-bg px-3 py-3">
+                      <button key={fixture.id} type="button" disabled={fixture.status !== 'played'}
+                        onClick={() => setSelectedFixtureId(fixture.id)}
+                        aria-pressed={selectedFixtureId === fixture.id}
+                        className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition ${fixture.status === 'played' ? (selectedFixtureId === fixture.id ? 'border-brand-accent bg-brand-accent/10' : 'border-brand-border bg-brand-bg hover:border-brand-accent/60') : 'cursor-default border-transparent bg-brand-bg/70 opacity-75'}`}>
                         <div className="min-w-0 flex-1">
                           <div className="text-[11px] text-brand-muted">{i18n.language.startsWith('ru') ? 'Тур' : 'Matchday'} {fixture.matchday} · {new Date(fixture.match_date + 'T00:00:00Z').toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', timeZone: 'UTC' })}</div>
                           <div className="mt-1 text-sm font-medium">{fixture.home_team} <span className="mx-1 text-brand-muted">{fixture.status === 'played' ? `${fixture.home_goals} : ${fixture.away_goals}` : '—'}</span> {fixture.away_team}</div>
                         </div>
                         <span className={`rounded-full px-2 py-1 text-[10px] ${fixture.status === 'played' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-white/5 text-brand-muted'}`}>
-                          {fixture.status === 'played' ? (i18n.language.startsWith('ru') ? 'Завершён' : 'Played') : (i18n.language.startsWith('ru') ? 'Ожидается' : 'Upcoming')}
+                          {fixture.status === 'played'
+                            ? (i18n.language.startsWith('ru') ? 'Открыть разбор' : 'Open analysis')
+                            : (i18n.language.startsWith('ru') ? 'Ожидается' : 'Upcoming')}
                         </span>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
+                {selectedFixture && (
+                  <MatchAnalysisPanel campaignId={campaign.campaign.id} fixture={selectedFixture} language={i18n.language} />
+                )}
               </section>
             )}
 
