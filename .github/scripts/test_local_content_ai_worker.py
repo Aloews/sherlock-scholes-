@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from local_content_ai_worker import (
     make_deck,
+    make_editorial,
     make_digest_summary,
     make_news_summary,
     compact_deck_catalog,
@@ -199,6 +200,66 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             })
             self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
             self.assertEqual(observed["num_predict"], 1600)
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_fills_empty_title_and_message_from_verified_result(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: json.dumps({
+                "title": "",
+                "message": "",
+                "card_ids": ["valid-1", "valid-2", "valid-3"],
+            })
+            result = make_deck({
+                "prompt": "Легенды сборной России 2000-х",
+                "language": "ru",
+                "target_card_count": 3,
+                "catalog": [
+                    {"id": "valid-1", "name": "Player One", "category": "player"},
+                    {"id": "valid-2", "name": "Player Two", "category": "player"},
+                    {"id": "valid-3", "name": "Player Three", "category": "player"},
+                ],
+            })
+            self.assertEqual(result["title"], "Легенды сборной России 2000-х")
+            self.assertEqual(result["message"], "Подобрано проверенных карточек: 3.")
+            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
+        finally:
+            worker.ollama_chat = original
+
+    def test_editorial_uses_a_larger_bounded_json_budget(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        observed = {}
+
+        def fake_ollama_chat(system, user, **kwargs):
+            observed["num_predict"] = kwargs.get("num_predict")
+            observed["num_ctx"] = kwargs.get("num_ctx")
+            return json.dumps({
+                "editorials": [
+                    {"id": "a", "title": "Title A", "hook": "A concise hook", "why": "Verified source", "rank": 1},
+                    {"id": "b", "title": "Title B", "hook": "Another concise hook", "why": "Verified source", "rank": 2},
+                    {"id": "c", "title": "Title C", "hook": "Third concise hook", "why": "Verified source", "rank": 3},
+                ]
+            })
+
+        try:
+            worker.ollama_chat = fake_ollama_chat
+            result = make_editorial({
+                "language": "ru",
+                "candidates": [
+                    {"id": "a", "title": "Source A"},
+                    {"id": "b", "title": "Source B"},
+                    {"id": "c", "title": "Source C"},
+                ],
+            })
+            self.assertEqual(len(result["editorials"]), 3)
+            self.assertEqual(observed["num_predict"], 1200)
+            self.assertEqual(observed["num_ctx"], 8192)
+            self.assertLessEqual(max(len(row["hook"]) for row in result["editorials"]), 90)
+            self.assertLessEqual(max(len(row["why"]) for row in result["editorials"]), 100)
         finally:
             worker.ollama_chat = original
 
