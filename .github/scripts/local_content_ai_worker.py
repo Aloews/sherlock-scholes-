@@ -20,7 +20,7 @@ SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 MODEL = os.environ.get("LOCAL_AI_MODEL", "qwen2.5:3b")
 MAX_JOBS = int(os.environ.get("LOCAL_AI_MAX_JOBS", "4"))
-TIMEOUT_SECONDS = int(os.environ.get("LOCAL_AI_TIMEOUT_SECONDS", "150"))
+TIMEOUT_SECONDS = int(os.environ.get("LOCAL_AI_TIMEOUT_SECONDS", "360"))
 
 
 def request_json(url: str, payload: dict[str, Any] | None = None, *,
@@ -276,7 +276,7 @@ def compact_deck_catalog(
         return []
 
     target = max(3, min(100, int(target_card_count or 20)))
-    limit = min(64, max(32, target * 2))
+    limit = min(100, max(32, target * 2))
     current = {
         str(value).strip()
         for value in (current_card_ids or [])
@@ -463,8 +463,8 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     }, ensure_ascii=False)
     parsed = parse_json_object(ollama_chat(
         system, user, json_mode=True,
-        num_predict=min(1600, max(900, target * 20)),
-        num_ctx=4096,
+        num_predict=min(2400, max(900, target * 24)),
+        num_ctx=8192,
     ))
     selected = extract_deck_card_ids(parsed, allowed)
     if len(selected) < 3:
