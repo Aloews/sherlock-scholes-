@@ -531,18 +531,37 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
-    def test_deck_rejects_too_few_verified_ids(self):
+    def test_deck_falls_back_when_model_returns_too_few_verified_ids(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
         try:
             worker.ollama_chat = lambda *args, **kwargs: json.dumps({
                 "title": "x", "message": "y", "card_ids": ["valid-1", "invented"],
             })
-            with self.assertRaises(ValueError):
+            result = make_deck({
+                "prompt": "players", "language": "en", "target_card_count": 20,
+                "catalog": [{"id": "valid-1"}, {"id": "valid-2"}, {"id": "valid-3"}],
+            })
+            self.assertEqual(result["selection_mode"], "verified_catalog_fallback")
+            self.assertEqual(result["card_ids"], ["valid-1", "valid-2", "valid-3"])
+            self.assertIn("verified catalogue", result["message"])
+        finally:
+            worker.ollama_chat = original
+
+    def test_deck_rejects_a_catalog_with_fewer_than_three_source_rows(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        called = []
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (
+                called.append(True) or json.dumps({"card_ids": ["valid-1", "valid-2"]})
+            )
+            with self.assertRaisesRegex(ValueError, "empty_card_catalog"):
                 make_deck({
                     "prompt": "players", "language": "en", "target_card_count": 20,
-                    "catalog": [{"id": "valid-1"}, {"id": "valid-2"}, {"id": "valid-3"}],
+                    "catalog": [{"id": "valid-1"}, {"id": "valid-2"}],
                 })
+            self.assertEqual(called, [])
         finally:
             worker.ollama_chat = original
 
