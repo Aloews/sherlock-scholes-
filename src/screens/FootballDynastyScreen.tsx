@@ -482,6 +482,11 @@ export function FootballDynastyScreen() {
                 </div>
                 <div className="rounded-2xl border border-brand-border bg-brand-surface p-4 sm:p-6">
                   <div className="mb-4 text-sm font-semibold">{i18n.language.startsWith('ru') ? 'Календарь матчей' : 'Fixture calendar'}</div>
+                  <p className="mb-3 text-xs leading-5 text-brand-muted">
+                    {season.fixtures.some((fixture) => fixture.status === 'played')
+                      ? (i18n.language.startsWith('ru') ? 'Выберите завершённый матч, чтобы открыть его карту перемещений, передач, отборов и тепловые карты игроков.' : 'Select a completed fixture to open its movement, pass and tackle map and player heatmaps.')
+                      : (i18n.language.startsWith('ru') ? 'Сыгранных матчей пока нет. Аналитика и тепловые карты появятся после наступления даты первого матча и симуляции состава.' : 'No matches have been played yet. Match analysis and heatmaps will appear after the first fixture date is reached and the lineups are simulated.')}
+                  </p>
                   <div className="space-y-2">
                     {season.fixtures.map((fixture) => (
                       <button key={fixture.id} type="button" disabled={fixture.status !== 'played'}
