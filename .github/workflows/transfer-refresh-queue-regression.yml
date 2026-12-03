@@ -2,8 +2,17 @@ name: transfer-refresh-queue-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261016090000_fix_transfer_refresh_queue_semantics.sql'
+      - 'supabase/tests/transfers_to_refresh_test_setup.sql'
+      - 'supabase/tests/transfers_to_refresh_queue.test.sql'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261016090000_fix_transfer_refresh_queue_semantics.sql'
+      - 'supabase/tests/transfers_to_refresh_test_setup.sql'
+      - 'supabase/tests/transfers_to_refresh_queue.test.sql'
   workflow_dispatch:
 
 jobs:
