@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'qwen-run/**'
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch: {}
@@ -30,14 +31,14 @@ jobs:
 
   process:
     needs: contract
-    if: ${{ github.event_name != 'push' }}
+    if: ${{ github.event_name != 'push' || startsWith(github.ref_name, 'qwen-run/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       LOCAL_AI_MODEL: qwen2.5:3b
-      LOCAL_AI_MAX_JOBS: "1"
+      LOCAL_AI_MAX_JOBS: "4"
       LOCAL_AI_TIMEOUT_SECONDS: "240"
       OLLAMA_HOST: http://127.0.0.1:11434
       OLLAMA_MODELS: /tmp/ollama-models
