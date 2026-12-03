@@ -457,6 +457,26 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_digest_summary_removes_score_connectors_without_leaving_gaps(self):
+        import local_content_ai_worker as worker
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: (
+                "Манчестер Юнайтед уступил Ньюкаслу со счетом 1:2, а Ливерпуль "
+                "победил Сандерленд со счётом 2:0. Матчи повлияли на положение "
+                "команд в таблице. Следующие туры определят дальнейшую борьбу."
+            )
+            result = make_digest_summary({"lang": "ru", "topics": [], "results": []})
+            summary = result["summary"]
+            self.assertNotRegex(summary, r"\b\d+\s*[:–-]\s*\d+\b")
+            self.assertNotIn("со счетом", summary.lower())
+            self.assertNotIn("со счётом", summary.lower())
+            self.assertIn("уступил Ньюкаслу", summary)
+            self.assertIn("победил Сандерленд", summary)
+            self.assertNotRegex(summary, r"\s[,.;:]")
+        finally:
+            worker.ollama_chat = original
+
     def test_summary_prompt_is_bounded_and_score_free(self):
         import local_content_ai_worker as worker
         original = worker.ollama_chat
