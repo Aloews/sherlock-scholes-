@@ -1,5 +1,61 @@
-import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
 import { careerYears, selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
+Deno.test("Wikidata source discovery retries one transient network timeout", async () => {
+  let calls = 0;
+  const result = await fetchWikidataJson(
+    "https://query.wikidata.org/sparql",
+    { method: "POST" },
+    15_000,
+    "wikidata_sparql_http",
+    async () => {
+      calls += 1;
+      if (calls === 1) throw new DOMException("Signal timed out.", "TimeoutError");
+      return new Response(JSON.stringify({ results: { bindings: [] } }), {
+        status: 200,
+        headers: { "Content-Type": "application/sparql-results+json" },
+      });
+    },
+  );
+  if (calls !== 2) throw new Error(`expected one bounded retry, got ${calls} calls`);
+  if (!result || typeof result !== "object") throw new Error("successful retry returned no JSON result");
+});
+
+Deno.test("Wikidata source discovery retries transient 503 but does not retry client errors", async () => {
+  let transientCalls = 0;
+  const recovered = await fetchWikidataJson(
+    "https://query.wikidata.org/sparql",
+    { method: "POST" },
+    15_000,
+    "wikidata_sparql_http",
+    async () => {
+      transientCalls += 1;
+      if (transientCalls === 1) return new Response("temporarily unavailable", { status: 503 });
+      return new Response(JSON.stringify({ results: { bindings: [] } }), { status: 200 });
+    },
+  );
+  if (transientCalls !== 2 || !recovered) throw new Error("transient 503 was not retried once");
+
+  let clientCalls = 0;
+  let clientError = "";
+  try {
+    await fetchWikidataJson(
+      "https://query.wikidata.org/sparql",
+      { method: "POST" },
+      15_000,
+      "wikidata_sparql_http",
+      async () => {
+        clientCalls += 1;
+        return new Response("bad query", { status: 400 });
+      },
+    );
+  } catch (error) {
+    clientError = error instanceof Error ? error.message : String(error);
+  }
+  if (clientCalls !== 1 || clientError !== "wikidata_sparql_http_400") {
+    throw new Error("non-retryable client errors must fail immediately");
+  }
+});
+
 Deno.test("Russian women footballer request extracts country and gender", () => {
   const intent = parseDiscoveryIntent("Футболистки России");
   if (!intent?.women || intent.country?.qid !== "Q159") throw new Error("women/Russia intent missing");
