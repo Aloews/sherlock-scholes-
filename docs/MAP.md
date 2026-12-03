@@ -242,14 +242,14 @@ Football Dynasty is a fictional management simulation inside Sherlock Scholes, n
 
 **Performance acceptance:** record cold and warm API latency, SQL query count per screen/command, simulation CPU time per fixture and per season, memory, and concurrent campaign throughput. Simulation must run in memory from a bounded domain snapshot; persist a completed command in one atomic transaction. Do not claim faster loading until measurements demonstrate it.
 
-### Spatial match simulation and analysis — engine/storage implemented; player UI in PR #477
+### Spatial match simulation and analysis — engine/storage implemented; player UI in PR #478
 
 - The deterministic Rust match engine now emits per-player movement coordinates, pass/tackle events and 10×10 player heatmap bins. The simulation transaction persists these to `fd.match_spatial_events` and `fd.match_player_heatmaps`; match-event rows and score remain in the same fixture transaction.
-- The owner-scoped fixture report endpoint returns the match protocol, spatial coordinates, team/player labels and heatmap bins. PR #477 connects this endpoint to Football Dynasty's Matches tab with event counters, filters, coordinate traces and per-player heatmap selection.
+- The owner-scoped fixture report endpoint returns the match protocol, spatial coordinates, team/player labels and heatmap bins. PR #478 connects this endpoint to Football Dynasty's Matches tab with event counters, filters, coordinate traces and per-player heatmap selection.
 - A correctness defect was found and fixed in the feature branch: tackle events must be attributed to the defending player's team, not the team attempting the pass. New Rust tests cover movement, passes, tackles, team attribution, coordinate bounds and heatmap/bin reconciliation; frontend API and component tests cover malformed telemetry and visible report behavior.
 - **Production state at the 2026-12-03 audit:** one active campaign, 12 scheduled fixtures, 76 players, 456 lineup rows and 4 teams; zero played fixtures, zero match events, zero spatial-event rows and zero heatmap rows. The game clock is 2046-01-01 and the first fixture is 2046-01-06. No campaign time was advanced for this audit.
 - **Model limitation:** this is a deterministic first spatial layer, not a fully realistic ball/possession simulation. It currently uses bounded player movement, a deterministic carrier/nearest-receiver heuristic and a passing-lane interception check. Tactical phases, ball trajectory, dynamic possession, off-ball intent and calibrated movement distributions remain future work.
-- Release gate: PR #477 must pass frontend build/tests and `rust-engine` CI, merge, deploy the Rust service/API and frontend, then complete a real Telegram-authenticated matchday smoke test. Do not describe the feature as production-visible before those steps are verified.
+- Release gate: PR #478 must pass frontend build/tests and `rust-engine` CI, merge, deploy the Rust service/API and frontend, then complete a real Telegram-authenticated matchday smoke test. Do not describe the feature as production-visible before those steps are verified.
 
 ## 8. Execution priorities
 
