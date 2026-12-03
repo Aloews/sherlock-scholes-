@@ -253,9 +253,12 @@ function normalizeEntityName(value: string): string {
 async function resolvePlayerQid(query: string): Promise<string | null> {
   const url = new URL("https://www.wikidata.org/w/api.php");
   url.search = new URLSearchParams({ action: "wbsearchentities", search: query, language: "en", uselang: "en", type: "item", limit: "8", format: "json" }).toString();
-  const response = await fetch(url, { headers: { "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" }, signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error(`wikidata_player_search_http_${response.status}`);
-  const payload = await response.json() as { search?: Array<{ id?: string; label?: string; description?: string }> };
+  const payload = await fetchWikidataJson(
+    url,
+    { headers: { "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" } },
+    10_000,
+    "wikidata_player_search_http",
+  ) as { search?: Array<{ id?: string; label?: string; description?: string }> };
   const person = (payload.search ?? []).find((entry) =>
     /^Q[1-9][0-9]*$/.test(entry.id ?? "") &&
     normalizeEntityName(entry.label ?? "") === normalizeEntityName(query) &&
@@ -266,9 +269,12 @@ async function resolvePlayerQid(query: string): Promise<string | null> {
 async function resolveClubQid(query: string): Promise<string | null> {
   const url = new URL("https://www.wikidata.org/w/api.php");
   url.search = new URLSearchParams({ action: "wbsearchentities", search: query, language: "en", uselang: "en", type: "item", limit: "8", format: "json" }).toString();
-  const response = await fetch(url, { headers: { "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" }, signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new Error(`wikidata_search_http_${response.status}`);
-  const payload = await response.json() as { search?: Array<{ id?: string; label?: string; description?: string }> };
+  const payload = await fetchWikidataJson(
+    url,
+    { headers: { "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" } },
+    10_000,
+    "wikidata_search_http",
+  ) as { search?: Array<{ id?: string; label?: string; description?: string }> };
   const club = (payload.search ?? []).find((entry) => matchesClubEntity(query, entry));
   return club?.id ?? null;
 }
@@ -340,6 +346,46 @@ async function discoverByCompetitionStats(supabase: any, intent: DiscoveryIntent
   const cardIds = candidates.filter((row) => activeIds.has(row.cardId)).map((row) => row.cardId);
   return { discovered: cardIds.length, created: 0, matched: cardIds.length, cardIds, constrained: true };
 }
+export async function fetchWikidataJson(
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number,
+  errorPrefix: string,
+  fetcher: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch,
+): Promise<unknown> {
+  let lastError: unknown = new Error("wikidata_unavailable");
+
+  // Entity Search and SPARQL both occasionally exceed their normal response
+  // window. Retry exactly once with a 10s longer, still bounded timeout.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response: Response;
+    try {
+      response = await fetcher(input, {
+        ...init,
+        signal: AbortSignal.timeout(timeoutMs + attempt * 10_000),
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt === 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      continue;
+    }
+
+    if (!response.ok) {
+      const error = new Error(`${errorPrefix}_${response.status}`);
+      if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+        lastError = error;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      throw error;
+    }
+
+    return await response.json();
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("wikidata_unavailable");
+}
 export async function discoverFootballPlayers(supabase: any, prompt: string): Promise<{ discovered: number; created: number; matched: number; cardIds: string[]; constrained: boolean }> {
   const intent = parseDiscoveryIntent(prompt);
   if (!intent) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: false };
@@ -359,14 +405,22 @@ export async function discoverFootballPlayers(supabase: any, prompt: string): Pr
     clubQid = await resolveClubQid(intent.clubQuery);
     if (!clubQid) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: true };
   }
-  const response = await fetch("https://query.wikidata.org/sparql", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "Accept": "application/sparql-results+json", "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" },
-    body: new URLSearchParams({ query: buildPlayerDiscoveryQuery(intent, clubQid, new Date(), teammateQid), format: "json" }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`wikidata_sparql_http_${response.status}`);
-  const candidates = parseWikidataResults(await response.json(), intent);
+  const query = buildPlayerDiscoveryQuery(intent, clubQid, new Date(), teammateQid);
+  const wikidataResults = await fetchWikidataJson(
+    "https://query.wikidata.org/sparql",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        "Accept": "application/sparql-results+json",
+        "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)",
+      },
+      body: new URLSearchParams({ query, format: "json" }),
+    },
+    15_000,
+    "wikidata_sparql_http",
+  );
+  const candidates = parseWikidataResults(wikidataResults, intent);
   let created = 0; let matched = 0; const cardIds = new Set<string>();
   for (let i = 0; i < candidates.length; i += 8) {
     await Promise.all(candidates.slice(i, i + 8).map(async (candidate) => {
