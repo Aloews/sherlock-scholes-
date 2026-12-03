@@ -326,6 +326,18 @@ jobs:
           DATABASE_URL: ${{ env.DATABASE_URL }}
         run: cargo build --release
 
+      # Cargo resolves the service dependency graph here. Preserve the exact
+      # generated lockfile as a CI artifact so the container image can pin the
+      # same graph instead of resolving latest compatible transitive crates
+      # independently on every cold Vercel Buildah build.
+      - name: Export resolved Football Dynasty Cargo.lock
+        uses: actions/upload-artifact@v4
+        with:
+          name: football-dynasty-cargo-lock
+          path: services/football-dynasty/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Start the real Rust API
         working-directory: services/football-dynasty
         env:
