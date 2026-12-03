@@ -487,8 +487,74 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _editorial_fallback(candidate: dict[str, Any], language: str, rank: int) -> dict[str, Any]:
+    """Build a strictly source-grounded editorial when local JSON is malformed."""
+    headlines = [
+        row for row in (candidate.get("verified_headlines") or [])
+        if isinstance(row, dict) and str(row.get("title") or "").strip()
+    ]
+    players = [
+        str(value).strip() for value in (candidate.get("players") or [])
+        if isinstance(value, str) and value.strip()
+    ]
+    family = str(candidate.get("family") or "")
+    era = candidate.get("verified_era")
+    if language == "en":
+        family_titles = {
+            "news": "Football news",
+            "form": "Players in form",
+            "breakout": "Breakout players",
+            "golden-era": "A verified golden era",
+        }
+        title = family_titles.get(family, "Football selection")
+        hook = str(headlines[0].get("title") or "") if headlines else ""
+        if not hook:
+            hook = f"A verified selection of {len(players)} footballers."
+        sources = len({str(row.get("source") or "") for row in headlines if row.get("source")})
+        why = (
+            f"Based on {len(headlines)} verified headlines, {len(players)} players "
+            f"and {sources} sources."
+            if headlines else f"Based on {len(players)} verified player records."
+        )
+    else:
+        family_titles = {
+            "news": "Футбольные новости",
+            "form": "Игроки в форме",
+            "breakout": "Прорыв сезона",
+            "golden-era": "Золотая эпоха",
+        }
+        title = family_titles.get(family, "Футбольная подборка")
+        hook = str(headlines[0].get("title") or "") if headlines else ""
+        if not hook:
+            hook = f"Проверенная подборка футболистов: {len(players)}."
+        sources = len({str(row.get("source") or "") for row in headlines if row.get("source")})
+        why = (
+            f"Основано на {len(headlines)} проверенных заголовках, "
+            f"{len(players)} футболистах и {sources} источниках."
+            if headlines else f"Основано на {len(players)} проверенных записях игроков."
+        )
+    if isinstance(era, dict):
+        period = str(era.get("label") or era.get("name") or "").strip()
+        if period:
+            title = period[:48]
+    return {
+        "id": str(candidate.get("id") or ""),
+        "title": title[:48],
+        "hook": hook[:90],
+        "why": why[:100],
+        "rank": rank,
+    }
+
+
 def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
-    candidates = payload.get("candidates") or []
+    candidates = [
+        row for row in (payload.get("candidates") or [])
+        if isinstance(row, dict) and str(row.get("id") or "").strip()
+    ][:20]
+    if not candidates:
+        raise ValueError("empty_editorial_candidates")
+
+    language = "en" if payload.get("language") == "en" else "ru"
     system = (
         "You are a concise football editor. Use only facts supplied in the "
         "verified candidates. Do not add players, scores, transfers, trophies, "
@@ -497,28 +563,50 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
         "editorials array of {id,title,hook,why,rank}. Keep title <=48 characters, "
         "hook <=90 characters and why <=100 characters. Include one row per "
         "candidate. Do not add explanations or markdown. Write in "
-        f"{'English' if payload.get('language') == 'en' else 'Russian'}."
+        f"{'English' if language == 'en' else 'Russian'}."
     )
-    parsed = parse_json_object(ollama_chat(
-        system, json.dumps({"candidates": candidates}, ensure_ascii=False),
-        json_mode=True,
-        num_predict=min(2000, max(1200, len(candidates) * 100)),
-        num_ctx=8192,
-    ))
-    allowed = {str(row.get("id")) for row in candidates if isinstance(row, dict)}
+    model_rows: dict[str, dict[str, Any]] = {}
+    try:
+        parsed = parse_json_object(ollama_chat(
+            system, json.dumps({"candidates": candidates}, ensure_ascii=False),
+            json_mode=True,
+            num_predict=min(2000, max(1200, len(candidates) * 100)),
+            num_ctx=8192,
+        ))
+        raw_editorials = parsed.get("editorials")
+        if isinstance(raw_editorials, list):
+            allowed = {str(row["id"]) for row in candidates}
+            for row in raw_editorials:
+                if not isinstance(row, dict):
+                    continue
+                row_id = str(row.get("id") or "")
+                if row_id in allowed:
+                    model_rows[row_id] = row
+    except json.JSONDecodeError:
+        # Truncated JSON must not poison an otherwise fully verified editorial
+        # candidate set. We fall back only to source-backed candidate fields.
+        model_rows = {}
+
     output = []
-    for row in parsed.get("editorials", []) if isinstance(parsed.get("editorials"), list) else []:
-        if not isinstance(row, dict) or str(row.get("id")) not in allowed:
-            continue
+    for index, candidate in enumerate(candidates, start=1):
+        candidate_id = str(candidate["id"])
+        fallback = _editorial_fallback(candidate, language, index)
+        model_row = model_rows.get(candidate_id, {})
+        title = str(model_row.get("title") or "").strip() or fallback["title"]
+        hook = str(model_row.get("hook") or "").strip() or fallback["hook"]
+        why = str(model_row.get("why") or "").strip() or fallback["why"]
+        try:
+            rank = max(1, min(99, int(model_row.get("rank") or index)))
+        except (TypeError, ValueError):
+            rank = index
         output.append({
-            "id": str(row["id"]),
-            "title": str(row.get("title") or "")[:48],
-            "hook": str(row.get("hook") or "")[:90],
-            "why": str(row.get("why") or "")[:100],
-            "rank": max(1, min(99, int(row.get("rank") or len(output) + 1))),
+            "id": candidate_id,
+            "title": " ".join(title.split())[:48],
+            "hook": " ".join(hook.split())[:90],
+            "why": " ".join(why.split())[:100],
+            "rank": rank,
         })
-    if not output:
-        raise ValueError("empty_editorial_result")
+    output.sort(key=lambda row: (row["rank"], row["id"]))
     return {"editorials": output}
 
 
