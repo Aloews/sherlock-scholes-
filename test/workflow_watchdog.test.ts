@@ -70,7 +70,7 @@ describe('сторож у прогонов по расписанию', () => {
         'daily-enrich.yml',
         'espn-results-refresh.yml',
         'forecast.yml',
-        'local-ai-content.yml',
+        'local-ai-queue-worker.yml',
         'multimarket-odds-collection.yml',
         'player-honours.yml',
         'player-market-value-refresh.yml',
@@ -120,29 +120,34 @@ describe('сторож у прогонов по расписанию', () => {
     }
   });
 
-  it('local AI push checks are offline and production processing stays schedule/manual-only', () => {
-    const local = all.find((w) => w.name === 'local-ai-content.yml');
+  it('local Qwen worker contract, 100-card smoke and queue processing follow their actual triggers', () => {
+    const local = all.find((w) => w.name === 'local-ai-queue-worker.yml');
     expect(local, 'local AI workflow не найден').toBeDefined();
-    const offline = jobBody(local!.src, 'unit_tests');
+    const contract = jobBody(local!.src, 'contract');
+    const smoke = jobBody(local!.src, 'deck_100_smoke');
     const process = jobBody(local!.src, 'process');
+    const watch = jobBody(local!.src, 'watch');
     expect(local!.src).toContain('  push:');
-    expect(local!.src).toContain('branches: [main]');
-    expect(local!.src).toContain('.github/scripts/local_content_ai_worker.py');
-    expect(offline).not.toContain('secrets.');
-    expect(offline).not.toContain('ollama pull');
-    expect(local!.src).toContain("github.ref == 'refs/heads/main'");
-    expect(local!.src).toContain("github.event_name == 'schedule'");
-    expect(local!.src).toContain("github.event_name == 'workflow_dispatch' && inputs.enable_processing == true");
-    expect(local!.src).not.toContain('LOCAL_AI_WORKER_ENABLED');
+    expect(local!.src).toContain('- main');
+    expect(local!.src).toContain("'qwen-run/**'");
+    expect(contract).not.toContain('secrets.');
+    expect(contract).not.toContain('ollama pull');
+    expect(smoke).toContain("startsWith(github.ref_name, 'qwen-run/deck-smoke-')");
+    expect(smoke).toContain('smoke_local_deck_100.py');
+    expect(smoke).not.toContain('SUPABASE_KEY');
+    expect(process).toContain("!startsWith(github.ref_name, 'qwen-run/deck-smoke-')");
     expect(process).toContain('LOCAL_AI_MODEL: qwen2.5:3b');
     expect(process).toContain('OLLAMA_NO_CLOUD: "1"');
-    expect(process).toContain('needs.unit_tests.result == \'success\'');
-    expect(process).not.toContain("github.event_name == 'push'");
-    expect(local!.src).toContain('unit_tests:');
-    expect(local!.src).not.toContain('needs.unit-tests');
+    expect(process).toContain('needs: contract');
+    expect(local!.src).not.toContain('LOCAL_AI_WORKER_ENABLED');
+    expect(local!.src).toContain('contract:');
+    expect(local!.src).toContain('deck_100_smoke:');
     expect(local!.src).toContain('  schedule:');
     expect(local!.src).toContain('  workflow_dispatch:');
     expect(local!.src).not.toContain(String.fromCharCode(10) + '  pull_request:' + String.fromCharCode(10));
+    expect(watch).toContain('test "$CONTRACT_RESULT" = "success"');
+    expect(watch).toContain('DECK_SMOKE_RESULT');
+    expect(watch).toContain('test "$PROCESS_RESULT" = "success"');
   });
 
   it('team forecasts wait for the successful match-results refresh', () => {
