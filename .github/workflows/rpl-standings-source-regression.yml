@@ -2,8 +2,17 @@ name: rpl-standings-source-regression
 
 on:
   pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261016100000_normalize_rpl_tournament_sources.sql'
+      - 'supabase/tests/rpl_standings_test_setup.sql'
+      - 'supabase/tests/rpl_tournament_source_normalization.test.sql'
   push:
     branches: [main]
+    paths:
+      - 'supabase/migrations/20261016100000_normalize_rpl_tournament_sources.sql'
+      - 'supabase/tests/rpl_standings_test_setup.sql'
+      - 'supabase/tests/rpl_tournament_source_normalization.test.sql'
   workflow_dispatch:
 
 jobs:
