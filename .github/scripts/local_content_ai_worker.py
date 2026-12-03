@@ -425,6 +425,12 @@ def extract_deck_card_ids(parsed: dict[str, Any], allowed_ids: set[str]) -> list
     return selected
 
 
+def _local_model_timed_out(error: BaseException) -> bool:
+    if isinstance(error, TimeoutError):
+        return True
+    return isinstance(error, urllib.error.URLError) and isinstance(error.reason, TimeoutError)
+
+
 def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
     raw_catalog = payload.get("catalog")
     if not isinstance(raw_catalog, list) or len(raw_catalog) < 3:
@@ -461,17 +467,44 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "target_card_count": target,
         "catalog": catalog,
     }, ensure_ascii=False)
-    parsed = parse_json_object(ollama_chat(
-        system, user, json_mode=True,
-        num_predict=min(1600, max(900, target * 20)),
-        num_ctx=4096,
-    ))
-    selected = extract_deck_card_ids(parsed, allowed)
-    if len(selected) < 3:
-        raise ValueError("not_enough_verified_card_ids")
-    selected = selected[:target]
+
+    parsed: dict[str, Any] = {}
+    selected: list[str] = []
+    selection_mode = "local_qwen"
+    try:
+        model_response = ollama_chat(
+            system, user, json_mode=True,
+            num_predict=min(1600, max(900, target * 20)),
+            num_ctx=8192,
+        )
+        parsed = parse_json_object(model_response)
+        selected = extract_deck_card_ids(parsed, allowed)
+    except (TimeoutError, ValueError) as exc:
+        # A local 3B model can time out or truncate structured JSON for large
+        # catalogues. The fallback never invents or revives an ID: it uses the
+        # same compact, pre-ranked catalogue that was supplied to the model.
+        selection_mode = "verified_catalog_fallback"
+        print(
+            "deck_model_fallback="
+            + ("timeout" if _local_model_timed_out(exc) else "invalid_json"),
+            file=sys.stderr,
+        )
+    except urllib.error.URLError as exc:
+        if not _local_model_timed_out(exc):
+            raise
+        selection_mode = "verified_catalog_fallback"
+        print("deck_model_fallback=timeout", file=sys.stderr)
+
+    if selection_mode == "verified_catalog_fallback" or len(selected) < 3:
+        selection_mode = "verified_catalog_fallback"
+        selected = [
+            str(card["id"])
+            for card in catalog
+            if isinstance(card, dict) and str(card.get("id") or "") in allowed
+        ][:target]
     if len(selected) < 3:
         raise ValueError("not_enough_verified_cards")
+    selected = selected[:target]
 
     title = parsed.get("title")
     if not isinstance(title, str) or not title.strip():
@@ -480,7 +513,16 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
             "Футбольная колода" if payload.get("language") != "en" else "Football deck"
         )
     message = parsed.get("message")
-    if not isinstance(message, str) or not message.strip():
+    if selection_mode == "verified_catalog_fallback":
+        count = len(selected)
+        message = (
+            f"Локальная модель не завершила подбор. Выбрано {count} карточек "
+            "из проверенного каталога; проверь соответствие запросу."
+            if payload.get("language") != "en"
+            else f"The local model did not finish ranking. Selected {count} cards "
+                 "from the verified catalogue; review the match to your request."
+        )
+    elif not isinstance(message, str) or not message.strip():
         count = len(selected)
         message = (
             f"Подобрано проверенных карточек: {count}."
@@ -491,6 +533,7 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "title": " ".join(title.split())[:70],
         "message": " ".join(message.split())[:300],
         "card_ids": selected,
+        "selection_mode": selection_mode,
     }
 
 
@@ -583,6 +626,14 @@ def make_editorial(payload: dict[str, Any]) -> dict[str, Any]:
             repeat_penalty=1.15,
             num_ctx=8192,
         )
+    except TimeoutError:
+        # Editorial display text is built from verified source records below;
+        # ranking can safely fall back to source order when local Qwen is slow.
+        model_response = ""
+    except urllib.error.URLError as exc:
+        if not _local_model_timed_out(exc):
+            raise
+        model_response = ""
     except RuntimeError as exc:
         # Ollama may abort an editorial response after repetitive decoding.
         # This specific generation failure can safely use verified source data;
