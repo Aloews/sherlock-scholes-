@@ -831,6 +831,38 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         self.assertEqual(payload["options"]["num_ctx"], 8192)
         self.assertEqual(payload["format"], "json")
 
+    def test_ollama_chat_passes_json_schema_to_local_model_format(self):
+        import local_content_ai_worker as worker
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "card_indices": {
+                    "type": "array",
+                    "items": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "minItems": 100,
+                    "maxItems": 100,
+                    "uniqueItems": True,
+                }
+            },
+            "required": ["card_indices"],
+            "additionalProperties": False,
+        }
+        with patch.object(
+            worker,
+            "request_json",
+            return_value={"message": {"content": '{"card_indices":[1,2,3]}'}},
+        ) as request:
+            worker.ollama_chat(
+                "system",
+                "user",
+                json_schema=schema,
+                num_predict=1200,
+            )
+        payload = request.call_args.args[1]
+        self.assertEqual(payload["format"], schema)
+        self.assertNotEqual(payload["format"], "json")
+
     def test_ollama_chat_rejects_unsafe_repeat_penalty_before_request(self):
         import local_content_ai_worker as worker
 
