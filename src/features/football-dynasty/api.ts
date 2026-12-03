@@ -83,6 +83,47 @@ export interface LeagueStanding {
 export interface SeasonView {
   season_year: number; fixtures: SeasonFixture[]; standings: LeagueStanding[];
 }
+
+export interface MatchEventView {
+  sequence: number;
+  minute: number;
+  event_type: string;
+  team_id: string | null;
+  team_name: string | null;
+  player_id: string | null;
+  player_name: string | null;
+  related_player_id: string | null;
+  related_player_name: string | null;
+}
+export interface SpatialEventView {
+  sequence: number;
+  minute: number;
+  event_type: 'movement' | 'pass' | 'tackle';
+  team_id: string;
+  team_name: string | null;
+  player_id: string;
+  player_name: string | null;
+  related_player_id: string | null;
+  related_player_name: string | null;
+  from_x: number;
+  from_y: number;
+  to_x: number;
+  to_y: number;
+}
+export interface PlayerHeatmapView {
+  team_id: string;
+  team_name: string | null;
+  player_id: string;
+  player_name: string | null;
+  bins: number[][];
+  samples: number;
+}
+export interface FixtureMatchView {
+  fixture: SeasonFixture;
+  events: MatchEventView[];
+  spatial_events: SpatialEventView[];
+  heatmaps: PlayerHeatmapView[];
+}
 export interface CampaignSquadPlayer {
   id: string; full_name: string; position: 'goalkeeper' | 'defender' | 'midfielder' | 'forward';
   shirt_number: number; age: number; pace: number; shooting: number; passing: number;
@@ -169,6 +210,21 @@ export const listGameEvents = async (campaignId: string): Promise<GameEvent[]> =
 };
 export const getSeason = (campaignId: string) =>
   request<SeasonView>('/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/season');
+
+export const getFixtureMatch = async (campaignId: string, fixtureId: string): Promise<FixtureMatchView> => {
+  const payload = await request<unknown>(
+    '/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/fixtures/' + encodeURIComponent(fixtureId),
+  );
+  if (!payload || typeof payload !== 'object') throw new Error('invalid_fixture_match_response');
+  const view = payload as Partial<FixtureMatchView>;
+  if (!view.fixture || typeof view.fixture !== 'object'
+    || !Array.isArray(view.events)
+    || !Array.isArray(view.spatial_events)
+    || !Array.isArray(view.heatmaps)) {
+    throw new Error('invalid_fixture_match_response');
+  }
+  return view as FixtureMatchView;
+};
 export const getSquad = async (campaignId: string): Promise<CampaignSquadView> => {
   const squad = await request<unknown>('/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/squad');
   if (!squad || typeof squad !== 'object'
