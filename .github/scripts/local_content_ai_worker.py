@@ -248,9 +248,21 @@ def make_digest_summary(payload: dict[str, Any]) -> dict[str, str]:
         "topics": payload.get("topics") or [],
         "played_matches": payload.get("results") or [],
     }, ensure_ascii=False)
+    system += (
+        " Never use the phrases 'со счетом', 'со счётом', 'with a score of' or "
+        "'by a score of': numeric scores are intentionally omitted from the digest. "
+    )
     text = ollama_chat(system, user, num_predict=600)
     text = " ".join(text.split())
-    text = re.sub(r"\b\d+\s*[:–-]\s*\d+\b", "", text).strip()
+    text = re.sub(r"\b\d+\s*[:–-]\s*\d+\b", "", text)
+    text = re.sub(
+        r"\b(?:со\s+сч[её]том|with\s+(?:the\s+)?score\s+of|by\s+(?:the\s+)?score\s+of)\b\s*[,.:;]?",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\s+([,.;:])", r"\1", text)
+    text = re.sub(r"([,.;:])(?=\S)", r"\1 ", text).strip()
     if len(text) < 80:
         raise ValueError("digest_summary_too_short")
     return {
