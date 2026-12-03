@@ -43,12 +43,17 @@ def main() -> int:
         raise RuntimeError(f"qwen_100_card_count_mismatch:{len(selected)}")
     if len(set(selected)) != target or not set(selected).issubset(expected):
         raise RuntimeError("qwen_100_card_ids_invalid")
+    selection_mode = result.get("selection_mode")
+    if selection_mode != "local_qwen":
+        raise RuntimeError(
+            f"qwen_100_card_smoke_rejected_non_model_selection:{selection_mode or 'missing'}"
+        )
     if not result.get("title") or not result.get("message"):
         raise RuntimeError("qwen_100_card_labels_missing")
     print(
         f"real_local_qwen_100_card_smoke=passed model={worker.MODEL} "
         f"count={len(selected)} catalog={len(catalog)} "
-        f"timeout_seconds={worker.TIMEOUT_SECONDS}"
+        f"selection_mode={selection_mode} timeout_seconds={worker.TIMEOUT_SECONDS}"
     )
     return 0
 
