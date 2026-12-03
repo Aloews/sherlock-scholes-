@@ -1,0 +1,1 @@
+Local Qwen queue-drain run trigger. Runtime execution stays in the local Ollama worker; no cloud model fallback.
