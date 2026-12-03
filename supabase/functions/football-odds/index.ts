@@ -178,6 +178,10 @@ async function reserveRequest(
       if (normalizeRegions(REGION).length !== 1) {
         return { kind: "unavailable", reason: "legacy odds budget supports one region only" };
       }
+      const legacyAvailable = await creditsLeft();
+      if (legacyAvailable === null || legacyAvailable < RESERVE + 1) {
+        return { kind: "unavailable", reason: "legacy path cannot safely preserve the live-score reserve" };
+      }
       const legacy = await rpc("spend_odds_credits", { p_credits: 1 });
       return legacy.ok && (await legacy.json()) === true
         ? { kind: "reserved", markets: ["h2h"] }
@@ -273,11 +277,6 @@ Deno.serve(async (req) => {
     if (requestedMarkets.length === 0) return reply(500, { error: "ODDS_MARKETS must include at least one supported market" });
     // One idempotent reservation per UTC date, sport and market set. Credits are
     // reserved before the provider request; fallback may reduce this to legacy h2h.
-    const available = await creditsLeft();
-    if (available !== null && available < RESERVE + creditCostForRequest(requestedMarkets, REGION)) {
-      failed.push(`${sport}: preserving the ${RESERVE}-credit live-score reserve`);
-      break;
-    }
     const requestKey = `${new Date().toISOString().slice(0, 10)}:${sport}:${REGION}:${requestedMarkets.join(",")}`;
     const reservation = await reserveRequest(requestKey, sport, requestedMarkets);
     if (reservation.kind === "already_completed") {
