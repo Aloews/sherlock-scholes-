@@ -63,11 +63,11 @@ describe('MatchAnalysisPanel', () => {
     mocks.getFixtureMatch.mockResolvedValue(report);
     render(<MatchAnalysisPanel campaignId="campaign-1" fixture={fixture} language="ru" />);
 
-    await screen.findByText('Центральный полузащитник');
+    await screen.findByText('Central Midfielder');
     expect(mocks.getFixtureMatch).toHaveBeenCalledWith('campaign-1', 'fixture-1');
     expect(screen.getByText('Передачи')).toBeTruthy();
     expect(screen.getByText('Отборы')).toBeTruthy();
-    expect(screen.getByText(/Центральный полузащитник → Нападающий/)).toBeTruthy();
+    expect(screen.getByText(/Central Midfielder → Striker/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Тепловые карты' }));
     expect(screen.getByRole('combobox')).toBeTruthy();
