@@ -55,6 +55,8 @@ All campaign routes require:
 - `POST /api/v1/campaigns/{campaign_id}/events/{event_id}/resolve`
 - `GET /api/v1/campaigns/{campaign_id}/succession/preview`
 - `POST /api/v1/campaigns/{campaign_id}/succession`
+- `GET /api/v1/campaigns/{campaign_id}/season` returns the fixture calendar and standings derived from played results.
+- `GET /api/v1/campaigns/{campaign_id}/fixtures/{fixture_id}` returns the persisted match report: conventional match events, named spatial movement/pass/tackle events, and per-player 10×10 heatmap bins. The endpoint is owner-scoped and requires Telegram identity validation.
 
 ## First playable lifecycle
 
@@ -70,8 +72,8 @@ The CI workflow starts a disposable PostgreSQL 17 service, applies migrations, a
 - A new campaign starts with three persisted, actionable launch decisions; older campaigns with an empty event inbox are backfilled on first inbox read.
 - A six-matchday, four-team fictional league schedule is persisted per campaign (12 fixtures). Existing campaigns are backfilled by migration 0007_season_fixtures.sql.
 - Every simulated day resolves fixtures due on that date. Scores are deterministic from the campaign seed and fixture identity, then stored with a chronicle entry and a resolved match-report event.
-- GET /api/v1/campaigns/{campaign_id}/season returns the fixture calendar and standings derived from played results.
-- This is a bounded first season loop, not a tactical match engine or full season rollover system.
+- Due fixtures are resolved with the Rust player-aware match engine using persisted lineups, tactics and player attributes. The score, match events, spatial actions and player heatmaps are stored transactionally.
+- The authenticated fixture report endpoint exposes the persisted analysis to the Matches tab. This remains a deterministic first-pass simulation and is not a full season rollover system or calibrated physical match model.
 
 
 Weekly decisions rotate between board review, sponsor approach, supporter meeting and rival scouting report. Accepting the sponsor offer posts a balanced €250,000 EUR double-entry transaction to club cash and sponsorship revenue. The other choices update club reputation or dynasty prestige.
