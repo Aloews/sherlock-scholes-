@@ -174,6 +174,41 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         finally:
             worker.ollama_chat = original
 
+    def test_editorial_ignores_model_authored_facts_and_uses_verified_headlines(self):
+        import local_content_ai_worker as worker
+
+        original = worker.ollama_chat
+        try:
+            worker.ollama_chat = lambda *args, **kwargs: json.dumps({
+                "editorials": [{
+                    "id": "smart-news-pulse",
+                    "title": "Haaland joins Manchester United",
+                    "hook": "A made-up transfer is confirmed",
+                    "why": "Unsupported transfer news",
+                    "rank": 10,
+                }]
+            })
+            result = make_editorial({
+                "language": "ru",
+                "candidates": [{
+                    "id": "smart-news-pulse",
+                    "family": "news",
+                    "players": ["Эрлинг Холанн", "Микель Артета"],
+                    "verified_headlines": [{
+                        "title": "Артета оценил матч «Арсенала» с «Брентфордом»",
+                        "source": "Чемпионат",
+                    }],
+                }],
+            })
+            row = result["editorials"][0]
+            self.assertEqual(row["title"], "Футбольные новости")
+            self.assertEqual(row["hook"], "Артета оценил матч «Арсенала» с «Брентфордом»")
+            self.assertNotIn("Манчестер Юнайтед", row["title"])
+            self.assertNotIn("transfer", row["hook"].lower())
+            self.assertEqual(row["rank"], 1)
+        finally:
+            worker.ollama_chat = original
+
     def test_editorial_falls_back_on_ollama_repetition_abort_only(self):
         import local_content_ai_worker as worker
 
