@@ -340,6 +340,50 @@ async function discoverByCompetitionStats(supabase: any, intent: DiscoveryIntent
   const cardIds = candidates.filter((row) => activeIds.has(row.cardId)).map((row) => row.cardId);
   return { discovered: cardIds.length, created: 0, matched: cardIds.length, cardIds, constrained: true };
 }
+export async function fetchWikidataResults(
+  query: string,
+  fetcher: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetch,
+): Promise<unknown> {
+  let lastError: unknown = new Error("wikidata_sparql_unavailable");
+
+  // Wikidata occasionally stalls beyond the original 15s edge timeout.
+  // Retry one time only, with a bounded longer timeout; never loop forever.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response: Response;
+    try {
+      response = await fetcher("https://query.wikidata.org/sparql", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "Accept": "application/sparql-results+json",
+          "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)",
+        },
+        body: new URLSearchParams({ query, format: "json" }),
+        signal: AbortSignal.timeout(attempt === 0 ? 15_000 : 25_000),
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt === 1) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      continue;
+    }
+
+    if (!response.ok) {
+      const error = new Error(`wikidata_sparql_http_${response.status}`);
+      if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+        lastError = error;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        continue;
+      }
+      throw error;
+    }
+
+    return await response.json();
+  }
+
+  throw lastError instanceof Error ? lastError : new Error("wikidata_sparql_unavailable");
+}
+
 export async function discoverFootballPlayers(supabase: any, prompt: string): Promise<{ discovered: number; created: number; matched: number; cardIds: string[]; constrained: boolean }> {
   const intent = parseDiscoveryIntent(prompt);
   if (!intent) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: false };
@@ -359,14 +403,9 @@ export async function discoverFootballPlayers(supabase: any, prompt: string): Pr
     clubQid = await resolveClubQid(intent.clubQuery);
     if (!clubQid) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: true };
   }
-  const response = await fetch("https://query.wikidata.org/sparql", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8", "Accept": "application/sparql-results+json", "User-Agent": "SherlockScholes/1.0 (football player discovery; contact via GitHub)" },
-    body: new URLSearchParams({ query: buildPlayerDiscoveryQuery(intent, clubQid, new Date(), teammateQid), format: "json" }),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`wikidata_sparql_http_${response.status}`);
-  const candidates = parseWikidataResults(await response.json(), intent);
+  const query = buildPlayerDiscoveryQuery(intent, clubQid, new Date(), teammateQid);
+  const wikidataResults = await fetchWikidataResults(query);
+  const candidates = parseWikidataResults(wikidataResults, intent);
   let created = 0; let matched = 0; const cardIds = new Set<string>();
   for (let i = 0; i < candidates.length; i += 8) {
     await Promise.all(candidates.slice(i, i + 8).map(async (candidate) => {
