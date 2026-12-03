@@ -652,13 +652,14 @@ Required information architecture:
 - Next: attach spatial samples to match simulation output and persist/query them without breaking existing match-event consumers; then run Clippy, tests and release build on the exact resulting commit.
 
 
-**Spatial events wired into match simulation — 2026-11-20 (PR #447):**
-- Each simulated minute deterministically repositions active players using role lanes, player pace and team direction; each movement is emitted as a spatial event with normalized start/end coordinates.
-- Every third minute, the engine resolves a possession pass to the nearest teammate. Opponent positions are checked against the pass corridor; an intersecting defender produces a tackle/interception spatial event instead.
-- The engine aggregates per-player 10×10 heatmaps from the same movement samples. The existing match result event stream remains backward-compatible; spatial events and heatmaps are separate result fields.
-- Calendar fixture processing persists the spatial timeline and heatmaps in owner-scoped fd.match_spatial_events and fd.match_player_heatmaps. The fixture API now returns both collections alongside conventional match events.
-- Added service/Supabase migration 0012 and exact parity CI check. No production migration has been applied.
-- **Validation pending:** latest code has not yet passed Clippy, Rust tests, PostgreSQL migration/RLS tests or release build. Spatial possession is currently a deterministic first-pass model (nearest receiver + corridor interception), not a calibrated ball-physics or full 22-player tactical solver. Do not claim match realism or production readiness.
+**Spatial match telemetry and player analysis — backend foundation (PR #447) + UI integration (current branch):**
+- The Rust match engine emits normalized player movement samples, possession passes and corridor interceptions/defensive tackles. Per-player 10×10 heatmaps are aggregated from the same movement samples.
+- When a due fixture is simulated during the authenticated calendar advance, the match result, conventional events, spatial timeline and heatmaps are persisted in the same PostgreSQL transaction.
+- The owner-scoped fixture report API returns fixture metadata, named players/teams, conventional match events, spatial events and heatmaps. Match-report queries stay behind the Rust Telegram-authenticated API; the browser does not read the private `fd` schema directly.
+- The Football Dynasty **Matches** tab now makes played fixtures selectable and opens a match-analysis panel with movement traces, pass/tackle overlays, event filters, event counts and player heatmap selection. Scheduled fixtures are intentionally not clickable and never display fabricated analysis.
+- The spatial schema migration is applied in the connected Supabase project; both spatial tables exist with RLS enabled. Live read-only inspection on 2026-12-03 found 1 campaign, 12 fixtures, 0 played fixtures, 0 conventional match events, 0 spatial events and 0 heatmap rows. The campaign has 76 players and 456 saved lineup rows; its first fixture is dated 2046-01-06. Thus the feature is wired, but this current campaign has no played match from which telemetry could be rendered yet.
+- **Simulation limitation:** the current spatial layer is a deterministic first-pass model (role-lane movement, nearest teammate receiver and geometric pass-lane interception), not calibrated ball physics or a full tactical 22-player solver. It must not be described as broadcast-grade or fully realistic match tracking.
+- **Release state:** UI/API changes and regression tests are on `fix/fd-match-analysis-ui`; exact-head CI and deployment evidence are pending. Do not treat this branch as already available in production.
 
 
 ## Living World / реакция мира на действия игрока — 2026-11-21
