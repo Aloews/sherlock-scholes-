@@ -517,6 +517,7 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         if card_id in set(current_ids)
     ]
 
+    expected_count = min(target, len(model_catalog))
     index_schema: dict[str, Any] = {
         "type": "object",
         "properties": {
@@ -529,8 +530,8 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
                     "minimum": 1,
                     "maximum": len(model_catalog),
                 },
-                "minItems": target,
-                "maxItems": target,
+                "minItems": expected_count,
+                "maxItems": expected_count,
                 "uniqueItems": True,
             },
         },
@@ -548,7 +549,7 @@ def make_deck(payload: dict[str, Any]) -> dict[str, Any]:
         "do not keep current cards automatically. Return one compact JSON object "
         "with title, message and card_indices. Do not return UUIDs or other IDs. "
         "The array must contain exactly "
-        f"{target} unique integer indexes between 1 and {len(model_catalog)}. "
+        f"{expected_count} unique integer indexes between 1 and {len(model_catalog)}. "
         "Keep title under 70 characters and message under 120 characters. "
         "Return no markdown or explanations. Write title and message in "
         f"{'English' if payload.get('language') == 'en' else 'Russian'}."
