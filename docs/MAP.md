@@ -908,3 +908,9 @@ Required information architecture:
 - **Digest reliability:** `football-digest` only ingests RSS/ESPN/video sources. Migration `20261130183000_digest_schedule_independent_of_model.sql` removes the old hosted-model budget gate from the ingestion schedule.
 - **Current evidence:** implementation is on draft PR for branch `feat/local-ai-digest-deck-20261130`; CI and runtime verification are pending. Scheduled worker execution starts only after merge to the default branch. The worker's production use also requires the two reviewed migrations and Edge Function deployment.
 - **Not claimed:** no production migration, function deployment, Telegram smoke test, production write, or successful local-model job has been performed from this branch. See [LOCAL_AI_CONTENT_PIPELINE.md](./LOCAL_AI_CONTENT_PIPELINE.md) for the architecture and release gates.
+
+### Bounded local-Qwen queue-drain verification — 2026-12-03
+
+- Isolated runner branch: `qwen-run/queue-drain-1-20261203`, created from main `e41be8e30ddaf93a0e80a7f372043de06201f666`.
+- Its workflow is expected to run the offline contract suite and then at most one queue job using local `qwen2.5:3b`, `OLLAMA_NO_CLOUD=1`, no cloud provider fallback and no more than one concurrent task.
+- This is an execution probe, not a completion claim. Record the exact workflow run, task ID, model log, Supabase status transition and result read-back before calling it successful.
