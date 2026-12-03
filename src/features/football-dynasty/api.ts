@@ -83,6 +83,47 @@ export interface LeagueStanding {
 export interface SeasonView {
   season_year: number; fixtures: SeasonFixture[]; standings: LeagueStanding[];
 }
+
+export interface MatchEventView {
+  sequence: number;
+  minute: number;
+  event_type: string;
+  team_id: string | null;
+  team_name: string | null;
+  player_id: string | null;
+  player_name: string | null;
+  related_player_id: string | null;
+  related_player_name: string | null;
+}
+export interface SpatialEventView {
+  sequence: number;
+  minute: number;
+  event_type: 'movement' | 'pass' | 'tackle';
+  team_id: string;
+  team_name: string | null;
+  player_id: string;
+  player_name: string | null;
+  related_player_id: string | null;
+  related_player_name: string | null;
+  from_x: number;
+  from_y: number;
+  to_x: number;
+  to_y: number;
+}
+export interface PlayerHeatmapView {
+  team_id: string;
+  team_name: string | null;
+  player_id: string;
+  player_name: string | null;
+  bins: number[][];
+  samples: number;
+}
+export interface FixtureMatchView {
+  fixture: SeasonFixture;
+  events: MatchEventView[];
+  spatial_events: SpatialEventView[];
+  heatmaps: PlayerHeatmapView[];
+}
 export interface CampaignSquadPlayer {
   id: string; full_name: string; position: 'goalkeeper' | 'defender' | 'midfielder' | 'forward';
   shirt_number: number; age: number; pace: number; shooting: number; passing: number;
@@ -169,6 +210,89 @@ export const listGameEvents = async (campaignId: string): Promise<GameEvent[]> =
 };
 export const getSeason = (campaignId: string) =>
   request<SeasonView>('/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/season');
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isTextOrNull = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
+const isNonNegativeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isPitchCoordinate = (value: unknown): value is number =>
+  isNonNegativeInteger(value) && value <= 10_000;
+
+function isHeatmapBins(value: unknown): value is number[][] {
+  return Array.isArray(value) && value.length === 10
+    && value.every((row) => Array.isArray(row) && row.length === 10
+      && row.every(isNonNegativeInteger));
+}
+
+function heatmapSamplesMatchBins(bins: number[][], samples: number): boolean {
+  const total = bins.reduce((sum, row) => sum + row.reduce((rowSum, count) => rowSum + count, 0), 0);
+  return Number.isSafeInteger(total) && total === samples;
+}
+
+/** Runtime-validate telemetry before the pitch and heatmap components render it. */
+export const isFixtureMatchView = (payload: unknown): payload is FixtureMatchView => {
+  if (!isRecord(payload) || !isRecord(payload.fixture)) return false;
+  const fixture = payload.fixture;
+  if (typeof fixture.id !== 'string'
+    || !isNonNegativeInteger(fixture.season_year)
+    || !isNonNegativeInteger(fixture.matchday)
+    || typeof fixture.match_date !== 'string'
+    || typeof fixture.home_team !== 'string'
+    || typeof fixture.away_team !== 'string'
+    || !['scheduled', 'played'].includes(String(fixture.status))
+    || !(fixture.home_goals === null || isNonNegativeInteger(fixture.home_goals))
+    || !(fixture.away_goals === null || isNonNegativeInteger(fixture.away_goals))) return false;
+
+  if (!Array.isArray(payload.events) || !Array.isArray(payload.spatial_events)
+    || !Array.isArray(payload.heatmaps)) return false;
+
+  const validEvents = payload.events.every((value) => isRecord(value)
+    && isNonNegativeInteger(value.sequence)
+    && isNonNegativeInteger(value.minute)
+    && typeof value.event_type === 'string'
+    && isTextOrNull(value.team_id)
+    && isTextOrNull(value.team_name)
+    && isTextOrNull(value.player_id)
+    && isTextOrNull(value.player_name)
+    && isTextOrNull(value.related_player_id)
+    && isTextOrNull(value.related_player_name));
+  if (!validEvents) return false;
+
+  const validSpatialEvents = payload.spatial_events.every((value) => isRecord(value)
+    && isNonNegativeInteger(value.sequence)
+    && isNonNegativeInteger(value.minute)
+    && ['movement', 'pass', 'tackle'].includes(String(value.event_type))
+    && typeof value.team_id === 'string'
+    && isTextOrNull(value.team_name)
+    && typeof value.player_id === 'string'
+    && isTextOrNull(value.player_name)
+    && isTextOrNull(value.related_player_id)
+    && isTextOrNull(value.related_player_name)
+    && isPitchCoordinate(value.from_x)
+    && isPitchCoordinate(value.from_y)
+    && isPitchCoordinate(value.to_x)
+    && isPitchCoordinate(value.to_y));
+  if (!validSpatialEvents) return false;
+
+  return payload.heatmaps.every((value) => isRecord(value)
+    && typeof value.team_id === 'string'
+    && isTextOrNull(value.team_name)
+    && typeof value.player_id === 'string'
+    && isTextOrNull(value.player_name)
+    && isHeatmapBins(value.bins)
+    && isNonNegativeInteger(value.samples)
+    && heatmapSamplesMatchBins(value.bins, value.samples));
+};
+
+export const getFixtureMatch = async (campaignId: string, fixtureId: string): Promise<FixtureMatchView> => {
+  const payload = await request<unknown>(
+    '/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/fixtures/' + encodeURIComponent(fixtureId),
+  );
+  if (!isFixtureMatchView(payload)) throw new Error('invalid_fixture_match_response');
+  return payload;
+};
 export const getSquad = async (campaignId: string): Promise<CampaignSquadView> => {
   const squad = await request<unknown>('/api/v1/campaigns/' + encodeURIComponent(campaignId) + '/squad');
   if (!squad || typeof squad !== 'object'
