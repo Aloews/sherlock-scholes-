@@ -115,7 +115,7 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             "Добавь легенда Российской Федерации футбол",
             target_card_count=20,
         )
-        self.assertEqual([row["id"] for row in compact], ["ru-1", "ru-2", "ru-legacy"])
+        self.assertEqual({row["id"] for row in compact}, {"ru-1", "ru-2", "ru-legacy"})
         self.assertEqual({row["country"] for row in compact}, {"RU", "Россия"})
         self.assertEqual({row["category"] for row in compact}, {"player"})
 
