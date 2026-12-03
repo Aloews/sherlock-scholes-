@@ -338,6 +338,7 @@ pub fn simulate_player_match(
             (home, &home_active, &away_active, 1_i32),
             (away, &away_active, &home_active, -1_i32),
         ] {
+            let opposition_team_id = if squad.team_id == home.team_id { away.team_id } else { home.team_id };
             for (index, player) in active.iter().enumerate() {
                 let current = *positions.get(&player.id).unwrap_or(&crate::spatial::PitchPoint::new(5_000, 5_000));
                 let lane = (index as u16 % 5) * 1_700 + 800;
@@ -362,7 +363,7 @@ pub fn simulate_player_match(
                         .find(|(_, point)| from.blocks_passing_lane(to, *point, 180));
                     if minute % 3 == 0 {
                         if let Some((defender, point)) = blocker {
-                            spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Tackle, team_id: squad.team_id, player_id: defender.id, related_player_id: Some(carrier.id), from: point, to: from });
+                            spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Tackle, team_id: opposition_team_id, player_id: defender.id, related_player_id: Some(carrier.id), from: point, to: from });
                         } else {
                             spatial_events.push(SpatialMatchEvent { sequence: spatial_events.len() as u16, minute, kind: SpatialEventKind::Pass, team_id: squad.team_id, player_id: carrier.id, related_player_id: Some(receiver.id), from, to });
                         }
