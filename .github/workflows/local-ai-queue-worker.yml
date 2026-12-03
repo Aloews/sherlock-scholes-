@@ -37,8 +37,20 @@ jobs:
   process:
     needs: contract
     if: ${{ github.event_name == 'schedule' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      LOCAL_AI_MODEL: qwen2.5:3b
+      LOCAL_AI_MAX_JOBS: "4"
+      OLLAMA_HOST: http://127.0.0.1:11434
+      OLLAMA_MODELS: ${{ runner.temp }}/ollama-models
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
     steps:
-      - name: Confirm scheduled worker gate
-        run: echo "scheduled_worker_gate=true"
+      - name: Confirm scheduled worker environment
+        run: |
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_KEY"
+          echo "model=$LOCAL_AI_MODEL"
