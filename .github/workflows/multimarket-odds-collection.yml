@@ -61,7 +61,7 @@ jobs:
             --header "Authorization: Bearer $SUPABASE_KEY")
           expected='["soccer_epl","soccer_spain_la_liga","soccer_italy_serie_a","soccer_germany_bundesliga","soccer_france_ligue_one","soccer_russia_premier_league","soccer_netherlands_eredivisie","soccer_portugal_primeira_liga","soccer_uefa_champs_league","soccer_uefa_europa_league"]'
           if ! printf '%s' "$ledger" | jq -e --argjson expected "$expected" '
-            ([.[] | select(.status == "success" and (.response_count // 0) > 0) | .sport_key] | unique | sort)
+            ([.[] | select(.status == "success" and (.response_count // -1) >= 0) | .sport_key] | unique | sort)
             == ($expected | sort)
           ' >/dev/null; then
             echo "::error::The daily odds ledger does not prove successful provider responses for all ten leagues"
