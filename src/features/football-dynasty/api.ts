@@ -226,6 +226,11 @@ function isHeatmapBins(value: unknown): value is number[][] {
       && row.every(isNonNegativeInteger));
 }
 
+function heatmapSamplesMatchBins(bins: number[][], samples: number): boolean {
+  const total = bins.reduce((sum, row) => sum + row.reduce((rowSum, count) => rowSum + count, 0), 0);
+  return Number.isSafeInteger(total) && total === samples;
+}
+
 /** Runtime-validate telemetry before the pitch and heatmap components render it. */
 export const isFixtureMatchView = (payload: unknown): payload is FixtureMatchView => {
   if (!isRecord(payload) || !isRecord(payload.fixture)) return false;
@@ -277,7 +282,8 @@ export const isFixtureMatchView = (payload: unknown): payload is FixtureMatchVie
     && typeof value.player_id === 'string'
     && isTextOrNull(value.player_name)
     && isHeatmapBins(value.bins)
-    && isNonNegativeInteger(value.samples));
+    && isNonNegativeInteger(value.samples)
+    && heatmapSamplesMatchBins(value.bins, value.samples));
 };
 
 export const getFixtureMatch = async (campaignId: string, fixtureId: string): Promise<FixtureMatchView> => {
