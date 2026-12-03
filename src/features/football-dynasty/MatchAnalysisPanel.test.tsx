@@ -98,7 +98,9 @@ describe('MatchAnalysisPanel', () => {
     expect(screen.getByText('Тепловая карта игрока')).toBeTruthy();
     expect(screen.getByText('Хронология действий')).toBeTruthy();
     expect(screen.getByText('Протокол матча')).toBeTruthy();
-    expect(screen.getByText('Chris Defender')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Перемещение' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Передача' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Отбор' })).toBeTruthy();
     expect(mocks.getFixtureMatch).toHaveBeenCalledWith('campaign-1', 'fixture-1');
   });
 
