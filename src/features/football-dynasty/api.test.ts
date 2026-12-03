@@ -409,10 +409,10 @@ describe('getFixtureMatch', () => {
 
   it('accepts the previous spatial report shape while backend labels roll out', async () => {
     const report = validReport();
-    delete report.spatial_events[0].team_name;
-    delete report.spatial_events[0].player_name;
-    delete report.heatmaps[0].team_name;
-    delete report.heatmaps[0].player_name;
+    Reflect.deleteProperty(report.spatial_events[0], 'team_name');
+    Reflect.deleteProperty(report.spatial_events[0], 'player_name');
+    Reflect.deleteProperty(report.heatmaps[0], 'team_name');
+    Reflect.deleteProperty(report.heatmaps[0], 'player_name');
     fetchMock.mockResolvedValue({ ok: true, json: async () => report });
     const { getFixtureMatch } = await import('./api');
 
