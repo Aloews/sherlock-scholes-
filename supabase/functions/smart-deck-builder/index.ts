@@ -261,9 +261,47 @@ Deno.serve(async (req: Request) => {
           : [];
 
         // Recover only known local-model timeout/truncated-JSON failures.
-        // This is a read-only poll-time reconstruction from the job's original
-        // source-backed allowlist; it never resets attempts, re-enqueues work,
-        // or treats arbitrary worker/provider failures as successful.
+        // A club/era request must use canonical historical career rows rather
+        // than a general catalogue fallback, so the returned deck preserves
+        // explicit club-membership and season-overlap constraints.
+        if (isRecoverableDeckWorkerError(job.error_code)) {
+          try {
+            const historicalCards = await loadHistoricalClubDeck(
+              supabase,
+              failedPrompt,
+              failedCurrentIds,
+              failedTarget,
+            );
+            if (historicalCards && historicalCards.length >= 3) {
+              const selectionMessage = failedLanguage === "ru"
+                ? `Локальная модель не завершила подбор. Восстановлены ${historicalCards.length} карточек по проверенной истории клуба и периоду; проверь состав.`
+                : `The local model did not finish ranking. ${historicalCards.length} cards were recovered from verified club-career and era records; review the selection.`;
+              return json({
+                status: "completed",
+                job_id: job.id,
+                title: failedPrompt.slice(0, 70) || (failedLanguage === "ru" ? "Моя футбольная колода" : "My football deck"),
+                message: selectionMessage,
+                selection_mode: "verified_history_fallback",
+                cards: historicalCards.map((card) => ({
+                  id: card.id,
+                  name: card.name,
+                  name_en: card.name_en,
+                  photo_url: card.photo_url,
+                  category: card.category,
+                })),
+              });
+            }
+          } catch (error) {
+            console.error(
+              "[smart-deck-builder] failed-job historical recovery lookup failed",
+              error instanceof Error ? error.message : "unknown_error",
+            );
+            return json({ status: "failed", error: "historical_catalog_unavailable" }, 503);
+          }
+        }
+
+        // Generic fallback is still bounded by the job's original saved IDs
+        // and active canonical cards. It never invents or revives an ID.
         if (isRecoverableDeckWorkerError(job.error_code) && failedCatalog.length >= 3) {
           const candidateIds = [...new Set(failedCatalog.flatMap((entry) => {
             if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
