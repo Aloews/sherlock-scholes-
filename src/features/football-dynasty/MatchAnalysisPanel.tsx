@@ -76,7 +76,8 @@ export function MatchAnalysisPanel({ campaignId, fixture, language }: MatchAnaly
     .filter((_, index) => index % 4 === 0);
   const visibleActions = filteredEvents.filter((event) => event.event_type !== 'movement');
   const pitchEvents = [...visibleMovement, ...visibleActions];
-  const timelineEvents = (filter === 'movement' ? filteredEvents : visibleActions).slice(0, 32);
+  const timelineSource = filter === 'movement' ? filteredEvents : visibleActions;
+  const timelineEvents = timelineSource.slice(0, 32);
   const selectedHeatmap = report?.heatmaps.find((item) => item.player_id === selectedPlayerId) ?? null;
   const bins = Array.from({ length: 10 }, (_, y) =>
     Array.from({ length: 10 }, (_, x) => {
@@ -193,7 +194,7 @@ export function MatchAnalysisPanel({ campaignId, fixture, language }: MatchAnaly
                 <span className="inline-flex items-center gap-2"><i className="h-2 w-5 rounded bg-sky-300" />{ru ? 'Перемещения игроков' : 'Player movement'}</span>
                 <span className="inline-flex items-center gap-2"><i className="h-2 w-5 rounded bg-amber-300" />{ru ? 'Передачи' : 'Passes'}</span>
                 <span className="inline-flex items-center gap-2"><i className="h-2 w-5 rounded bg-rose-400" />{ru ? 'Отборы' : 'Tackles'}</span>
-                {filter === 'all' && counts.movement > visibleMovement.length && (
+                {(filter === 'all' || filter === 'movement') && counts.movement > visibleMovement.length && (
                   <span>{ru ? 'Для читаемости показана каждая четвёртая траектория.' : 'Every fourth movement trace is drawn for readability.'}</span>
                 )}
               </div>
@@ -201,7 +202,7 @@ export function MatchAnalysisPanel({ campaignId, fixture, language }: MatchAnaly
               <div className="mt-5">
                 <div className="mb-2 flex items-center justify-between gap-3">
                   <h4 className="text-sm font-semibold">{ru ? 'Ключевые игровые действия' : 'Key match actions'}</h4>
-                  <span className="text-[11px] text-brand-muted">{timelineEvents.length} / {filteredEvents.length}</span>
+                  <span className="text-[11px] text-brand-muted">{timelineEvents.length} / {timelineSource.length}</span>
                 </div>
                 {timelineEvents.length === 0 ? (
                   <p className="rounded-lg bg-brand-bg p-3 text-xs text-brand-muted">{ru ? 'Для выбранного фильтра событий нет.' : 'There are no events for this filter.'}</p>
