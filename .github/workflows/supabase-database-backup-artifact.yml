@@ -23,7 +23,6 @@ jobs:
     timeout-minutes: 90
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - name: Validate PostgreSQL connection URI without exposing credentials
@@ -178,10 +177,9 @@ jobs:
           set -euo pipefail
           python3 - <<'PY' > "$RUNNER_TEMP/backup-passphrase"
           import hashlib, os
-          # Prefer a dedicated backup key; use the existing long-lived
-          # Supabase API secret as the fallback, then the DB URI itself.
+          # Prefer a dedicated backup key; otherwise derive from the
+          # PostgreSQL URI already required for this backup.
           material = (os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip()
-                      or os.environ.get("SUPABASE_KEY", "").strip()
                       or os.environ.get("SUPABASE_DB_URL", "").strip())
           if not material:
               raise SystemExit("No backup encryption material is available")
