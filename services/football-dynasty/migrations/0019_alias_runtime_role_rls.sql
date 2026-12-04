@@ -351,20 +351,39 @@ BEGIN
         RAISE EXCEPTION 'TELEGRAM_AUTH_REQUIRED' USING ERRCODE = '28000';
       END IF;
 
-      SELECT rp.room_id, ro.status
-        INTO v_room_id, v_room_status
-        FROM public.room_players AS rp
-        JOIN public.rooms AS ro ON ro.id = rp.room_id
-       WHERE rp.id = p_room_player_id
-         AND rp.player_id = v_telegram_id
-       FOR UPDATE OF rp, ro;
+      -- All lobby mutations lock the room first, then its member row. This is
+      -- the same lock order as join/leave and avoids reciprocal deadlocks.
+      SELECT room_id
+        INTO v_room_id
+        FROM public.room_players
+       WHERE id = p_room_player_id
+         AND player_id = v_telegram_id;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'ROOM_MEMBER_NOT_FOUND' USING ERRCODE = 'P0001';
+      END IF;
 
+      SELECT status
+        INTO v_room_status
+        FROM public.rooms
+       WHERE id = v_room_id
+       FOR UPDATE;
       IF NOT FOUND THEN
         RAISE EXCEPTION 'ROOM_MEMBER_NOT_FOUND' USING ERRCODE = 'P0001';
       END IF;
       IF v_room_status <> 'waiting' THEN
         RAISE EXCEPTION 'ROOM_NOT_WAITING' USING ERRCODE = 'P0001';
       END IF;
+
+      PERFORM 1
+        FROM public.room_players
+       WHERE id = p_room_player_id
+         AND room_id = v_room_id
+         AND player_id = v_telegram_id
+       FOR UPDATE;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'ROOM_MEMBER_NOT_FOUND' USING ERRCODE = 'P0001';
+      END IF;
+
       IF NOT EXISTS (
         SELECT 1 FROM public.teams
          WHERE id = p_team_id AND room_id = v_room_id
@@ -375,6 +394,7 @@ BEGIN
       UPDATE public.room_players
          SET team_id = p_team_id
        WHERE id = p_room_player_id
+         AND room_id = v_room_id
          AND player_id = v_telegram_id;
       RETURN FOUND;
     END
