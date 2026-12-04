@@ -1,0 +1,254 @@
+name: supabase-database-backup-artifact
+
+on:
+  push:
+    branches:
+      - fix/data-collection-reliability-20261204
+    paths:
+      - '.github/workflows/supabase-database-backup-artifact.yml'
+  schedule:
+    - cron: '45 3 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-database-backup-artifact
+  cancel-in-progress: false
+
+jobs:
+  database-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - name: Validate PostgreSQL connection URI without exposing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          value = os.environ.get("SUPABASE_DB_URL", "").strip()
+          match = re.fullmatch(
+              r"(?P<scheme>postgres(?:ql)?://)(?P<userinfo>[^@]+)@(?P<authority>[^/?#]+)(?P<suffix>/[^#]*)?",
+              value,
+              re.IGNORECASE,
+          )
+          if not match:
+              raise SystemExit(
+                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password and host; "
+                  "the secret value is never printed"
+              )
+          username, separator, password = match.group("userinfo").partition(":")
+          if not separator or not username or not password:
+              raise SystemExit("SUPABASE_DB_URL must include a database username and password")
+          authority = match.group("authority")
+          if authority.startswith("["):
+              close = authority.find("]")
+              if close < 0:
+                  raise SystemExit("SUPABASE_DB_URL has an invalid bracketed host")
+              host = authority[1:close]
+          else:
+              host = authority.split(":", 1)[0]
+          if not host or "." not in host:
+              raise SystemExit("SUPABASE_DB_URL host is missing or invalid")
+          if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", password, re.I):
+              raise SystemExit("SUPABASE_DB_URL still contains an example password placeholder")
+          print(f"PostgreSQL URI is present and host-shaped: {host}")
+          PY
+
+      - name: Resolve a reachable Supabase PostgreSQL endpoint and verify access
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Prefer the exact direct URI supplied for the project. If this
+          # GitHub runner cannot reach its IPv6 endpoint, fall back to the
+          # shared IPv4 Supavisor session pooler. Never print credentials.
+          if docker run --rm --network host -e DATABASE_URL="$SUPABASE_DB_URL" postgres:17-alpine \
+            sh -euc 'PGCONNECT_TIMEOUT=8 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null' \
+            >/dev/null 2>"$RUNNER_TEMP/pg-direct-error"; then
+            printf 'BACKUP_DATABASE_URL=%s\\n' "$SUPABASE_DB_URL" >> "$GITHUB_ENV"
+            echo "Authenticated through the project's direct PostgreSQL endpoint."
+            exit 0
+          else
+            safe_error="$(grep -Eo 'FATAL: [^[:cntrl:]]+|no such host|connection timed out|Network is unreachable|Connection refused' "$RUNNER_TEMP/pg-direct-error" | head -1 || true)"
+            echo "Direct PostgreSQL connection unavailable on this runner: ${safe_error:-no server diagnostic}; trying shared IPv4 pooler."
+          fi
+          # Shared pooler candidates vary by region and cluster index. Probe
+          # resolvable endpoints and only distinct password encodings.
+          python3 - <<'PY' > "$RUNNER_TEMP/pooler-uri-template.json"
+          import json, os, re
+          from urllib.parse import quote, unquote
+          value = os.environ.get("SUPABASE_DB_URL", "")
+          match = re.fullmatch(
+              r"(?P<scheme>postgres(?:ql)?://)(?P<userinfo>[^@]+)@(?P<authority>[^/?#]+)(?P<suffix>/[^#]*)?",
+              value,
+              re.IGNORECASE,
+          )
+          if not match:
+              raise SystemExit("SUPABASE_DB_URL is not a parseable PostgreSQL URI")
+          userinfo = match.group("userinfo")
+          username, separator, password = userinfo.partition(":")
+          if not separator or not username or not password:
+              raise SystemExit("SUPABASE_DB_URL must include a database username and password")
+          # Canonicalize reserved characters before composing the URI.
+          # quote(unquote(...)) handles already-encoded and raw password bytes.
+          original_password = password.strip()
+          password_variants = list(dict.fromkeys([
+              quote(unquote(original_password), safe=""),
+              quote(original_password, safe=""),
+          ]))
+          # Shared pooler requires postgres.<project-ref>, unlike the direct
+          # endpoint's postgres username.
+          role = username.split(".", 1)[0]
+          tenant_user = role + ".konoavrduynecxblqfvq"
+          pool_user = username if username == tenant_user else tenant_user
+          suffix = match.group("suffix") or "/postgres"
+          if "?" not in suffix:
+              suffix += "?sslmode=require"
+          elif "sslmode=" not in suffix:
+              suffix += "&sslmode=require"
+          print(json.dumps({
+              "scheme": match.group("scheme"),
+              "username": pool_user,
+              "password_variants": password_variants,
+              "suffix": suffix,
+          }))
+          PY
+          variant_count="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" <<'PY'
+          import json, sys
+          cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(len(cfg["password_variants"]))
+          PY
+          )"
+          found=0
+          resolved=0
+          attempted=0
+          candidates=("aws-eu-central-1.pooler.supabase.com")
+          for index in $(seq 0 50); do
+            candidates+=("aws-$index-eu-central-1.pooler.supabase.com")
+          done
+          for host in "${candidates[@]}"; do
+            if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
+              continue
+            fi
+            resolved=$((resolved + 1))
+            for ((password_variant=0; password_variant<variant_count; password_variant++)); do
+              candidate_url="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" "$host" "$password_variant" <<'PY'
+          import json, sys
+          cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+          password = cfg["password_variants"][int(sys.argv[3])]
+          print(cfg["scheme"] + cfg["username"] + ":" + password +
+                "@" + sys.argv[2] + ":5432" + cfg["suffix"])
+          PY
+          )"
+              attempted=$((attempted + 1))
+              if docker run --rm --network host -e DATABASE_URL="$candidate_url" postgres:17-alpine \
+                sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null' \
+                >/dev/null 2>"$RUNNER_TEMP/pg-pooler-error"; then
+                printf 'BACKUP_DATABASE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
+                echo "Authenticated through Supabase IPv4 session pooler ($host)."
+                found=1
+                break
+              else
+                # Show only the server diagnostic, never the URI or password.
+                safe_error="$(grep -Eo 'FATAL: [^[:cntrl:]]+|no such host|connection timed out|Network is unreachable|Connection refused' "$RUNNER_TEMP/pg-pooler-error" | head -1 || true)"
+                echo "Pooler candidate $host variant $password_variant did not authenticate: ${safe_error:-no server diagnostic}."
+              fi
+            done
+            if [ "$found" -eq 1 ]; then break; fi
+          done
+          if [ "$found" -ne 1 ]; then
+            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint found (DNS candidates resolved: $resolved; connection attempts: $attempted; password encodings: $variant_count)."
+            exit 1
+          fi
+
+      - name: Create PostgreSQL custom archive and verify its catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sherlock-scholes-db-backup"
+          docker run --rm --network host \
+            -e DATABASE_URL="$BACKUP_DATABASE_URL" \
+            -v "$RUNNER_TEMP/sherlock-scholes-db-backup:/backup" \
+            postgres:17-alpine sh -euc '
+              pg_dump --no-password --format=custom --compress=6 --no-owner \
+                --dbname "$DATABASE_URL" --file /backup/database.dump
+              test -s /backup/database.dump
+              pg_restore --list /backup/database.dump > /backup/database.toc
+              test -s /backup/database.toc
+              pg_dump --version > /backup/pg_dump_version.txt
+            '
+          echo "PostgreSQL dump created and catalog verified."
+
+      - name: Encrypt the database archive before it enters repository artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/backup-passphrase"
+          import hashlib, os
+          # Prefer a dedicated backup key; otherwise derive from the
+          # PostgreSQL URI already required for this backup.
+          material = (os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip()
+                      or os.environ.get("SUPABASE_DB_URL", "").strip())
+          if not material:
+              raise SystemExit("No backup encryption material is available")
+          print(hashlib.sha256(
+              b"sherlock-scholes-postgres-backup-v1\\0" + material.encode()
+          ).hexdigest())
+          PY
+          chmod 600 "$RUNNER_TEMP/backup-passphrase"
+          backup_dir="$RUNNER_TEMP/sherlock-scholes-db-backup"
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/backup-passphrase" \
+            --symmetric --cipher-algo AES256 \
+            --output "$backup_dir/database.dump.gpg" "$backup_dir/database.dump"
+          # Authenticate the encrypted archive by decrypting it in the runner
+          # and re-reading the PostgreSQL TOC before deleting plaintext.
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/backup-passphrase" \
+            --decrypt --output "$backup_dir/database.verify.dump" "$backup_dir/database.dump.gpg"
+          cmp --silent "$backup_dir/database.dump" "$backup_dir/database.verify.dump"
+          docker run --rm -v "$backup_dir:/backup" postgres:17-alpine \
+            pg_restore --list /backup/database.verify.dump > "$backup_dir/database.verify.toc"
+          test -s "$backup_dir/database.verify.toc"
+          sha256sum "$backup_dir/database.dump.gpg" > "$backup_dir/database.dump.gpg.sha256"
+          (
+            cd "$backup_dir"
+            sha256sum --check database.dump.gpg.sha256
+          )
+          rm -f "$backup_dir/database.dump" "$backup_dir/database.verify.dump" \
+            "$backup_dir/database.verify.toc" "$RUNNER_TEMP/backup-passphrase"
+          echo "Encrypted PostgreSQL archive was decrypted in-memory on the runner and its catalog re-verified."
+          du -h "$backup_dir/database.dump.gpg"
+
+      - name: Upload encrypted-channel repository artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sherlock-scholes-postgres-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump.gpg
+            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump.gpg.sha256
+            ${{ runner.temp }}/sherlock-scholes-db-backup/pg_dump_version.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  watch:
+    runs-on: ubuntu-latest
+    needs: [database-backup]
+    if: always()
+    timeout-minutes: 5
+    env:
+      BACKUP_RESULT: ${{ needs.database-backup.result }}
+    steps:
+      - name: Fail unless the database archive was uploaded successfully
+        run: |
+          echo "database-backup = $BACKUP_RESULT"
+          [ "$BACKUP_RESULT" = "success" ] || {
+            echo "::error::Database backup artifact failed: $BACKUP_RESULT"
+            exit 1
+          }

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261016090000_fix_transfer_refresh_queue_semantics.sql'
+      - 'supabase/migrations/20261204203000_source_refresh_state.sql'
       - 'supabase/tests/transfers_to_refresh_test_setup.sql'
       - 'supabase/tests/transfers_to_refresh_queue.test.sql'
   push:
@@ -49,5 +50,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/transfers_to_refresh_test_setup.sql
       - name: Apply transfer refresh fix
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261016090000_fix_transfer_refresh_queue_semantics.sql
-      - name: Verify new and stale queues stay separate
+      - name: Apply source refresh state migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204203000_source_refresh_state.sql
+      - name: Verify new and stale queues, refresh-state and backoff
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/transfers_to_refresh_queue.test.sql
