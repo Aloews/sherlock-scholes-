@@ -12,7 +12,7 @@ on:
       - ".github/workflows/rust-engine.yml"
       - ".github/workflows/football-dynasty-rust.yml"
   push:
-    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, "fix/fd-*"]
+    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, "fix/fd-*", "feat/alias-rust-api-mainline-20261204"]
     paths:
       - "services/football-dynasty/**"
       - "services/sherlock-core/**"
@@ -28,6 +28,8 @@ permissions:
 
 jobs:
   rust:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -105,6 +107,19 @@ jobs:
             services/football-dynasty/src/bin/sports_ru_stats.rs
           if-no-files-found: error
           retention-days: 7
+      - name: Commit rustfmt normalization to the integration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/alias-rust-api-mainline-20261204'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add services/football-dynasty/src/collectors/sports_ru.rs services/football-dynasty/src/collectors/sports_ru_stats.rs services/football-dynasty/src/bin/sports_ru_stats.rs
+          if git diff --cached --quiet; then
+            echo "Sports.ru Rust sources are already rustfmt-normalized."
+            exit 0
+          fi
+          git commit -m "style(collectors): rustfmt Sports.ru Rust modules"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
       - name: Check new Alias Rust module formatting
         run: rustfmt --edition 2024 --check src/alias.rs
       - name: Run Clippy with warnings denied
