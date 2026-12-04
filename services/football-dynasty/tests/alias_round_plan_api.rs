@@ -493,6 +493,43 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     assert_eq!(active_member_count, 2);
     assert_eq!(active_team_count, 2);
 
+    // After the complete game is finalized, members can leave. Historical
+    // teams stay because completed rounds and scores still reference them.
+    sqlx::query(
+        "UPDATE public.rounds SET status = 'completed', ended_at = now() WHERE room_id = $1",
+    )
+    .bind(active_room_id)
+    .execute(&db)
+    .await
+    .expect("finalize fixture rounds");
+    sqlx::query("UPDATE public.rooms SET status = 'finished', ended_at = now() WHERE id = $1")
+        .bind(active_room_id)
+        .execute(&db)
+        .await
+        .expect("finish fixture 1v1 room");
+
+    let (finished_leave_status, finished_leave) = call_at(
+        guest_app.clone(),
+        &format!("/api/v1/alias/rooms/{active_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(finished_leave_status, StatusCode::OK, "{finished_leave}");
+    assert_eq!(finished_leave, json!(true));
+
+    let (finished_member_count, finished_team_count): (i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM public.room_players WHERE room_id = $1),
+           (SELECT count(*) FROM public.teams WHERE room_id = $1)",
+    )
+    .bind(active_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("finished room membership and historical teams");
+    assert_eq!(finished_member_count, 1);
+    assert_eq!(finished_team_count, 2);
+
     // The browser roles can still read lobby state for realtime, but cannot
     // mutate it or call either of the legacy identity-parameterized RPCs.
     let (anon_room_insert, anon_player_delete): (bool, bool) = sqlx::query_as(
