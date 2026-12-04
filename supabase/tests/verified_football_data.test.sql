@@ -46,6 +46,8 @@ begin
 
   select count(*) into v_count from public.verified_league_table('Англия. Премьер-лига','ru');
   if v_count <> 20 then raise exception 'verified table row count mismatch'; end if;
+  select count(*) into v_count from public.league_table('Англия. Премьер-лига','ru');
+  if v_count <> 20 then raise exception 'legacy compatibility endpoint is not backed by verified standings'; end if;
   if (select count(*) from public.verified_league_table('Англия. Премьер-лига','ru')
        where club_key='club-1') <> 1 then
     raise exception 'exact canonical club match was not resolved';
@@ -91,6 +93,9 @@ begin
   select count(distinct group_name) into v_group_count
     from public.verified_league_table('США. MLS','ru');
   if v_group_count <> 2 then raise exception 'competition groups were merged or lost'; end if;
+  if (select count(*) from public.league_table('США. MLS','ru')) <> 0 then
+    raise exception 'legacy single-table API flattened a multi-group competition';
+  end if;
 
   insert into public.cards(id,name,name_en,category,active,country,position_ru,tags,fame) values
     ('00000000-0000-0000-0000-000000000001','Forward A','Forward A','player',true,'FR','Нападающий',array['men'],90),
