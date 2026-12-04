@@ -57,8 +57,9 @@ jobs:
           PYTHONPATH=services/autonomous-agent python - <<'PY'
           import os
           from worker import (
-              api_url, github_actions_check_summary, has_review_marker,
-              is_after_review_since, is_reviewable_pr, request_json,
+              MAX_PATCH_CHARS, api_url, github_actions_check_summary,
+              has_review_marker, is_after_review_since, is_reviewable_pr,
+              request_json, request_text,
           )
           token = os.environ["GITHUB_TOKEN"]
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -83,7 +84,19 @@ jobs:
               comments = request_json(api_url(f"/repos/{repo}/issues/{number}/comments?per_page=100"), token)
               if isinstance(comments, list) and has_review_marker(comments, sha):
                   continue
-              print(f"Eligible PR #{number} at {sha}")
+              diff = request_text(
+                  api_url(f"/repos/{repo}/pulls/{number}"),
+                  token,
+                  "application/vnd.github.v3.diff",
+                  timeout=60,
+              )
+              if not diff.strip() or len(diff) > MAX_PATCH_CHARS:
+                  print(
+                      f"Skipping PR #{number}: diff is empty or over "
+                      f"the {MAX_PATCH_CHARS}-character review limit."
+                  )
+                  continue
+              print(f"Eligible PR #{number} at {sha} (diff={len(diff)} chars)")
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                   output.write("has_candidate=true\n")
               raise SystemExit(0)
