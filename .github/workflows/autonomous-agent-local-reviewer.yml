@@ -160,3 +160,15 @@ jobs:
       - name: Run independent PR reviewer with local Qwen
         if: steps.queue.outputs.has_candidate == 'true'
         run: python services/autonomous-agent/worker.py
+
+  watch:
+    if: always()
+    needs: [review]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail visibly when the independent reviewer job did not finish
+        env:
+          REVIEW_RESULT: ${{ needs.review.result }}
+        run: |
+          set -euo pipefail
+          test "$REVIEW_RESULT" = "success"
