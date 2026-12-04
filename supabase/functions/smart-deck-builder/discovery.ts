@@ -1,7 +1,9 @@
+import { countryStorageValues } from "./intent.ts";
+
 export type DiscoveryIntent = {
   age: number | null;
   women: boolean;
-  country: { label: string; qid: string; code: string } | null;
+  country: { label: string; qid: string; code: string; storageCodes: string[] } | null;
   clubQuery: string | null;
   historicalClubMembership: boolean;
   position: "goalkeeper" | "defender" | "midfielder" | "forward" | null;
@@ -91,7 +93,10 @@ export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
   const ageMatch = prompt.match(/\b(1[0-9]|[1-9])\s*[- ]?(?:летн[а-яё]*|лет|years?\s*old|yo)(?=\s|$|[.,!?])/i);
   const age = ageMatch ? Number(ageMatch[1]) : null;
   const countryPrompt = prompt.replace(/\benglish premier league\b/ig, " ").replace(/премьер-лиг[а-яё]*\s+англи[а-яё]*/ig, " ");
-  const country = COUNTRIES.find((entry) => entry.pattern.test(countryPrompt)) ?? null;
+  const countryMatch = COUNTRIES.find((entry) => entry.pattern.test(countryPrompt)) ?? null;
+  const country = countryMatch
+    ? { ...countryMatch, storageCodes: countryStorageValues([countryMatch.code]) }
+    : null;
   const club = CLUB_ALIASES.find((entry) => entry.pattern.test(prompt));
   let clubQuery = club?.query ?? null;
   const position = /вратар|голкипер|goalkeeper|keeper/i.test(prompt) ? "goalkeeper"
@@ -433,7 +438,7 @@ async function discoverBySeasonPerformance(
   const { data, error } = await supabase.rpc("rank_player_season_performance", {
     p_from_season: intent.era!.start,
     p_to_season: intent.era!.end,
-    p_country: intent.country?.code ?? null,
+    p_countries: intent.country?.storageCodes ?? null,
     p_position: intent.position,
     p_competition_id: intent.competitionId,
     p_women: intent.women,
