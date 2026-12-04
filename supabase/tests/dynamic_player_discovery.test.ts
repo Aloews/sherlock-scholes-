@@ -1,4 +1,4 @@
-import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults, discoverFootballPlayers } from "../functions/smart-deck-builder/discovery.ts";
 import { careerYears, selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
 Deno.test("Wikidata source discovery retries one transient network timeout", async () => {
   let calls = 0;
@@ -248,6 +248,27 @@ Deno.test("explicit season year, season notation and year ranges are parsed gene
   if (season?.country?.code !== "ES" || season.position !== "forward" ||
       season.era?.start !== 2009 || season.era.end !== 2009) {
     throw new Error("football-season notation missing");
+  }
+});
+
+Deno.test("historical performance intent calls the season-stat ranking RPC with generic filters", async () => {
+  let called = false;
+  const rows = [
+    { card_id: "card-a", name: "Forward A", name_en: "Forward A", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 21, assists: 6, apps: 30, minutes: 2500 },
+    { card_id: "card-b", name: "Forward B", name_en: "Forward B", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 17, assists: 8, apps: 32, minutes: 2700 },
+    { card_id: "card-c", name: "Forward C", name_en: "Forward C", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 12, assists: 4, apps: 20, minutes: 1600 },
+  ];
+  const result = await discoverFootballPlayers({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      called = name === "rank_player_season_performance" &&
+        args.p_from_season === 2009 && args.p_to_season === 2009 &&
+        args.p_country === "FR" && args.p_position === "forward";
+      return { data: rows, error: null };
+    },
+  }, "Лучшие нападающие Франции 2009 года");
+  if (!called || result.seasonRanking?.length !== 3 ||
+      result.cardIds.join(",") !== "card-a,card-b,card-c" || !result.constrained) {
+    throw new Error("historical player request did not use verified season statistics");
   }
 });
 
