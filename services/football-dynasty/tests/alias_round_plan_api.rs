@@ -317,6 +317,35 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     assert_eq!(deck_settings["deck"]["fame_min"], json!(90));
     assert!(deck_settings["deck"].get("lang").is_none());
 
+    let (leave_host_status, leave_host) = call_at(
+        host_app.clone(),
+        &format!("/api/v1/alias/rooms/{team_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(leave_host_status, StatusCode::OK, "{leave_host}");
+    assert_eq!(leave_host, json!(true));
+    let new_host_id: i64 = sqlx::query_scalar(
+        "SELECT host_id FROM public.rooms WHERE id = $1",
+    )
+    .bind(team_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("host transferred");
+    assert_eq!(new_host_id, 8);
+
+    // The remaining member inherits host-only controls in the same commit.
+    let (new_host_deck_status, new_host_deck) = call_at(
+        guest_app.clone(),
+        &format!("/api/v1/alias/rooms/{team_room_id}/deck-filter"),
+        json!({"filter":{"categories":["coach"],"fame_min":80}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(new_host_deck_status, StatusCode::OK, "{new_host_deck}");
+    assert_eq!(new_host_deck["deck"]["fame_min"], json!(80));
+
     let (leave_guest_status, leave_guest) = call_at(
         guest_app.clone(),
         &format!("/api/v1/alias/rooms/{team_room_id}/leave"),
@@ -335,15 +364,6 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     .expect("guest removed");
     assert_eq!(guest_count, 0);
 
-    let (leave_host_status, leave_host) = call_at(
-        host_app.clone(),
-        &format!("/api/v1/alias/rooms/{team_room_id}/leave"),
-        json!({}),
-        Some("valid-test-init-data"),
-    )
-    .await;
-    assert_eq!(leave_host_status, StatusCode::OK, "{leave_host}");
-    assert_eq!(leave_host, json!(true));
     let team_room_status: String =
         sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
             .bind(team_room_id)
@@ -383,6 +403,24 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     .await;
     assert_eq!(third_join_status, StatusCode::CONFLICT);
 
+    let (host_one_leave_status, host_one_leave) = call_at(
+        host_app.clone(),
+        &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(host_one_leave_status, StatusCode::OK, "{host_one_leave}");
+    assert_eq!(host_one_leave, json!(true));
+    let one_new_host: i64 = sqlx::query_scalar(
+        "SELECT host_id FROM public.rooms WHERE id = $1",
+    )
+    .bind(one_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("1v1 host transferred");
+    assert_eq!(one_new_host, 8);
+
     let (one_leave_status, one_leave) = call_at(
         guest_app,
         &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
@@ -392,16 +430,6 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     .await;
     assert_eq!(one_leave_status, StatusCode::OK, "{one_leave}");
     assert_eq!(one_leave, json!(true));
-
-    let (host_one_leave_status, host_one_leave) = call_at(
-        host_app,
-        &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
-        json!({}),
-        Some("valid-test-init-data"),
-    )
-    .await;
-    assert_eq!(host_one_leave_status, StatusCode::OK, "{host_one_leave}");
-    assert_eq!(host_one_leave, json!(true));
     let one_room_status: String =
         sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
             .bind(one_room_id)
