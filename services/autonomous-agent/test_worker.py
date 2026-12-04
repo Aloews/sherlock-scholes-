@@ -184,6 +184,27 @@ class WorkerPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "mutually exclusive"):
                 configured_repositories("Aloews/sherlock-scholes-", "Aloews/sherlock-scholes-")
 
+    def test_reviewer_preflight_accepts_read_only_github_token(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.repo = "Aloews/sherlock-scholes-"
+        worker.token = "read-only-test-token"
+        worker.role = "reviewer"
+        with patch.dict(os.environ, {
+            "USH_EXECUTION_SCOPE": "false",
+            "SHERLOCK_EXECUTION_SCOPE": "true",
+            "SHERLOCK_BASE_BRANCH": "main",
+        }):
+            with patch("worker.request_json", side_effect=[
+                {"default_branch": "main", "permissions": {"push": False, "pull": True}},
+                {"commit": {"sha": "b" * 40}},
+            ]) as request:
+                worker._preflight()
+
+        self.assertEqual(worker.default_branch, "main")
+        self.assertEqual(request.call_count, 2)
+
     def test_sherlock_preflight_requires_and_verifies_explicit_base_branch(self):
         from worker import Worker
 
