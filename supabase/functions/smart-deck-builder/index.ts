@@ -105,6 +105,9 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
 
   const byId = new Map<string, CardRow>();
   for (const row of [
+    // Existing selections must survive a new search and must not be crowded
+    // out by the bounded candidate catalog.
+    ...current,
     // Explicit country candidates are inserted first so the saved 1,700-row
     // allowlist cannot crowd out the requested nation with global popularity.
     ...(countryRows.data ?? []) as CardRow[],
@@ -114,7 +117,6 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
     ...(clubsRows.data ?? []) as CardRow[],
     ...categoryResults.flatMap((result) => (result.data ?? []) as CardRow[]),
     ...named,
-    ...current,
   ]) byId.set(row.id, row);
   return [...byId.values()].slice(0, 1700);
 }
@@ -521,13 +523,28 @@ Deno.serve(async (req: Request) => {
         : era.start === era.end
           ? String(era.start)
           : `${era.start}–${era.end}`;
-      return json({
-        title: prompt.slice(0, 70),
-        message: language === "ru"
-          ? `Подборка за сезонный период ${period}. Порядок: голы, передачи, минуты и матчи по данным Transfermarkt.`
-          : `Season ranking for ${period}. Ordered by goals, assists, minutes and appearances from Transfermarkt data.`,
-        selection_mode: "verified_season_statistics",
-        cards: ranked.map((card) => ({
+      // Keep any already selected cards when this query is used to extend
+      // an existing deck. If a selected card also matches the period, retain
+      // its verified season metrics instead of emitting it twice.
+      const currentRowsResult = currentIds.length
+        ? await supabase.from("cards")
+            .select("id,name,name_en,photo_url,category")
+            .eq("active", true)
+            .in("id", currentIds)
+        : { data: [], error: null };
+      if (currentRowsResult.error) return json({ error: "catalog_unavailable" }, 503);
+      const cardsById = new Map<string, Record<string, unknown>>();
+      for (const row of currentRowsResult.data ?? []) {
+        cardsById.set(row.id, {
+          id: row.id,
+          name: row.name,
+          name_en: row.name_en,
+          photo_url: row.photo_url,
+          category: row.category,
+        });
+      }
+      for (const card of ranked) {
+        cardsById.set(card.card_id, {
           id: card.card_id,
           name: card.name,
           name_en: card.name_en,
@@ -539,7 +556,31 @@ Deno.serve(async (req: Request) => {
             apps: card.apps,
             minutes: card.minutes,
           },
-        })),
+        });
+      }
+      const selectedCards: Record<string, unknown>[] = [];
+      const selectedIds = new Set<string>();
+      for (const id of currentIds) {
+        const card = cardsById.get(id);
+        if (card && !selectedIds.has(id)) {
+          selectedIds.add(id);
+          selectedCards.push(card);
+        }
+      }
+      for (const card of ranked) {
+        if (!selectedIds.has(card.card_id)) {
+          selectedIds.add(card.card_id);
+          selectedCards.push(cardsById.get(card.card_id)!);
+        }
+      }
+
+      return json({
+        title: prompt.slice(0, 70),
+        message: language === "ru"
+          ? `Подборка за сезонный период ${period}. Порядок: голы, передачи, минуты и матчи по данным Transfermarkt.`
+          : `Season ranking for ${period}. Ordered by goals, assists, minutes and appearances from Transfermarkt data.`,
+        selection_mode: "verified_season_statistics",
+        cards: selectedCards.slice(0, targetCardCount),
       });
     }
 
