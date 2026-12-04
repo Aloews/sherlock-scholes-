@@ -703,13 +703,14 @@ async fn resolve_slugs(
     for row in rows {
         let slug = value_string(&row, "slug");
         let card_id = value_string(&row, "card_id");
-        if !used.insert(slug.clone()) {
+        if used.contains(&slug) {
             continue;
         }
         if taken.get(&slug).is_some_and(|holder| holder != &card_id) {
             skipped += 1;
             continue;
         }
+        used.insert(slug);
         deduped.push(row);
     }
     if skipped > 0 {
@@ -841,7 +842,7 @@ fn parse_cli() -> Result<Cli, String> {
                 let value = args.next().ok_or_else(|| format!("{flag} requires a value"))?;
                 let parsed = value.parse::<usize>().map_err(|_| format!("{flag} must be a non-negative integer"))?;
                 match flag.as_str() {
-                    "--limit" => cli.limit = Some(parsed),
+                    "--limit" => cli.limit = if parsed == 0 { None } else { Some(parsed) },
                     "--budget" => cli.budget = parsed,
                     "--reserve" => cli.reserve = parsed,
                     _ => unreachable!(),
@@ -880,7 +881,6 @@ async fn run(cli: Cli) -> AnyResult<i32> {
     if do_collect {
         println!("-- collect --");
         let written = collect_stats(&mut fetcher, &db, cli.limit, cli.dry_run).await?;
-        println!("match rows {}", if cli.dry_run { "parsed" } else { "written" });
         println!("match rows {}: {written}", if cli.dry_run { "parsed" } else { "written" });
     }
     println!("pages fetched: {}", fetcher.count());
