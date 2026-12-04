@@ -506,7 +506,6 @@ mod tests {
     }
 
     const YELLOW: &str = "<span class=\"b-tag-player-stats__card m-type_yellow\"></span>";
-    const RED: &str = "<span class=\"b-tag-player-stats__card m-type_red\"></span>";
 
     #[test]
     fn dates_are_day_first_and_invalid_dates_fail_closed() {
