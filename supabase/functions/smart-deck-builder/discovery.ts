@@ -15,7 +15,7 @@ export type DiscoveredPlayer = {
   country: string | null; positionRu: string | null; photoUrl: string | null;
   women: boolean; sourceUrl: string;
 };
-const COUNTRIES: Array<{ pattern: RegExp; label: string; qid: string }> = [
+const COUNTRIES: Array<{ pattern: RegExp; label: string; qid: string; code: string }> = [
   { pattern: /росси|russia|russian/i, label: "Россия", qid: "Q159", code: "RU" },
   { pattern: /испан|spain|spanish/i, label: "Испания", qid: "Q29", code: "ES" },
   { pattern: /англи|england|english/i, label: "Англия", qid: "Q21", code: "GB" },
