@@ -385,9 +385,9 @@ async fn alias_activate_round(
     .ok_or_else(ApiError::not_found)?;
 
     let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
-    .bind(round.room_id)
-    .fetch_one(&mut *tx)
-    .await?;
+        .bind(round.room_id)
+        .fetch_one(&mut *tx)
+        .await?;
     if !member_locked {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -587,9 +587,9 @@ async fn alias_decide_card(
     .ok_or_else(ApiError::not_found)?;
 
     let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
-    .bind(card.room_id)
-    .fetch_one(&mut *tx)
-    .await?;
+        .bind(card.room_id)
+        .fetch_one(&mut *tx)
+        .await?;
     if !member_locked {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -699,7 +699,7 @@ async fn alias_end_round(
     let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
         .bind(room_id)
         .fetch_one(&mut *tx)
-    .await?;
+        .await?;
     if !member_locked {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
