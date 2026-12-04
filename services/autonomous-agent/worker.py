@@ -1728,9 +1728,10 @@ class Worker:
             and os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
             and os.environ.get("REVIEWER_GITHUB_TOKEN_READ_ONLY", "").strip().lower() in ("1", "true", "yes")
         )
-        pull_allowed = bool(permissions.get("pull")) or (
-            actions_read_only_reviewer and "pull" not in permissions
-        )
+        # The workflow's explicit permission declaration is authoritative for
+        # its built-in token; repository-level permissions metadata describes the
+        # actor, not the scoped GITHUB_TOKEN capability.
+        pull_allowed = bool(permissions.get("pull")) or actions_read_only_reviewer
         if not pull_allowed or (role != "reviewer" and not permissions.get("push")):
             raise RuntimeError("GITHUB_TOKEN lacks the repository permissions required for this agent role")
         default_branch = str(repo.get("default_branch", "")).strip()
