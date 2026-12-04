@@ -30,9 +30,9 @@ CREATE OR REPLACE FUNCTION public.generate_room_code_text()
 RETURNS TEXT
 LANGUAGE SQL
 VOLATILE
-AS $
+AS $body$
   SELECT upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6));
-$;
+$body$;
 
 CREATE TABLE public.rooms (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -61,6 +61,7 @@ LANGUAGE SQL SECURITY DEFINER SET search_path = public AS $$
 $$;
 
 CREATE TABLE public.room_players (
+  id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
   room_id UUID NOT NULL REFERENCES public.rooms(id),
   player_id BIGINT NOT NULL,
   team_id UUID,
