@@ -2,10 +2,9 @@
 
 import { supabase } from '@/shared/lib/supabase';
 import type {
-  Room, RoomSettings, GameMode, Team, RoomPlayer, Round, RoundCard,
+  Room, RoomSettings, GameMode, Team, RoomPlayer, RoundCard,
 } from '@/shared/types/database';
 import { isCardTranslationLang } from '@/shared/lib/cardName';
-import { trackEvent } from '@/shared/lib/analytics';
 import { getRawInitData } from '@/shared/lib/telegram';
 import { pinnableFilter } from '@/features/room/roomDeck';
 import type { DeckFilter } from '@/shared/types/deck';
