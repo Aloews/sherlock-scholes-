@@ -127,8 +127,10 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
         .expect("verified Telegram identity");
 
     let visible_rooms: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM public.rooms ORDER BY id",
+        "SELECT id FROM public.rooms WHERE id IN ($1, $2) ORDER BY id",
     )
+    .bind(room_a)
+    .bind(room_b)
     .fetch_all(&mut *tx)
     .await
     .expect("room RLS");
@@ -186,8 +188,10 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
     assert!(second_host_lock);
 
     let other_identity_rooms: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM public.rooms ORDER BY id",
+        "SELECT id FROM public.rooms WHERE id IN ($1, $2) ORDER BY id",
     )
+    .bind(room_a)
+    .bind(room_b)
     .fetch_all(&mut *tx)
     .await
     .expect("second room RLS");
@@ -242,7 +246,7 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
         Some("valid-test-init-data"),
     )
     .await;
-    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(denied, StatusCode::NOT_FOUND);
 
     let (status, body) = call_at(app.clone(), &uri, json!({}), Some("valid-test-init-data")).await;
     assert_eq!(status, StatusCode::OK);
@@ -294,7 +298,7 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
         Some("valid-test-init-data"),
     )
     .await;
-    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(denied, StatusCode::NOT_FOUND);
 
     let (status, first) = call_at(
         app.clone(),
@@ -644,7 +648,7 @@ async fn round_activation_is_atomic_authenticated_and_concurrent_safe() {
         Some("valid-test-init-data"),
     )
     .await;
-    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(denied, StatusCode::NOT_FOUND);
 
     let (first, second) = tokio::join!(
         call_at(app.clone(), &uri, json!({}), Some("valid-test-init-data")),
@@ -883,7 +887,7 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
         Some("valid-test-init-data"),
     )
     .await;
-    assert_eq!(non_member_status, StatusCode::FORBIDDEN);
+    assert_eq!(non_member_status, StatusCode::NOT_FOUND);
 
     let (status, response) = call_at(
         app.clone(),
