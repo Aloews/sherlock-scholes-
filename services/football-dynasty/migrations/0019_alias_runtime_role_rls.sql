@@ -86,7 +86,9 @@ BEGIN
   EXECUTE 'GRANT UPDATE ON public.rooms, public.rounds, public.round_cards, public.scores TO fd_runtime';
   EXECUTE 'GRANT DELETE ON public.round_cards TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.pick_random_cards(jsonb, integer, text) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.cards_matching(jsonb) TO fd_runtime';
+  IF to_regprocedure('public.cards_matching(jsonb)') IS NOT NULL THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.cards_matching(jsonb) TO fd_runtime';
+  END IF;
 
   EXECUTE 'ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY';
   EXECUTE 'ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY';
