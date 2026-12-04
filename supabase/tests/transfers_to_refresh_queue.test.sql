@@ -5,12 +5,16 @@ begin
   select count(*) into v_count
     from public.transfers_to_refresh(600000, 0, 100);
 
-  if v_count <> 1 or not exists (
+  if v_count <> 2 or not exists (
     select 1
       from public.transfers_to_refresh(600000, 0, 100)
      where card_id = '10000000-0000-0000-0000-000000000001'::uuid
+  ) or not exists (
+    select 1
+      from public.transfers_to_refresh(600000, 0, 100)
+     where card_id = '10000000-0000-0000-0000-000000000005'::uuid
   ) then
-    raise exception 'new-history queue must return only eligible players without history; got % rows', v_count;
+    raise exception 'new-history queue must return eligible players without history; got % rows', v_count;
   end if;
 
   select count(*) into v_count
