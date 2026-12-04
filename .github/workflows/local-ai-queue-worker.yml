@@ -29,7 +29,7 @@ jobs:
   deck_100_smoke:
     needs: contract
     concurrency:
-      group: local-ai-deck-100-smoke
+      group: local-ai-deck-100-smoke-index-v2
       cancel-in-progress: false
     if: ${{ github.event_name == 'push' && startsWith(github.ref_name, 'qwen-run/deck-smoke-') }}
     runs-on: ubuntu-24.04
