@@ -1568,7 +1568,13 @@ class Worker:
         self.allowed_prefixes = allowed_prefixes_for_repo(self.repo)
         self.owner, _ = self.repo.split("/", 1)
         self.token = required_env("GITHUB_TOKEN")
-        self.starimg_key = required_env("STARIMG_API_KEY")
+        # The reviewer can start and inspect GitHub/CI without a paid model provider.
+        # Implementer tasks still require the configured model credential at startup.
+        self.starimg_key = (
+            os.environ.get("STARIMG_API_KEY", "").strip()
+            if self.role == "reviewer"
+            else required_env("STARIMG_API_KEY")
+        )
         self.starimg_base = os.environ.get("STARIMG_BASE_URL", "https://ai.starimg.ru/v1").rstrip("/")
         self.model: str | None = None
         self.models: list[str] = []
@@ -2382,12 +2388,38 @@ class Worker:
             diff = run_command(["git", "diff", "--no-ext-diff", "--unified=3"], root)
         raise RuntimeError("Independent review did not reach an approval verdict")
 
-    def review_pending_prs(self, integrations: dict[str, Any] | None = None) -> bool:
-        if not self.models:
-            self.models = choose_model_candidates(self.starimg_base, self.starimg_key)
-        if self.model is None:
+    def _ensure_reviewer_model(self) -> bool:
+        if self.model:
+            return True
+        if self.models:
             self.model = self.models[0]
-            LOG.info("Reviewer selected Starimg model: %s", self.model)
+            return True
+        if not self.starimg_key:
+            LOG.warning(
+                "Reviewer unavailable: STARIMG_API_KEY is not configured; "
+                "GitHub/CI checks remain available without model review"
+            )
+            return False
+        try:
+            self.models = choose_model_candidates(
+                self.starimg_base, self.starimg_key, role="reviewer"
+            )
+        except Exception as exc:
+            LOG.warning(
+                "Reviewer model discovery failed; skipping this PR without crashing: %s: %s",
+                type(exc).__name__, str(exc)[:500],
+            )
+            return False
+        if not self.models:
+            LOG.warning("Reviewer model discovery returned no candidates; skipping this PR")
+            return False
+        self.model = self.models[0]
+        LOG.info("Reviewer selected model: %s", self.model)
+        return True
+
+    def review_pending_prs(self, integrations: dict[str, Any] | None = None) -> bool:
+        # Discover work before contacting a model provider. A quiet review queue
+        # must not depend on Starimg availability or billing state.
         prs = request_json(
             api_url(f"/repos/{self.repo}/pulls?state=open&per_page=50&sort=updated&direction=desc"),
             self.token,
@@ -2425,6 +2457,12 @@ class Worker:
             )
             if isinstance(comments, list) and has_review_marker(comments, head_sha):
                 continue
+            if not self._ensure_reviewer_model():
+                LOG.warning(
+                    "Reviewer skipped PR #%s at %s: no usable model provider",
+                    number, head_sha,
+                )
+                return False
             if integrations is None:
                 integrations = integration_preflight() if self.repo == "Aloews/sherlock-scholes-" else {}
                 if integrations:
@@ -2458,10 +2496,17 @@ class Worker:
                 "diff": diff,
                 "connected_services_read_only_status": integrations or {},
             }, ensure_ascii=False)
-            answer, usage = ask_starimg_agent(
-                self.starimg_base, self.starimg_key, self.model,
-                "reviewer", str(pr.get("title", "")), issue_number, context,
-            )
+            try:
+                answer, usage = ask_starimg_agent(
+                    self.starimg_base, self.starimg_key, self.model,
+                    "reviewer", str(pr.get("title", "")), issue_number, context,
+                )
+            except Exception as exc:
+                LOG.warning(
+                    "Reviewer could not review PR #%s at %s; provider failure was contained: %s: %s",
+                    number, head_sha, type(exc).__name__, str(exc)[:500],
+                )
+                return False
             review = extract_agent_json(answer)
             verdict = str(review.get("verdict", "")).strip().lower()
             if verdict not in ("approve", "revise"):
