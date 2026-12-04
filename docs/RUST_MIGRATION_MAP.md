@@ -65,7 +65,7 @@ The production project currently has 14 active functions. They are not interchan
 
 | Function | Domain | Porting constraints |
 |---|---|---|
-| `football-scores-espn` | Live scores | Separate from player statistics. PostgreSQL cron invokes it every five minutes; it reads `espn_leagues_in_play` and writes only through `apply_espn_scores`. Preserve the existing-fixture-only match rules and completion monotonicity. |
+| `football-scores-espn` | Live scores | Rust route now exists at `POST /api/v1/collectors/espn/live-scores` in the same API. It validates the existing pg_cron Vault token without exporting it, queries `espn_leagues_in_play`, then calls `apply_espn_scores` under `fd_runtime`. The branch migration switches `fetch_espn_scores()` to this route while keeping the five-minute schedule unchanged; production switch remains gated on a healthy production Rust deployment. Preserve existing-fixture-only matching and completion monotonicity. |
 | `football-fixtures` | Fixture feed | Preserve source adapters, fixture identity resolution, date windows, and no-duplicate rules |
 | `football-odds` | Odds | Preserve The Odds API credit ledger and live-score reserve |
 | `football-national` | National-team data | Preserve provider and national-team identity mapping |
@@ -76,7 +76,7 @@ The production project currently has 14 active functions. They are not interchan
 | `tg-pay` | Telegram Stars payments | Preserve signature verification, idempotency, reconciliation and payment audit trail |
 | `amateur-logo` | Image generation/storage | Preserve storage bucket, generation auth and object lifecycle |
 
-The live-scores Edge Function is deliberately not folded into the ESPN player-stat worker: it has a separate input set, RPC, schedule, and side-effect contract. The first Rust replacement should expose the same authenticated server-side operation, then switch the existing cron target only after non-production integration tests and a runtime health/reload check pass.
+The live-scores Edge Function is deliberately not folded into the ESPN player-stat worker: it has a separate input set, RPC, schedule, and side-effect contract. Its Rust replacement is in this branch and reuses the same Vault bearer, league lookup and score-application RPC; the SQL migration changes only the target URL, not the cron schedule. The old Edge Function remains deployed as a rollback target until production observation confirms the Rust route.
 
 ## Client-side / WASM boundary
 
