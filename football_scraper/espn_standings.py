@@ -245,10 +245,15 @@ def refresh(*, dry_run: bool = False, session: requests.Session | None = None) -
             )
             response.raise_for_status()
             snapshot = parse_standings(response.json(), expected_teams=expected)
-            if sport_key in CRITICAL_LEAGUES and snapshot["season_year"] != datetime.now(timezone.utc).year:
+            current_year = datetime.now(timezone.utc).year
+            # ESPN may label a football season by its start or end calendar
+            # year (e.g. 2026/27). Both are legitimate conventions.
+            if sport_key in CRITICAL_LEAGUES and snapshot["season_year"] not in {
+                current_year, current_year + 1
+            }:
                 raise StandingsError(
-                    f"stale season year for critical league: expected {datetime.now(timezone.utc).year}, "
-                    f"received {snapshot['season_year']}"
+                    f"stale season year for critical league: expected {current_year} or "
+                    f"{current_year + 1}, received {snapshot['season_year']}"
                 )
             if dry_run:
                 print(f"DRY-RUN {sport_key} {snapshot['season_display_name']}: "
