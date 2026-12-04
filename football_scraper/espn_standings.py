@@ -217,6 +217,47 @@ def load_leagues(session: requests.Session, base_url: str, key: str) -> list[dic
     return rows
 
 
+def source_smoke(session: requests.Session | None = None) -> int:
+    """Read-only integration check against live ESPN standings for major leagues."""
+    http = session or requests.Session()
+    leagues = {
+        "soccer_epl": ("eng.1", 20),
+        "soccer_spain_la_liga": ("esp.1", 20),
+        "soccer_italy_serie_a": ("ita.1", 20),
+        "soccer_germany_bundesliga": ("ger.1", 18),
+        "soccer_france_ligue_one": ("fra.1", 18),
+        "soccer_netherlands_eredivisie": ("ned.1", 18),
+        "soccer_russia_premier_league": ("rus.1", 16),
+    }
+    current_year = datetime.now(timezone.utc).year
+    failures: list[str] = []
+    for sport_key, (slug, expected) in leagues.items():
+        try:
+            response = http.get(
+                ESPN_STANDINGS.format(slug=slug),
+                headers={"User-Agent": "SherlockScholes/1.0 (read-only standings source check)"},
+                timeout=25,
+            )
+            response.raise_for_status()
+            snapshot = parse_standings(response.json(), expected_teams=expected)
+            if snapshot["season_year"] not in {current_year, current_year + 1}:
+                raise StandingsError(
+                    f"unexpected active season year {snapshot['season_year']} "
+                    f"(expected {current_year} or {current_year + 1})"
+                )
+            print(
+                f"ESPN OK {sport_key}: {snapshot['season_display_name']}, "
+                f"{sum(len(group['entries']) for group in snapshot['groups'])} teams, "
+                f"{len(snapshot['groups'])} groups"
+            )
+        except (requests.RequestException, StandingsError, ValueError, TypeError) as error:
+            message = f"{sport_key}: {error}"
+            failures.append(message)
+            print(f"ESPN FAILED {message}", file=sys.stderr)
+    print(f"Live ESPN source smoke: {len(leagues) - len(failures)}/{len(leagues)}")
+    return 1 if failures else 0
+
+
 def refresh(*, dry_run: bool = False, session: requests.Session | None = None) -> int:
     base_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("SUPABASE_KEY", "")
@@ -290,7 +331,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true",
                         help="Fetch and validate provider snapshots without writing to Supabase")
+    parser.add_argument("--source-smoke", action="store_true",
+                        help="Read-only live ESPN source validation; does not need Supabase credentials")
     args = parser.parse_args()
+    if args.source_smoke:
+        return source_smoke()
     return refresh(dry_run=args.dry_run)
 
 
