@@ -424,7 +424,7 @@ as $function$
                from public.club_name_seen alias
               where alias.club_key = f.club_key
                 and lower(btrim(alias.team)) = lower(btrim(e.team_name))
-                and not alias.national_only
+                and coalesce(alias.national_only, false) = false
                 and (coalesce(alias.scope, '') = ''
                      or alias.scope = league.country_label_ru)
            )
@@ -521,7 +521,7 @@ as $function$
      and c.category = 'player'
      and (p_country is null or upper(c.country) = upper(p_country))
      and (p_competition_id is null or ps.competition_id = p_competition_id)
-     and (not p_women or c.tags @> array['women']::text[])
+     and (not p_women or c.tags @> array['women']::text[] or c.tags @> array['female']::text[])
      and case coalesce(p_position, '')
        when '' then true
        when 'forward' then c.tags @> array['forward']::text[]
