@@ -134,6 +134,35 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
     .expect("room RLS");
     assert_eq!(visible_rooms, vec![room_a]);
 
+    let (can_update_teams, can_update_room_players): (bool, bool) =
+        sqlx::query_as(
+            "SELECT has_table_privilege(current_user, 'public.teams', 'UPDATE'),
+                    has_table_privilege(current_user, 'public.room_players', 'UPDATE')",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("least-privilege table grants");
+    assert!(!can_update_teams);
+    assert!(!can_update_room_players);
+
+    let host_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_plan($1)",
+    )
+    .bind(room_a)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("host-only roster lock");
+    assert!(host_lock);
+
+    let other_room_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_plan($1)",
+    )
+    .bind(room_b)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("non-host roster lock");
+    assert!(!other_room_lock);
+
     let visible_roster: Vec<i64> = sqlx::query_scalar(
         "SELECT player_id FROM public.room_players WHERE room_id = $1 ORDER BY player_id",
     )
@@ -147,6 +176,15 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
         .execute(&mut *tx)
         .await
         .expect("switch verified identity");
+    let second_host_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_plan($1)",
+    )
+    .bind(room_b)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("second host roster lock");
+    assert!(second_host_lock);
+
     let other_identity_rooms: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.rooms ORDER BY id",
     )
