@@ -118,7 +118,7 @@ fn transliterate_token(token:&str)->String {
     result
 }
 pub fn card_key(name:&str)->String {
-    let normalized=strip_diacritics(name).to_lowercase().replace('ё',"е");
+    let normalized=strip_diacritics(name).to_lowercase().replace('ß',"ss").replace('ς',"σ").replace('ё',"е");
     let mut tokens=Vec::new(); let mut token=String::new();
     for c in normalized.chars() {
         if is_strip_char(c) { if !token.is_empty() { tokens.push(transliterate_token(&token)); token.clear(); } }
@@ -127,16 +127,17 @@ pub fn card_key(name:&str)->String {
     if !token.is_empty() { tokens.push(transliterate_token(&token)); }
     tokens.sort(); tokens.concat()
 }
-pub fn active_cards_by_key(cards:&[CardRecord], current_club_ids:&HashSet<String>, category:&str)->HashMap<String,CardRecord> {
+pub fn active_cards_by_key(cards:&[CardRecord], current_club_ids:&HashSet<String>)->HashMap<String,CardRecord> {
     let mut counts=HashMap::new();
-    for card in cards.iter().filter(|card|card.category.as_deref()==Some(category)) {
+    for card in cards {
         if let Some(name)=card.name_en.as_deref() { *counts.entry(card_key(name)).or_insert(0_usize)+=1; }
     }
     let mut result=HashMap::new();
-    for card in cards.iter().filter(|card|card.category.as_deref()==Some(category)) {
+    for card in cards {
         let Some(name)=card.name_en.as_deref() else {continue};
-        let key=card_key(name); let has_club=current_club_ids.contains(&card.id);
-        let unique_woman=category=="woman" && counts.get(&key)==Some(&1);
+        let key=card_key(name);
+        let has_club=current_club_ids.contains(&card.id);
+        let unique_woman=card.category.as_deref()==Some("woman") && counts.get(&key)==Some(&1);
         if has_club || unique_woman { result.entry(key).or_insert_with(||card.clone()); }
     }
     result
@@ -179,7 +180,8 @@ pub fn parse_player_rows(summary:&Value)->Vec<PlayerPerformance> {
 }
 pub fn scoreboard_is_valid(value:&Value)->bool {
     value.get("events").and_then(Value::as_array).is_some_and(|events|events.iter().all(|event|
-        event.get("id").is_some() && event.get("status").and_then(|status|status.get("type")).is_some()))
+        event.get("id").is_some_and(|id| id.as_str().is_some_and(|value| !value.is_empty()) || id.as_i64().is_some_and(|value| value != 0))
+            && event.get("status").and_then(|status|status.get("type")).is_some_and(Value::is_object)))
 }
 pub fn completed_events(value:&Value)->Vec<(String,Option<String>)> {
     value.get("events").and_then(Value::as_array).map(|events|events.iter()
@@ -216,7 +218,7 @@ pub fn parse_match_meta(summary:&Value)->Option<MatchMeta> {
     let mut home=None;let mut away=None;let mut home_score=None;let mut away_score=None;
     for side in competitors {
         let name=side.get("team").and_then(|team|team.get("displayName")).and_then(Value::as_str).map(str::to_owned);
-        let score=side.get("score").and_then(|v|v.as_str().and_then(|v|v.parse::<i16>().ok()).or_else(||v.as_i64().map(|n|n as i16)));
+        let score=side.get("score").and_then(|v|v.as_str().and_then(|v|v.parse::<i16>().ok()).or_else(||v.as_i64().map(|n|n as i16).or_else(||v.as_f64().map(|n|n as i64 as i16))));
         match side.get("homeAway").and_then(Value::as_str) {
             Some("home")=>{home=name;home_score=score;}
             Some("away")=>{away=name;away_score=score;}
@@ -250,8 +252,10 @@ mod tests {
         let cards=vec![card("legend","Ronaldo","player"),card("active","Kylian Mbappe","player"),
             card("woman-a","Aitana Bonmati","woman"),card("woman-b","Marta","woman"),card("woman-c","Marta","woman")];
         let clubs=HashSet::from(["active".to_owned()]);
-        let men=active_cards_by_key(&cards,&clubs,"player");
-        let women=active_cards_by_key(&cards,&clubs,"woman");
+        let men_cards=cards.iter().filter(|card|card.category.as_deref()==Some("player")).cloned().collect::<Vec<_>>();
+        let women_cards=cards.iter().filter(|card|card.category.as_deref()==Some("woman")).cloned().collect::<Vec<_>>();
+        let men=active_cards_by_key(&men_cards,&clubs);
+        let women=active_cards_by_key(&women_cards,&clubs);
         assert_eq!(men.len(),1);assert!(men.contains_key(&card_key("Kylian Mbappe")));
         assert!(!men.contains_key(&card_key("Ronaldo")));assert!(women.contains_key(&card_key("Aitana Bonmati")));
         assert!(!women.contains_key(&card_key("Marta")));
@@ -521,8 +525,10 @@ pub async fn collect(days: i64, dry_run: bool, only: Option<&str>) -> i32 {
         Ok(value) => value,
         Err(error) => { eprintln!("card_current_club read failed: {error}"); return 1; }
     };
-    let men = active_cards_by_key(&cards, &clubs, "player");
-    let women = active_cards_by_key(&cards, &clubs, "woman");
+    let men_cards = cards.iter().filter(|card| card.category.as_deref() == Some("player")).cloned().collect::<Vec<_>>();
+    let women_cards = cards.iter().filter(|card| card.category.as_deref() == Some("woman")).cloned().collect::<Vec<_>>();
+    let men = active_cards_by_key(&men_cards, &clubs);
+    let women = active_cards_by_key(&women_cards, &clubs);
     println!("cards eligible for exact matching: men={}, women={}", men.len(), women.len());
 
     let today = chrono::Utc::now().date_naive();
