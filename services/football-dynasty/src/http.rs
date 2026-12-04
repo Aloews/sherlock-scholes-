@@ -7,11 +7,12 @@ use axum::{
 use serde_json::json;
 use tower_http::cors::CorsLayer;
 
-use crate::{api, auth, simulation, state::AppState};
+use crate::{alias, api, auth, simulation, state::AppState};
 
 pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
     let protected =
         api::routes()
+            .merge(alias::routes())
             .merge(simulation::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
