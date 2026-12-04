@@ -34,11 +34,15 @@ jobs:
           cache-dependency-path: football_scraper/requirements.txt
       - name: Install dependencies
         run: pip install -r football_scraper/requirements.txt
-      - name: Test ESPN match and player-stat parsers
+      - name: Test legacy parser contract fixtures
         working-directory: football_scraper
         run: |
           python3 tests/test_espn.py
           python3 tests/test_espn_stats.py
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test Rust ESPN collector
+        run: cargo test --manifest-path services/football-dynasty/Cargo.toml collectors::espn_stats
 
   collect:
     needs: [validate]
@@ -50,24 +54,22 @@ jobs:
       DAYS: ${{ inputs.days }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: football_scraper/requirements.txt
-      - name: Install dependencies
-        run: pip install -r football_scraper/requirements.txt
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
       - name: Verify production target
+        shell: bash
         run: |
+          set -euo pipefail
           test -n "$SUPABASE_URL" || { echo "::error::SUPABASE_URL is missing"; exit 1; }
           test -n "$SUPABASE_KEY" || { echo "::error::SUPABASE_KEY is missing"; exit 1; }
-          host="$(python -c 'import os, urllib.parse; print(urllib.parse.urlparse(os.environ["SUPABASE_URL"]).hostname or "")')"
+          host="${SUPABASE_URL#*://}"
+          host="${host%%/*}"
           [ "$host" = "konoavrduynecxblqfvq.supabase.co" ] || {
             echo "::error::SUPABASE_URL does not target production"
             exit 1
           }
-      - name: Refresh recent ESPN match results
-        working-directory: football_scraper
+      - name: Refresh recent ESPN match results with the shared Rust collector
+        working-directory: services/football-dynasty
         run: |
           days="${DAYS:-2}"
           case "$days" in
@@ -76,7 +78,7 @@ jobs:
           [ "$days" -ge 1 ] && [ "$days" -le 14 ] || {
             echo "::error::DAYS must be between 1 and 14"; exit 2
           }
-          python3 espn_stats.py --days "$days"
+          cargo run --release --bin espn_stats -- --days "$days"
       - name: Rebuild team matches and refresh dependent caches
         if: success()
         run: |
