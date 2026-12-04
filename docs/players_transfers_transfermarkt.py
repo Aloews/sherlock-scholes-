@@ -136,22 +136,68 @@ def parse_transfers(payload):
 
 
 def get_json(url):
+    """Return a validated provider payload; retain HTTP evidence for the caller.
+
+    A 404 is a verified absence. 403/429 are provider blocks: do not retry
+    regional hosts or continue a batch after them. Transient 5xx/network errors
+    get a small bounded retry budget.
+    """
+    get_json.last_status = None
+    get_json.last_error = None
     for attempt in range(RETRIES):
         try:
             req = urllib.request.Request(url, headers={
                 "User-Agent": UA, "Accept": "application/json", "Accept-Language": "en"})
-            with urllib.request.urlopen(req, timeout=60) as fh:
-                return json.loads(fh.read())
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return {}
-            if attempt + 1 == RETRIES:
+            with urllib.request.urlopen(req, timeout=30) as fh:
+                get_json.last_status = getattr(fh, "status", 200)
+                payload = json.loads(fh.read())
+            if not isinstance(payload, dict) or "transfers" not in payload:
+                get_json.last_error = "unexpected_transfer_payload"
                 return None
-        except Exception:                                        # noqa: BLE001
+            raw = payload.get("transfers")
+            if raw is not None and not isinstance(raw, list):
+                get_json.last_error = "transfer_list_is_not_an_array"
+                return None
+            return payload
+        except urllib.error.HTTPError as exc:
+            get_json.last_status = exc.code
+            get_json.last_error = "http_%d" % exc.code
+            if exc.code == 404:
+                return {"transfers": []}
+            if exc.code in (403, 429):
+                return None
+            if exc.code < 500 or attempt + 1 == RETRIES:
+                return None
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            get_json.last_error = "invalid_json:" + type(exc).__name__
+            return None
+        except Exception as exc:                                  # noqa: BLE001
+            get_json.last_error = type(exc).__name__
             if attempt + 1 == RETRIES:
                 return None
         time.sleep(PAUSE * 3 * (attempt + 1))
     return None
+
+
+get_json.last_status = None
+get_json.last_error = None
+
+
+def record_refresh(tm_id, status, transfer_count=None, http_status=None, error=None):
+    """Persist the outcome separately from transfer rows (including empty history)."""
+    result = sb("rpc/record_player_transfer_refresh", method="POST", body={
+        "p_tm_id": str(tm_id),
+        "p_status": status,
+        "p_transfer_count": transfer_count,
+        "p_http_status": http_status,
+        "p_error": error,
+    })
+    if result is True:
+        return True
+    if isinstance(result, list) and result and result[0] is True:
+        return True
+    print("  ⚠️ не удалось записать состояние проверки истории для %s" % tm_id, flush=True)
+    return False
 
 
 def main():
@@ -199,39 +245,88 @@ def main():
           % (len(rows), args.min_value, "да" if apply_ else "нет — сухой прогон"),
           flush=True)
 
-    written = empty = lost = refused = 0
+    written = empty = lost = refused = blocked = not_found = 0
+    stopped_by_provider = False
     for i, card in enumerate(rows, 1):
-        payload = get_json(API % urllib.parse.quote(card["transfermarkt_id"]))
+        tm_id = str(card["transfermarkt_id"])
+        payload = get_json(API % urllib.parse.quote(tm_id))
+        http_status = get_json.last_status
+        source_error = get_json.last_error
+
         if payload is None:
             lost += 1
+            if http_status in (403, 429):
+                blocked += 1
+                state = "blocked"
+                stopped_by_provider = True
+            else:
+                state = "failed"
+            if apply_ and not record_refresh(
+                tm_id, state, http_status=http_status, error=source_error or state
+            ):
+                refused += 1
+            print("  ⚠️ %d/%d %s: %s (HTTP %s)" % (
+                i, len(rows), tm_id, source_error or "source_unavailable",
+                http_status if http_status is not None else "network"
+            ), flush=True)
         else:
             moves = parse_transfers(payload)
-            if not moves:
+            if http_status == 404:
+                not_found += 1
+                state = "not_found"
+            elif not moves:
                 empty += 1
-            elif apply_:
-                res = sb("rpc/apply_player_transfers", method="POST",
-                         body={"p_tm_id": card["transfermarkt_id"], "p_rows": moves})
-                # ⚠️ ОТКАЗ ЗАПИСИ СЧИТАЕТСЯ ОТДЕЛЬНО. Молча прибавить ноль
-                # значило бы выдать несохранённого игрока за игрока без
-                # переходов — и повторный прогон его бы уже не тронул.
-                if res is None:
-                    refused += 1
-                else:
-                    written += (res[0].get("written", 0) if res else 0)
-        if i % 25 == 0:
-            print("  %d/%d, записей %d, пусто %d, потеряно %d, отказов %d"
-                  % (i, len(rows), written, empty, lost, refused), flush=True)
+                state = "no_transfers"
+            else:
+                state = "success"
+                if apply_:
+                    res = sb("rpc/apply_player_transfers", method="POST",
+                             body={"p_tm_id": tm_id, "p_rows": moves})
+                    if res is None:
+                        refused += 1
+                        state = "failed"
+                    else:
+                        row = res[0] if isinstance(res, list) and res else res
+                        if not isinstance(row, dict) or "written" not in row:
+                            refused += 1
+                            state = "failed"
+                        else:
+                            written += int(row.get("written") or 0)
+            if apply_ and not record_refresh(
+                tm_id, state,
+                transfer_count=len(moves) if state in ("success", "no_transfers") else None,
+                http_status=http_status,
+                error=None if state in ("success", "no_transfers", "not_found") else source_error or state,
+            ):
+                refused += 1
+
+        if i % 25 == 0 or stopped_by_provider:
+            print("  %d/%d, записей %d, пусто %d, 404 %d, потеряно %d, блокировок %d, отказов %d"
+                  % (i, len(rows), written, empty, not_found, lost, blocked, refused),
+                  flush=True)
+        # A provider block is account/edge-wide evidence. Stop immediately; do
+        # not send the remaining 149 requests and compound the block.
+        if stopped_by_provider:
+            break
         time.sleep(PAUSE)
 
     print("-" * 70)
     print("Записей истории : %d" % written)
-    print("Без переходов   : %d" % empty)
+    print("Без переходов   : %d (проверено; это не ошибка)" % empty)
+    print("Профиль 404     : %d (проверено; отложено на срок обновления)" % not_found)
     if lost:
-        print("⚠️ ИГРОКОВ ПОТЕРЯНО: %d — их пустота НИЧЕГО не значит, повторить" % lost)
+        print("⚠️ ИГРОКОВ НЕ ПРОВЕРЕНО: %d — повтор будет по backoff" % lost)
+    if blocked:
+        print("⛔ TRANSFERMARKT ОТКЛОНИЛ ЗАПРОСЫ (HTTP 403/429): %d; обход остановлен"
+              % blocked)
     if refused:
-        print("⚠️ ЗАПИСЬ ОТКЛОНЕНА У %d — причина напечатана выше, повторить" % refused)
+        print("⚠️ ЗАПИСЬ/ЖУРНАЛ ОТКЛОНЕНЫ У %d — повторить" % refused)
+    if stopped_by_provider:
+        print("⚠️ Остальная доза оставлена в очереди; повторный запрос к заблокированному источнику не выполнялся.")
     if not apply_:
         print("\nСухой прогон. APPLY=1 — записать.")
+    if apply_ and (lost or blocked or refused):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
