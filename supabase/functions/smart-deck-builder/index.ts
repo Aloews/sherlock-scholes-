@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { categoryIntent, countryIntent, countryStorageValues, matchesExplicitIntent, positionIntent } from "./intent.ts";
-import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
+import { discoverFootballPlayers, parseDiscoveryIntent, type SeasonPerformanceRow } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
 import { selectHistoricalClubPlayers } from "./historical.ts";
 import { buildVerifiedCatalogFallback, isRecoverableDeckWorkerError } from "./recovery.ts";
@@ -460,6 +460,7 @@ Deno.serve(async (req: Request) => {
     let cityFootballImport = false;
     let discoveryConstrained = false;
     let discoveryUnavailable = false;
+    let seasonRanking: SeasonPerformanceRow[] | null = null;
     try {
       const cityFootball = await discoverCityFootballCards(supabase, prompt);
       if (cityFootball) {
@@ -474,6 +475,7 @@ Deno.serve(async (req: Request) => {
         const discovery = await discoverFootballPlayers(supabase, prompt);
         discoveredCardIds = discovery.cardIds;
         discoveryConstrained = discovery.constrained;
+        seasonRanking = discovery.seasonRanking ?? null;
         if (discovery.discovered > 0) {
           console.info("[smart-deck-builder] source-backed discovery", {
             discovered: discovery.discovered,
@@ -498,6 +500,43 @@ Deno.serve(async (req: Request) => {
           ? "Не удалось подтвердить достаточно футболистов по этим условиям. Уточни запрос."
           : "Not enough verified players matched these criteria. Refine the request.",
       }, 422);
+    }
+
+    // Historical season requests have already been ranked using canonical
+    // Transfermarkt season totals. Return that order directly: local inference
+    // must not replace goals/assists ranking with current fame or popularity.
+    if (seasonRanking) {
+      const ranked = seasonRanking.slice(0, targetCardCount);
+      if (ranked.length < 3) {
+        return json({
+          error: "not_enough_cards",
+          message: language === "ru"
+            ? "В базе пока недостаточно подтверждённой сезонной статистики для этих условий."
+            : "There are not enough verified season-stat records for these criteria.",
+        }, 422);
+      }
+      const era = parseDiscoveryIntent(prompt)?.era;
+      const period = era?.start === era?.end ? String(era.start) : `${era?.start}–${era?.end}`;
+      return json({
+        title: prompt.slice(0, 70),
+        message: language === "ru"
+          ? `Подборка за сезонный период ${period}. Порядок: голы, передачи, минуты и матчи по данным Transfermarkt.`
+          : `Season ranking for ${period}. Ordered by goals, assists, minutes and appearances from Transfermarkt data.`,
+        selection_mode: "verified_season_statistics",
+        cards: ranked.map((card) => ({
+          id: card.card_id,
+          name: card.name,
+          name_en: card.name_en,
+          photo_url: card.photo_url,
+          category: "player",
+          season_stats: {
+            goals: card.goals,
+            assists: card.assists,
+            apps: card.apps,
+            minutes: card.minutes,
+          },
+        })),
+      });
     }
 
     let catalog = await loadCatalog(supabase, prompt, [...discoveredCardIds, ...currentIds], targetCardCount);
