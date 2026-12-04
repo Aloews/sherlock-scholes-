@@ -37,7 +37,7 @@ pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
 }
 
 async fn liveness() -> Json<serde_json::Value> {
-    Json(json!({"status":"ok","service":"football-dynasty"}))
+    Json(json!({"status":"ok","service":"sherlock-api"}))
 }
 
 async fn readiness(
