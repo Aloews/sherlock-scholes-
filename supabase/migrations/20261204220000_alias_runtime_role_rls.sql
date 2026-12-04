@@ -304,6 +304,16 @@ BEGIN
         RETURN false;
       END IF;
 
+      -- A live 1v1 round still references both team rows. Deleting the
+      -- departing player's team would violate rounds_team_id_fkey and turn a
+      -- normal leave action into an internal error. Keep membership intact
+      -- until the match is over; the caller can retry from the waiting lobby.
+      IF v_room.mode = '1v1'
+         AND v_team_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM public.rounds WHERE team_id = v_team_id) THEN
+        RAISE EXCEPTION 'ROOM_ALREADY_STARTED' USING ERRCODE = 'P0001';
+      END IF;
+
       DELETE FROM public.room_players
        WHERE room_id = p_room_id
          AND player_id = v_telegram_id;
