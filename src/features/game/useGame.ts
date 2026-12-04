@@ -247,7 +247,14 @@ export function useGame() {
         // Final round done but the runner died before closing the room.
         // Reconcile through the authenticated Rust API; never write rooms from
         // the browser because its PostgREST role is read-only for lobby/game state.
-        await roomService.reconcileFinishedRoom(roomId);
+        try {
+          await roomService.reconcileFinishedRoom(roomId);
+        } catch (error) {
+          // A conflict means the server still sees an unfinished round; a
+          // transport failure is visible in the console instead of becoming
+          // an unhandled promise rejection from the recovery timer.
+          console.warn('[game] final room reconciliation deferred', error);
+        }
       }
     }, Math.max(0, dueAt - Date.now()));
 
