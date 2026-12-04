@@ -1,0 +1,138 @@
+name: FD completion agent
+
+on:
+  workflow_run:
+    workflows:
+      - ci
+      - rust-engine
+      - fd-ui-browser-e2e
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: fd-completion-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate exact-head acceptance and notify the PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const source = context.payload.workflow_run;
+            const sha = source.head_sha;
+            const branch = source.head_branch;
+            const expectedRepository = `${owner}/${repo}`;
+
+            if (source.head_repository?.full_name !== expectedRepository) {
+              core.info("Skip fork PR; this completion gate is owner-repository scoped.");
+              return;
+            }
+
+            const workflowNames = ["ci", "rust-engine", "fd-ui-browser-e2e"];
+            const pullRequests = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", head: `${owner}:${branch}`, per_page: 100,
+            });
+            const pullRequest = pullRequests.find(pr =>
+              pr.head.sha === sha && pr.base.ref === "main" &&
+              pr.head.repo?.full_name === expectedRepository
+            );
+            if (!pullRequest) {
+              core.info(`No open main PR matches ${branch}@${sha}; nothing to report.`);
+              return;
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pullRequest.number, per_page: 100,
+            });
+            const isFootballDynasty = files.some(file =>
+              file.filename.startsWith("services/football-dynasty/") ||
+              file.filename.startsWith("src/features/football-dynasty/") ||
+              file.filename === "src/screens/FootballDynastyScreen.tsx" ||
+              file.filename === ".github/scripts/fd_ui_browser_e2e.mjs" ||
+              file.filename === ".github/workflows/fd-ui-browser-e2e.yml" ||
+              file.filename === "docs/MAP.md"
+            );
+            if (!isFootballDynasty) {
+              core.info("PR is outside the Football Dynasty completion scope.");
+              return;
+            }
+
+            const response = await github.rest.actions.listWorkflowRunsForRepo({
+              owner, repo, head_sha: sha, per_page: 100,
+            });
+            const exactHeadRuns = response.data.workflow_runs.filter(run =>
+              run.head_sha === sha && run.event === "pull_request" &&
+              workflowNames.includes(run.name)
+            );
+
+            const results = workflowNames.map(name => {
+              const matches = exactHeadRuns
+                .filter(run => run.name === name)
+                .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+              return { name, run: matches[0] ?? null };
+            });
+
+            const missing = results.filter(result => !result.run);
+            const pending = results.filter(result =>
+              result.run && result.run.status !== "completed"
+            );
+            if (missing.length || pending.length) {
+              core.info("Acceptance workflows are not all complete on this SHA; no premature notification.");
+              core.info(JSON.stringify({
+                sha,
+                missing: missing.map(item => item.name),
+                pending: pending.map(item => item.name),
+              }));
+              return;
+            }
+
+            const failed = results.filter(result => result.run.conclusion !== "success");
+            const ready = failed.length === 0;
+            const marker = `<!-- fd-completion:${sha} -->`;
+            const lines = [
+              marker,
+              `## FD Completion Agent — ${ready ? "READY FOR ACCEPTANCE" : "BLOCKED"}`,
+              "",
+              `**Exact commit:** \`${sha}\``,
+              "",
+              ...results.map(({ name, run }) =>
+                `- [${name}](${run.html_url}): **${run.conclusion}**`
+              ),
+              "",
+              ready
+                ? "The Rust/PostgreSQL suite, frontend CI and real Chromium browser journey all passed on this exact commit. No production deployment or merge was performed."
+                : "This commit is not ready. Fix the failed workflow(s) above and rerun checks before accepting it.",
+              "",
+              "_This is an automated exact-SHA acceptance report. A skipped, missing or pending workflow is never treated as a pass._",
+            ];
+            const body = lines.join("\n");
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: pullRequest.number, per_page: 100,
+            });
+            const existing = comments.find(comment =>
+              typeof comment.body === "string" && comment.body.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner, repo, comment_id: existing.id, body,
+              });
+              core.info(`Updated completion verdict for ${sha} on PR #${pullRequest.number}.`);
+            } else {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pullRequest.number, body,
+              });
+              core.info(`Posted completion verdict for ${sha} on PR #${pullRequest.number}.`);
+            }
