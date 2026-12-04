@@ -109,6 +109,10 @@ begin
     ('3',2009,'FR1','c','00000000-0000-0000-0000-000000000003',20,1600,12,4),
     ('4',2009,'FR1','d','00000000-0000-0000-0000-000000000004',30,2500,35,3),
     ('5',2009,'FR1','e','00000000-0000-0000-0000-000000000005',30,2500,50,5);
+  -- A French U17 international appearance with many goals must not pollute
+  -- a senior club-performance ranking for the same player.
+  insert into public.player_season_stat(tm_player_id,season_id,competition_id,club_id,card_id,apps,minutes,goals,assists) values
+    ('1',2009,'YTH','national-u17','00000000-0000-0000-0000-000000000001',10,800,99,1);
   select card_id into v_top
     from public.rank_player_season_performance(2009,2009,array['FR'],'forward',null,false,100)
    order by goals desc limit 1;
@@ -118,6 +122,10 @@ begin
   select count(*) into v_count
     from public.rank_player_season_performance(2009,2009,array['FR'],'forward',null,false,100);
   if v_count <> 3 then raise exception 'country/position constraints leaked unrelated cards'; end if;
+  if (select goals from public.rank_player_season_performance(2009,2009,array['FR'],'forward',null,false,100)
+      where card_id='00000000-0000-0000-0000-000000000001') <> 21 then
+    raise exception 'youth national-team or youth competition goals polluted senior club ranking';
+  end if;
 end $$;
 
 do $$
