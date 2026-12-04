@@ -21,7 +21,9 @@ Only owner-authored commands are accepted. At most one implementation task is pr
 
 ## Connected services
 
-- **Starimg:** authenticated model catalog and Fable 5.2-compatible Messages API. The model is checked against the live catalog before use.
+- **Starimg:** implementer-only provider for architect and code-generation tasks. The reviewer does not depend on Starimg.
+- **Local Qwen reviewer:** scheduled GitHub Actions job downloads and runs `qwen2.5-coder:3b` through a local Ollama process on the GitHub-hosted runner. No paid inference API key is required.
+- **Gemini fallback:** the reviewer can use Google's OpenAI-compatible Gemini Chat Completions API when `GEMINI_API_KEY` is configured and local Ollama is unavailable.
 - **GitHub:** owner-authenticated task intake, repository preflight, isolated branches, PRs and persistent reviewer handoffs.
 - **Supabase:** the reviewer attempts a read-only Management API project check. The currently configured `SUPABASE_ACCESS_TOKEN` is rejected with HTTP 401; replace it with a valid Supabase Personal Access Token before treating Supabase as connected. The database connection string is not used by the agent.
 - **Vercel:** the reviewer uses the existing token for read-only project and latest-deployment checks.
@@ -29,12 +31,14 @@ Only owner-authored commands are accepted. At most one implementation task is pr
 
 Provider credentials are synced from GitHub Actions repository secrets by `.github/workflows/sync-agent-secrets.yml`, using stdin and without printing values. The workflow is manual-only and becomes dispatchable after it reaches the default branch. The last secret-sync attempt found only `SUPABASE_ACCESS_TOKEN`; the Railway, Cloudflare, Fly.io, Neon, and Render secrets were absent. Credentials are never copied into source, model prompts, logs, GitHub comments, or subprocess environments.
 
-## Railway roles
+## Execution roles
 
-| Service | Role | Schedule | Runtime |
+| Runner | Role | Schedule | Runtime |
 |---|---|---|---|
-| stream-service | bounded implementer worker | every 5 minutes (live Railway configuration) | at most one task per invocation |
-| sherlock-ai-bot | independent read-only PR reviewer | every 5 minutes (live Railway configuration) | at most one PR per invocation |
+| stream-service (Railway) | bounded implementer worker | every 5 minutes | at most one owner task per invocation |
+| local-qwen-reviewer (GitHub Actions) | independent read-only PR reviewer using local Ollama/Qwen | every 5 minutes | at most one eligible PR per invocation |
+
+The legacy Railway `sherlock-ai-bot` reviewer is disabled after the local-Qwen workflow is verified. The GitHub Actions runner downloads a cached `qwen2.5-coder:3b` model and runs inference locally; no Starimg key or hosted inference API is used for reviews.
 
 The live worker currently implements only the GitHub issue/PR path. Architect, builder, tester and recovery are not yet separate Railway consumers of the USH durable queues. Do not infer those roles from the API's role-token schema.
 
@@ -66,6 +70,18 @@ The executor has a separate, fail-closed USH adapter mode. It is deliberately no
 - This adapter currently bounds the existing GitHub issue-to-PR worker; it is not yet wired to claim tasks from the USH PostgreSQL queue, lease persistent Git worktrees, checkpoint execution through the Rust API, or run the architect/builder/tester/recovery queues. Those are separate remaining integration tasks.
 - No execution-scope environment change, agent activation, or credential change is made by this code update. Enable the scope only after exact-head tests and the full USH tenant/security acceptance suite pass.
 
+
+## Local reviewer configuration
+
+The scheduled workflow `.github/workflows/autonomous-agent-local-reviewer.yml` checks out this worker branch and runs a local Ollama server on a GitHub-hosted runner.
+
+- `REVIEWER_PROVIDER=ollama`
+- `OLLAMA_BASE_URL=http://127.0.0.1:11434`
+- `OLLAMA_MODEL=qwen2.5-coder:3b`
+- `REVIEWER_SKIP_INTEGRATION_PREFLIGHT=true`
+- Optional fallback: `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-3.8-flash`
+
+Gemini is a secondary provider only when its key is explicitly present. The reviewer never falls back to Starimg.
 
 ## Required runtime variables
 
