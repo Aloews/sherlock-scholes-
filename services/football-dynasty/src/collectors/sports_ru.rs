@@ -207,8 +207,7 @@ pub fn slug_candidates(name_latin: &str) -> Vec<String> {
 fn folded_tokens(name: &str) -> Vec<String> {
     let folded = name
         .to_lowercase()
-        .replace('ß', "ss")
-        .replace('ẞ', "ss")
+        .replace(['ß', 'ẞ'], "ss")
         .replace('ς', "σ")
         .replace('ſ', "s")
         .replace('ﬀ', "ff")
@@ -216,8 +215,7 @@ fn folded_tokens(name: &str) -> Vec<String> {
         .replace('ﬂ', "fl")
         .replace('ﬃ', "ffi")
         .replace('ﬄ', "ffl")
-        .replace('ﬅ', "st")
-        .replace('ﬆ', "st")
+        .replace(['ﬅ', 'ﬆ'], "st")
         .replace('ё', "е");
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -328,11 +326,11 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     let mut available = counts;
     let mut quick_matches = 0_usize;
     for ch in &left {
-        if let Some(count) = available.get_mut(ch) {
-            if *count > 0 {
-                *count -= 1;
-                quick_matches += 1;
-            }
+        if let Some(count) = available.get_mut(ch)
+            && *count > 0
+        {
+            *count -= 1;
+            quick_matches += 1;
         }
     }
     let quick_ratio = (2 * quick_matches) as f64 / denominator as f64;
@@ -485,8 +483,14 @@ mod tests {
         format!("<div class=\"{class}\" style=\"width:22px\">{value}</div>")
     }
 
-    fn row(date: &str, tournament: &str, heading: &str, score: &str, cards: &str,
-           minutes: &str, goals: &str, assists: &str) -> String {
+    fn row(
+        date: &str,
+        tournament: &str,
+        heading: &str,
+        score: &str,
+        stats: (&str, &str, &str, &str),
+    ) -> String {
+        let (cards, minutes, goals, assists) = stats;
         format!(
             "<li class=\"b-tag-player-stats__table-list-item\">\
              <div class=\"b-tag-player-stats__table-list-item-heading\"> {heading} \
