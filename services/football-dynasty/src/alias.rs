@@ -384,9 +384,7 @@ async fn alias_activate_round(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar(
-        "SELECT public.alias_lock_room_member($1)",
-    )
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
     .bind(round.room_id)
     .fetch_one(&mut *tx)
     .await?;
@@ -588,9 +586,7 @@ async fn alias_decide_card(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar(
-        "SELECT public.alias_lock_room_member($1)",
-    )
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
     .bind(card.room_id)
     .fetch_one(&mut *tx)
     .await?;
@@ -687,9 +683,9 @@ async fn alias_end_round(
 ) -> Result<Json<AliasRoundEndResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let (round_status, room_status, current_round_id) =
-        sqlx::query_as::<_, (String, String, Option<Uuid>)>(
-            "SELECT r.status, ro.status, ro.current_round_id
+    let (room_id, round_status, room_status, current_round_id) =
+        sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>)>(
+            "SELECT r.room_id, r.status, ro.status, ro.current_round_id
                FROM public.rounds AS r
                JOIN public.rooms AS ro ON ro.id = r.room_id
               WHERE r.id = $1
@@ -700,13 +696,9 @@ async fn alias_end_round(
         .await?
         .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar(
-        "SELECT public.alias_lock_room_member((
-            SELECT room_id FROM public.rounds WHERE id = $1
-        ))",
-    )
-    .bind(round_id)
-    .fetch_one(&mut *tx)
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
+        .bind(room_id)
+        .fetch_one(&mut *tx)
     .await?;
     if !member_locked {
         return Err(ApiError::new(
