@@ -854,5 +854,3 @@ async fn alias_resume_round(
     };
     Ok(Json(current))
 }
-
-
