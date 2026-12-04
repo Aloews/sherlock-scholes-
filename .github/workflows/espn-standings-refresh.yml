@@ -40,3 +40,18 @@ jobs:
       - name: Fetch and atomically publish validated ESPN standings
         working-directory: football_scraper
         run: python3 espn_standings.py
+
+  watch:
+    runs-on: ubuntu-latest
+    needs: [refresh-verified-league-tables]
+    if: always()
+    timeout-minutes: 5
+    env:
+      REFRESH_RESULT: ${{ needs.refresh-verified-league-tables.result }}
+    steps:
+      - name: Verify the standings refresh completed
+        run: |
+          echo "refresh-verified-league-tables = $REFRESH_RESULT"
+          [ "$REFRESH_RESULT" = "success" ] || {
+            echo "::error::Verified standings refresh: $REFRESH_RESULT"; exit 1;
+          }
