@@ -23,8 +23,8 @@ jobs:
     timeout-minutes: 90
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-    SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-    BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - name: Validate PostgreSQL connection URI without exposing credentials
         shell: bash
@@ -187,7 +187,8 @@ jobs:
             --passphrase-file "$RUNNER_TEMP/backup-passphrase" \
             --decrypt --output "$backup_dir/database.verify.dump" "$backup_dir/database.dump.gpg"
           cmp --silent "$backup_dir/database.dump" "$backup_dir/database.verify.dump"
-          pg_restore --list "$backup_dir/database.verify.dump" > "$backup_dir/database.verify.toc"
+          docker run --rm -v "$backup_dir:/backup" postgres:17-alpine \
+            pg_restore --list /backup/database.verify.dump > "$backup_dir/database.verify.toc"
           test -s "$backup_dir/database.verify.toc"
           sha256sum "$backup_dir/database.dump.gpg" > "$backup_dir/database.dump.gpg.sha256"
           (
