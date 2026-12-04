@@ -6,7 +6,7 @@ use std::{
     io,
 };
 
-use chrono::{NaiveDate, Utc};
+use chrono::Utc;
 use reqwest::{Client, StatusCode, Url};
 use serde_json::{Value, json};
 use tokio::time::{Duration, Instant, sleep};
@@ -915,6 +915,7 @@ pub fn run_cli() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
     use serde_json::json;
 
     fn card(id: &str, name: &str, fame: f64, market_value: f64, club: Option<&str>) -> Card {
