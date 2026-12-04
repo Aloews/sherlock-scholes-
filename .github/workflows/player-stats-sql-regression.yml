@@ -100,6 +100,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261009190000_fix_player_rating_cache_and_card_verification.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261012080000_player_rating_cache_per_card_fallback.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204110000_player_rating_cache_statement_timeout.sql
       - name: Run SQL regression assertions
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/player_rating_cache_refresh.test.sql
 

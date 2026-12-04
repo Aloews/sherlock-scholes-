@@ -14,6 +14,7 @@ declare
   v_matches integer;
   v_minutes integer;
   v_result text;
+  v_function_def text;
 begin
   insert into public.cards (name, name_en, category, active)
   values ('ZZTESTCACHE Rating Fixture', 'ZZTESTCACHE Rating Fixture', 'player', true)
@@ -29,6 +30,12 @@ begin
 
   -- Must complete despite the production guard against unqualified DELETE.
   v_result := public.refresh_player_rating_cache();
+
+  v_function_def := pg_get_functiondef('public.refresh_player_rating_cache()'::regprocedure);
+  assert position('statement_timeout TO ''30s''' in v_function_def) > 0,
+    'refresh_player_rating_cache must override the REST authenticator 8s timeout';
+  assert position('work_mem TO ''64MB''' in v_function_def) > 0,
+    'refresh_player_rating_cache must use bounded sort memory suitable for its DISTINCT ON view';
 
   select count(*) into v_days
     from public.player_rating_cache
