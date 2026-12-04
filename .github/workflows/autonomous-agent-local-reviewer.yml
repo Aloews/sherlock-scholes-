@@ -1,0 +1,142 @@
+name: local-qwen-independent-reviewer
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/autonomous-agent-local-reviewer.yml"
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  issues: write
+
+concurrency:
+  group: sherlock-local-qwen-reviewer
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: Aloews/sherlock-scholes-
+      AGENT_ENABLED: "true"
+      AGENT_ROLE: reviewer
+      SHERLOCK_EXECUTION_SCOPE: "true"
+      SHERLOCK_BASE_BRANCH: main
+      REVIEWER_PROVIDER: ollama
+      OLLAMA_BASE_URL: http://127.0.0.1:11434
+      OLLAMA_MODEL: qwen2.5-coder:3b
+      OLLAMA_HOST: 127.0.0.1:11434
+      OLLAMA_CONTEXT_LENGTH: "24576"
+      OLLAMA_NUM_PARALLEL: "1"
+      REVIEWER_SKIP_INTEGRATION_PREFLIGHT: "true"
+
+    steps:
+      - name: Checkout the bounded Sherlock reviewer runtime
+        uses: actions/checkout@v4
+        with:
+          ref: feat/sherlock-multi-agent-runtime-20261113
+          persist-credentials: false
+
+      - name: Check whether an eligible PR needs review
+        id: queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=services/autonomous-agent python - <<'PY'
+          import os
+          from worker import (
+              api_url, github_actions_check_summary, has_review_marker,
+              is_after_review_since, is_reviewable_pr, request_json,
+          )
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          prs = request_json(
+              api_url(f"/repos/{repo}/pulls?state=open&per_page=50&sort=updated&direction=desc"),
+              token,
+          )
+          cutoff = os.environ.get("REVIEW_SINCE", "").strip()
+          for pr in prs if isinstance(prs, list) else []:
+              if not isinstance(pr, dict) or not is_reviewable_pr(pr) or not is_after_review_since(pr, cutoff):
+                  continue
+              number = int(pr.get("number", 0) or 0)
+              sha = str(((pr.get("head") or {}).get("sha") or "")).strip()
+              if not number or not sha:
+                  continue
+              checks = request_json(
+                  api_url(f"/repos/{repo}/commits/{sha}/check-runs?per_page=100"),
+                  token, timeout=30,
+              )
+              if github_actions_check_summary(checks.get("check_runs", []))["state"] != "success":
+                  continue
+              comments = request_json(api_url(f"/repos/{repo}/issues/{number}/comments?per_page=100"), token)
+              if isinstance(comments, list) and has_review_marker(comments, sha):
+                  continue
+              print(f"Eligible PR #{number} at {sha}")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("has_candidate=true\\n")
+              raise SystemExit(0)
+          print("No eligible unreviewed PR; skipping local model startup.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("has_candidate=false\\n")
+          PY
+
+      - name: Restore cached local Qwen model
+        if: steps.queue.outputs.has_candidate == 'true' || github.event_name == 'push'
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ollama/models
+          key: ollama-qwen2.5-coder-3b-v1
+
+      - name: Install Ollama and load Qwen locally
+        if: steps.queue.outputs.has_candidate == 'true' || github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          mkdir -p /home/runner/.ollama/models
+          if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 < /dev/null &
+          fi
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen2.5-coder:3b
+          ollama list
+
+      - name: Verify actual local Qwen inference and JSON contract
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=services/autonomous-agent python - <<'PY'
+          from worker import ollama_chat_completion, extract_agent_json, validate_reviewer_output
+          answer, usage = ollama_chat_completion(
+              "http://127.0.0.1:11434",
+              "qwen2.5-coder:3b",
+              "You are a senior code reviewer. Return JSON only with verdict, summary, findings.",
+              "Review this harmless change: rename variable x to count. Return verdict approve, a short summary, and an empty findings array.",
+              max_tokens=500,
+          )
+          review = extract_agent_json(answer)
+          validate_reviewer_output(review)
+          print("Local Qwen inference passed; provider=ollama; model=qwen2.5-coder:3b")
+          print(f"Token usage: {usage}")
+          PY
+
+      - name: Run independent PR reviewer with local Qwen
+        if: steps.queue.outputs.has_candidate == 'true'
+        run: python services/autonomous-agent/worker.py
