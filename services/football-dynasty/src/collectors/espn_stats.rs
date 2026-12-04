@@ -260,6 +260,14 @@ mod tests {
         assert!(!men.contains_key(&card_key("Ronaldo")));assert!(women.contains_key(&card_key("Aitana Bonmati")));
         assert!(!women.contains_key(&card_key("Marta")));
     }
+    #[test] fn duplicate_name_in_other_category_blocks_unverified_women_card() {
+        let mixed=vec![card("male","Marta","player"),card("woman","Marta","woman")];
+        let none=HashSet::new();
+        assert!(active_cards_by_key(&mixed,&none).is_empty());
+        let women=mixed.iter().filter(|row|row.category.as_deref()==Some("woman")).cloned().collect::<Vec<_>>();
+        let eligible=active_cards_by_key(&women,&none);
+        assert!(eligible.contains_key(&card_key("Marta")));
+    }
     #[test] fn scoreboard_rejects_malformed_http_200() {
         assert!(scoreboard_is_valid(&json!({"events":[]})));
         assert!(!scoreboard_is_valid(&json!({"foo":[]})));
