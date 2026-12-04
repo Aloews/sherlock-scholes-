@@ -37,7 +37,8 @@ const SEED_CLUBS: &[&str] = &[
     "zenit", "chelsea", "barcelona", "milan", "bayern",
     "psg", "inter-miami", "santos", "al-nassr",
 ];
-const RETRY_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
+const SOURCE_RETRY_CODES: [u16; 5] = [429, 500, 502, 503, 504];
+const REST_RETRY_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
 
 fn error(message: impl Into<String>) -> AnyError {
     Box::new(io::Error::other(message.into()))
@@ -53,8 +54,8 @@ fn value_float(value: &Value, key: &str) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn retryable(status: StatusCode) -> bool {
-    RETRY_CODES.contains(&status.as_u16())
+fn retryable_rest(status: StatusCode) -> bool {
+    REST_RETRY_CODES.contains(&status.as_u16())
 }
 
 pub struct Fetcher {
@@ -104,7 +105,7 @@ impl Fetcher {
         }
         for attempt in 0..MAX_RETRIES {
             self.wait_between_requests().await;
-            match self.client.get(url).send().await {
+            match self.client.get(url).timeout(Duration::from_secs(40)).send().await {
                 Ok(response) => {
                     self.count += 1;
                     let status = response.status();
@@ -114,13 +115,13 @@ impl Fetcher {
                     if status.is_success() {
                         return response.text().await.map(Some).map_err(|e| e.to_string());
                     }
-                    if retryable(status) && attempt + 1 < MAX_RETRIES {
+                    if SOURCE_RETRY_CODES.contains(&status.as_u16()) && attempt + 1 < MAX_RETRIES {
                         let wait = 2_u64.pow((attempt + 1) as u32);
                         eprintln!("   sports.ru HTTP {status} — retry in {wait}s");
                         sleep(Duration::from_secs(wait)).await;
                         continue;
                     }
-                    if retryable(status) {
+                    if SOURCE_RETRY_CODES.contains(&status.as_u16()) {
                         eprintln!("   sports.ru HTTP {status}: retry limit reached for {url}");
                     }
                     return Ok(None);
@@ -210,7 +211,7 @@ impl Db {
 
     async fn get_json(&self, url: &Url, label: &str) -> AnyResult<Vec<Value>> {
         for attempt in 0..3 {
-            match self.client.get(url.clone()).send().await {
+            match self.client.get(url.clone()).timeout(Duration::from_secs(60)).send().await {
                 Ok(response) => {
                     let status = response.status();
                     if status.is_success() {
@@ -218,7 +219,7 @@ impl Db {
                             error(format!("{label}: invalid JSON response: {e}"))
                         });
                     }
-                    if retryable(status) && attempt < 2 {
+                    if retryable_rest(status) && attempt < 2 {
                         let wait = 2_u64.pow((attempt + 1) as u32);
                         eprintln!("   {label} select: HTTP {status} — retry in {wait}s");
                         sleep(Duration::from_secs(wait)).await;
@@ -294,7 +295,7 @@ impl Db {
                 .await
             {
                 Ok(response) if response.status().is_success() => return Ok(()),
-                Ok(response) if retryable(response.status()) && attempt < 2 => {
+                Ok(response) if retryable_rest(response.status()) && attempt < 2 => {
                     let wait = 2_u64.pow((attempt + 1) as u32);
                     eprintln!("   {table} upsert: HTTP {} — retry in {wait}s", response.status());
                     sleep(Duration::from_secs(wait)).await;
@@ -338,6 +339,7 @@ impl Db {
             url.query_pairs_mut().append_pair(column, &format!("in.({inside})"));
             let response = self.client.delete(url)
                 .header("Prefer", "return=minimal")
+                .timeout(Duration::from_secs(60))
                 .send().await?;
             if !response.status().is_success() {
                 let status = response.status();
