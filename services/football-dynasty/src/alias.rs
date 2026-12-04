@@ -122,10 +122,9 @@ fn map_alias_lobby_error(error: sqlx::Error) -> ApiError {
         Some("INVALID_ROOM_MODE") => ApiError::bad_request("invalid_room_mode"),
         Some("INVALID_ROOM_CODE") => ApiError::bad_request("invalid_room_code"),
         Some("INVALID_ROOM_TEAM") => ApiError::bad_request("invalid_room_team"),
-        Some("TELEGRAM_PLAYER_NOT_FOUND") => ApiError::new(
-            StatusCode::CONFLICT,
-            "telegram_player_not_found",
-        ),
+        Some("TELEGRAM_PLAYER_NOT_FOUND") => {
+            ApiError::new(StatusCode::CONFLICT, "telegram_player_not_found")
+        }
         _ => ApiError::from(error),
     }
 }
@@ -144,10 +143,8 @@ async fn alias_create_room(
 
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let room = sqlx::query_scalar::<_, Value>(
-        "SELECT public.alias_create_room($1, $2)",
-    )
-    .bind(&request.mode)
+    let room = sqlx::query_scalar::<_, Value>("SELECT public.alias_create_room($1, $2)")
+        .bind(&request.mode)
     .bind(request.settings)
     .fetch_one(&mut *tx)
     .await
@@ -172,10 +169,8 @@ async fn alias_join_room(
 
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let room = sqlx::query_scalar::<_, Value>(
-        "SELECT public.alias_join_room($1)",
-    )
-    .bind(code)
+    let room = sqlx::query_scalar::<_, Value>("SELECT public.alias_join_room($1)")
+        .bind(code)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_alias_lobby_error)?;
@@ -190,10 +185,8 @@ async fn alias_leave_room(
 ) -> Result<Json<bool>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let left = sqlx::query_scalar::<_, bool>(
-        "SELECT public.alias_leave_room($1)",
-    )
-    .bind(room_id)
+    let left = sqlx::query_scalar::<_, bool>("SELECT public.alias_leave_room($1)")
+        .bind(room_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(map_alias_lobby_error)?;
@@ -209,10 +202,8 @@ async fn alias_assign_room_team(
 ) -> Result<Json<bool>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let assigned = sqlx::query_scalar::<_, bool>(
-        "SELECT public.alias_assign_room_team($1, $2)",
-    )
-    .bind(room_player_id)
+    let assigned = sqlx::query_scalar::<_, bool>("SELECT public.alias_assign_room_team($1, $2)")
+        .bind(room_player_id)
     .bind(request.team_id)
     .fetch_one(&mut *tx)
     .await
@@ -232,10 +223,9 @@ async fn alias_set_room_deck_filter(
     }
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let settings = sqlx::query_scalar::<_, Value>(
-        "SELECT public.alias_set_room_deck_filter($1, $2)",
-    )
-    .bind(room_id)
+    let settings =
+        sqlx::query_scalar::<_, Value>("SELECT public.alias_set_room_deck_filter($1, $2)")
+            .bind(room_id)
     .bind(request.filter)
     .fetch_one(&mut *tx)
     .await
