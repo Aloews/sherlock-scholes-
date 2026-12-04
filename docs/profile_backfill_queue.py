@@ -14,6 +14,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# One source-wide circuit breaker per worker run. Once Transfermarkt has
+# explicitly returned 403/429 or a bot challenge, don't send the next 99 jobs
+# back into the same blocked edge. Continue with the independent Soccer Wiki
+# fallback and let the persistent queue retry Transfermarkt in a later run.
+TRANSFERMARKT_BLOCKED_THIS_RUN = False
+
+
+def transfermarkt_source_blocked(output):
+    folded = str(output or "").casefold()
+    return bool(re.search(
+        r"blocked_http|transient_rate_limited|"
+        r"(?:http|status)[ =:_-]*(?:403|429)|"
+        r"\b(?:403|429)\b|access_denied|rate_limited|robot_check|human_verification",
+        folded,
+    ))
+
 
 def usable_photo(url):
     if not url:
@@ -386,14 +402,28 @@ def run_collector(job):
         return output, result.returncode
 
     if task == "photo_tm":
+        global TRANSFERMARKT_BLOCKED_THIS_RUN
         # Wikidata is handled by photo_qid. Re-running it for every Transfermarkt
-        # job multiplied source requests and repeated the same card through fallback loops.
-        command = [sys.executable, "docs/cards_photo_transfermarkt.py",
-                   "--only", str(job["transfermarkt_id"])]
-        result = subprocess.run(command, cwd=ROOT, env=dict(os.environ, APPLY="1"),
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=360)
-        tm_output = result.stdout[-12000:]
-        if result.returncode == 0 and (
+        # job multiplied source requests. A 403/429 is source-wide evidence, so
+        # open a per-run circuit and use Soccer Wiki directly for remaining jobs.
+        if TRANSFERMARKT_BLOCKED_THIS_RUN:
+            tm_output = (
+                "Transfermarkt skipped: source circuit open after a previous "
+                "HTTP 403/429 or bot challenge in this worker run."
+            )
+            tm_exit = 1
+        else:
+            command = [sys.executable, "docs/cards_photo_transfermarkt.py",
+                       "--only", str(job["transfermarkt_id"])]
+            result = subprocess.run(command, cwd=ROOT, env=dict(os.environ, APPLY="1"),
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=360)
+            tm_output = result.stdout[-12000:]
+            tm_exit = result.returncode
+            if transfermarkt_source_blocked(tm_output):
+                TRANSFERMARKT_BLOCKED_THIS_RUN = True
+                tm_output += "\nTransfermarkt source circuit opened; no more TM requests this run."
+
+        if tm_exit == 0 and (
             re.search(r"portraits found\s*:\s*[1-9]\d*", tm_output.casefold())
             or re.search(r"портретов найдено\s*:\s*[1-9]\d*", tm_output.casefold())
         ):
@@ -405,8 +435,13 @@ def run_collector(job):
         if ("Источник: Soccer Wiki" in sw_output
                 or "Карточка уже содержит доступное фото" in sw_output):
             return combined, 0
-        if result.returncode != 0:
-            return combined, result.returncode
+        # When Transfermarkt is blocked, a negative Soccer Wiki result does not
+        # prove that no portrait exists. Preserve the job as retryable/no-data
+        # is forbidden until both sources were actually queried.
+        if TRANSFERMARKT_BLOCKED_THIS_RUN:
+            return combined, 1
+        if tm_exit != 0:
+            return combined, tm_exit
         if sw_exit != 0:
             return combined, sw_exit
         tm_zero = bool(re.search(
