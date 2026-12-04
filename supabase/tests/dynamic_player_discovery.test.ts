@@ -233,6 +233,34 @@ Deno.test("club resolver rejects non-football entities with similar names", () =
 });
 
 
+Deno.test("explicit season year, season notation and year ranges are parsed generically", () => {
+  const exact = parseDiscoveryIntent("Best French forwards 2009");
+  if (exact?.country?.code !== "FR" || exact.position !== "forward" ||
+      exact.era?.start !== 2009 || exact.era.end !== 2009) {
+    throw new Error("country/position/exact-season intent missing");
+  }
+  const range = parseDiscoveryIntent("Best German forwards 2008-2010");
+  if (range?.country?.code !== "DE" || range.position !== "forward" ||
+      range.era?.start !== 2008 || range.era.end !== 2010) {
+    throw new Error("year-range intent missing");
+  }
+  const season = parseDiscoveryIntent("Best Spanish strikers 2009/10");
+  if (season?.country?.code !== "ES" || season.position !== "forward" ||
+      season.era?.start !== 2009 || season.era.end !== 2009) {
+    throw new Error("football-season notation missing");
+  }
+});
+
+Deno.test("decades remain supported and birth years are not mistaken for performance seasons", () => {
+  const decade = parseDiscoveryIntent("Best forwards from Brazil in the 2000s");
+  if (decade?.country?.code !== "BR" || decade.position !== "forward" ||
+      decade.era?.start !== 2000 || decade.era.end !== 2009) {
+    throw new Error("decade intent regressed");
+  }
+  const birthYear = parseDiscoveryIntent("Footballers born in 2009");
+  if (birthYear?.era !== null) throw new Error("birth year was parsed as a performance season");
+});
+
 Deno.test("Russian decade notation constrains Real Madrid legends to the 2000s", () => {
   const intent = parseDiscoveryIntent("Легенды Реала «2000-х»");
   if (!intent || intent.clubQuery !== "Real Madrid CF" ||
