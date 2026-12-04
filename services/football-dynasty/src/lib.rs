@@ -23,6 +23,7 @@ macro_rules! fd_query_scalar {
     };
 }
 
+pub mod alias;
 pub mod api;
 pub mod auth;
 pub mod config;
