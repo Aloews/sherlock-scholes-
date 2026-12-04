@@ -116,7 +116,7 @@ begin
     raise exception 'season goals ranking did not return the expected leading canonical card';
   end if;
   select count(*) into v_count
-    from public.rank_player_season_performance(2009,2009,'FR','forward',null,false,100);
+    from public.rank_player_season_performance(2009,2009,array['FR'],'forward',null,false,100);
   if v_count <> 3 then raise exception 'country/position constraints leaked unrelated cards'; end if;
 end $$;
 
