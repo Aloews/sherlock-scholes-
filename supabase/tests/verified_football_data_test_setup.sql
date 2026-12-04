@@ -19,7 +19,7 @@ create table public.football_club (
   name_en text,
   country text
 );
-insert into public.football_club values ('club-1','Клуб 1','Club 1','England');
+insert into public.football_club values ('club-1','Клуб 1','Club 1','Англия');
 
 create table public.cards (
   id uuid primary key,
