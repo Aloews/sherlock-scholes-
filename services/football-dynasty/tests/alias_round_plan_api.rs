@@ -165,6 +165,24 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
     .expect("non-host roster lock");
     assert!(!other_room_lock);
 
+    let caller_member_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_member($1)",
+    )
+    .bind(room_a)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("caller membership lock");
+    assert!(caller_member_lock);
+
+    let hidden_member_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_member($1)",
+    )
+    .bind(room_b)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("non-member lock");
+    assert!(!hidden_member_lock);
+
     let visible_roster: Vec<i64> = sqlx::query_scalar(
         "SELECT player_id FROM public.room_players WHERE room_id = $1 ORDER BY player_id",
     )
@@ -186,6 +204,15 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
     .await
     .expect("second host roster lock");
     assert!(second_host_lock);
+
+    let second_member_lock: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_member($1)",
+    )
+    .bind(room_b)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("second member lock");
+    assert!(second_member_lock);
 
     let other_identity_rooms: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.rooms WHERE id IN ($1, $2) ORDER BY id",
@@ -288,6 +315,11 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("explainer membership");
 
     let pause_uri = format!("/api/v1/alias/rounds/{round_id}/pause");
     let resume_uri = format!("/api/v1/alias/rounds/{round_id}/resume");
