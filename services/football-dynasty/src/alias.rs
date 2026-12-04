@@ -35,6 +35,10 @@ pub fn routes() -> Router<AppState> {
             post(alias_set_room_deck_filter).layer(DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
+            "/api/v1/alias/rooms/{room_id}/reconcile-finished",
+            post(alias_reconcile_finished_room),
+        )
+        .route(
             "/api/v1/alias/room-players/{room_player_id}/team",
             post(alias_assign_room_team),
         )
@@ -232,6 +236,72 @@ async fn alias_set_room_deck_filter(
             .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(settings))
+}
+
+async fn alias_reconcile_finished_room(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(room_id): Path<Uuid>,
+) -> Result<Json<bool>, ApiError> {
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+
+    let status: String = sqlx::query_scalar(
+        "SELECT status
+           FROM public.rooms
+          WHERE id = $1
+          FOR UPDATE",
+    )
+    .bind(room_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+
+    let member_locked: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_member($1)",
+    )
+    .bind(room_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !member_locked {
+        return Err(ApiError::not_found());
+    }
+
+    if status == "finished" {
+        tx.commit().await?;
+        return Ok(Json(true));
+    }
+    if status != "playing" {
+        return Err(ApiError::conflict("alias_room_not_playing"));
+    }
+
+    let (round_count, unfinished_count): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),
+                count(*) FILTER (WHERE status <> 'completed')
+           FROM public.rounds
+          WHERE room_id = $1",
+    )
+    .bind(room_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    if round_count == 0 || unfinished_count > 0 {
+        return Err(ApiError::conflict("alias_rounds_not_complete"));
+    }
+
+    sqlx::query(
+        "UPDATE public.rooms
+            SET status = 'finished',
+                ended_at = COALESCE(ended_at, now())
+          WHERE id = $1
+            AND status = 'playing'",
+    )
+    .bind(room_id)
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
+    Ok(Json(true))
 }
 
 #[derive(Debug, Deserialize)]
