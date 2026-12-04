@@ -1,4 +1,4 @@
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use chrono::NaiveDate;
 use regex::Regex;
@@ -354,7 +354,7 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
     let details_regex = re(r#"(?s)item-details">(.*?)</div>"#, &DETAILS);
     let date_regex = re(r"(\d{2}\.\d{2}\.\d{4})", &DATE);
     let heading_regex = re(
-        r#"item-heading">(.*?)(?:<div class="b-tag-player-stats__table-score">(.*?)</div>)?\s*</div>"#,
+        r#"(?s)item-heading">(.*?)(?:<div class="b-tag-player-stats__table-score">(.*?)</div>)?\s*</div>"#,
         &HEADING,
     );
     let score_regex = re(r"(\d+)\s*:\s*(\d+)", &SCORE);
@@ -432,7 +432,7 @@ fn card_total(cell_html: &str, kind: &str) -> i64 {
 pub fn parse_totals(html: &str) -> Option<StatTotals> {
     static BLOCK: OnceLock<Regex> = OnceLock::new();
     static CELL: OnceLock<Regex> = OnceLock::new();
-    let block = re(r#"table-sum">(.*?)</div>\s*<ul"#, &BLOCK)
+    let block = re(r#"(?s)table-sum">(.*?)</div>\s*<ul"#, &BLOCK)
         .captures(html)
         .and_then(|capture| capture.get(1))?;
     let cells = re(
