@@ -662,7 +662,7 @@ async fn resolve_slugs(
                 }));
             }
 
-            if tried % 200 == 0 {
+            if tried.is_multiple_of(200) {
                 if !dry_run {
                     db.upsert("sports_ru_no_slug", &failed, "card_id").await?;
                     failed.clear();
@@ -939,7 +939,7 @@ mod tests {
 
     #[test]
     fn match_card_uses_exact_first_then_the_existing_088_threshold() {
-        let cards = vec![
+        let cards = [
             card("exact", "Эрлинг Холанд", 90.0, 0.0, None),
             card("other", "Лионель Месси", 100.0, 0.0, None),
         ];
