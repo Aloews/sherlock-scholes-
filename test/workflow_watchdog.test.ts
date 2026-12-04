@@ -159,8 +159,11 @@ describe('сторож у прогонов по расписанию', () => {
     // Push/PR checks are validation only; candidate snapshots are refreshed
     // only after an upstream scheduled/manual production data collection.
     expect(candidates!.src).not.toMatch(/^\s{2}push:/m);
-    expect(candidates!.src).toContain('github.run_id');
     expect(candidates!.src).toMatch(/workflow_run:/);
+    // PR validation uses its own group and may cancel only an older PR run;
+    // it must never cancel an active scheduled/manual production refresh.
+    expect(candidates!.src).toContain("format('pr-{0}', github.event.pull_request.number)");
+    expect(candidates!.src).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     expect(candidates!.src).toContain("github.event.workflow_run.event == 'schedule'");
     expect(candidates!.src).toContain("github.event.workflow_run.event == 'workflow_dispatch'");
     expect(candidates!.src).toContain('"player-profile-data", "player-market-value-refresh", "espn-results-refresh", "player-stats"');
