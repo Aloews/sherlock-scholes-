@@ -129,4 +129,64 @@ BEGIN
 END
 $$;
 
+-- The Sports.ru squad source currently repeats the same 176 club slugs across
+-- thousands of player rows. Verify that MATERIALIZED unique-slug resolution
+-- calls the resolver once per distinct slug, not once per player.
+CREATE TEMP SEQUENCE resolver_calls;
+CREATE OR REPLACE FUNCTION pg_temp.count_slug_resolution(p_slug text)
+RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+AS $$
+BEGIN
+  PERFORM nextval('pg_temp.resolver_calls');
+  RETURN p_slug;
+END;
+$$;
+
+CREATE TEMP TABLE sports_ru_candidates_test (
+  player_id integer PRIMARY KEY,
+  club_slug text
+);
+
+INSERT INTO sports_ru_candidates_test
+SELECT n,
+       CASE
+         WHEN n % 10 = 0 THEN NULL
+         WHEN n % 3 = 0 THEN 'club-a'
+         ELSE 'club-b'
+       END
+  FROM generate_series(1, 100) AS n;
+
+DO $$
+DECLARE
+  v_resolved_rows integer;
+  v_calls bigint;
+BEGIN
+  WITH slug_keys AS MATERIALIZED (
+    SELECT candidates.club_slug,
+           pg_temp.count_slug_resolution(candidates.club_slug) AS club_key
+      FROM (
+        SELECT DISTINCT club_slug
+          FROM sports_ru_candidates_test
+         WHERE club_slug IS NOT NULL
+      ) candidates
+  ),
+  mapped AS (
+    SELECT p.player_id, k.club_key
+      FROM sports_ru_candidates_test p
+      JOIN slug_keys k ON k.club_slug = p.club_slug
+  )
+  SELECT count(*) INTO v_resolved_rows FROM mapped;
+
+  SELECT last_value INTO v_calls FROM pg_temp.resolver_calls;
+  IF v_calls <> 2 THEN
+    RAISE EXCEPTION 'expected resolver to run once for each of 2 unique slugs; calls=%', v_calls;
+  END IF;
+  IF v_resolved_rows <> 90 THEN
+    RAISE EXCEPTION 'slug mapping lost or duplicated player rows; expected 90, got %', v_resolved_rows;
+  END IF;
+END
+$$;
+
 ROLLBACK;
