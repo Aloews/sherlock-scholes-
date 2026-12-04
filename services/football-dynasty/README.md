@@ -47,8 +47,15 @@ All Alias mutation routes require signed Telegram Mini App `initData` in `x-tg-i
 - `POST /api/v1/alias/cards/{round_card_id}/decision` — record the explainer's correct/skipped decision with a server timestamp.
 - `POST /api/v1/alias/rounds/{round_id}/end` — atomically close the round, persist its score, and choose the next round or game end.
 - `POST /api/v1/alias/rounds/{round_id}/pause` and `/resume` — apply the bounded explainer voice-loss pause.
+- `POST /api/v1/alias/rooms` and `/rooms/join` — create a team/1v1 lobby or join by invitation code.
+- `POST /api/v1/alias/rooms/{room_id}/leave` — remove the authenticated member and finish the room if it becomes empty.
+- `POST /api/v1/alias/room-players/{room_player_id}/team` — assign only the caller's own lobby membership to a team in that room.
+- `POST /api/v1/alias/rooms/{room_id}/deck-filter` — save the host's shared deck filter; per-device language is not persisted in room settings.
+- `POST /api/v1/alias/rooms/{room_id}/reconcile-finished` — idempotently repair a lost finalization response, but only when every stored round is completed.
 
-The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Round creation, card dealing, card decisions, round completion, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
+The API switches each mutation transaction to the non-login `fd_runtime` database role and sets the Telegram identity from verified `initData`. The role has column-scoped game-lifecycle writes and no direct UPDATE/DELETE access to lobby membership tables. Browser roles retain SELECT for room state and realtime but lose direct lobby DML and the legacy RPCs that accepted a client-supplied player ID.
+  
+The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Lobby writes, round creation, card dealing, card decisions, round completion, recovery, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
 
 The `sherlock-core` crate owns pure game-domain rules (round planning, round lifecycle, deck filters, and clock logic). The API owns authenticated I/O and transactions; the React client is an adapter and does not duplicate production lifecycle decisions.
 ## API v1
