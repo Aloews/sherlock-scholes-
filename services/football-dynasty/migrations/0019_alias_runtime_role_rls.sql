@@ -310,6 +310,7 @@ BEGIN
       -- until the match is over; the caller can retry from the waiting lobby.
       IF v_room.mode = '1v1'
          AND v_team_id IS NOT NULL
+         AND v_room.status <> 'finished'
          AND EXISTS (
            SELECT 1
              FROM public.rounds
