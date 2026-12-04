@@ -120,6 +120,7 @@ fn map_alias_lobby_error(error: sqlx::Error) -> ApiError {
             ApiError::new(StatusCode::NOT_FOUND, "ROOM_NOT_FOUND_OR_STARTED")
         }
         Some("ROOM_FULL_1V1") => ApiError::conflict("ROOM_FULL_1V1"),
+        Some("ROOM_ALREADY_STARTED") => ApiError::conflict("room_already_started"),
         Some("ONLY_HOST_MAY_SET_DECK") => {
             ApiError::new(StatusCode::FORBIDDEN, "only_host_may_set_deck")
         }
