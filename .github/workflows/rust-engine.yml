@@ -108,7 +108,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Commit rustfmt normalization to the integration branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/alias-rust-api-mainline-20261204'
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/feat/alias-rust-api-mainline-20261204') ||
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           github.event.pull_request.head.ref == 'feat/alias-rust-api-mainline-20261204')
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -119,7 +123,8 @@ jobs:
             exit 0
           fi
           git commit -m "style(collectors): rustfmt Sports.ru Rust modules"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          branch="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          git push origin "HEAD:${branch}"
       - name: Check new Alias Rust module formatting
         run: rustfmt --edition 2024 --check src/alias.rs
       - name: Run Clippy with warnings denied
