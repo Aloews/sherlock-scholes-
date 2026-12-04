@@ -8,6 +8,7 @@ on:
       - 'football_scraper/women_stats_backfill.py'
       - 'football_scraper/tests/test_espn_stats.py'
       - 'football_scraper/tests/test_women_stats_backfill.py'
+      - 'services/football-dynasty/**'
       - 'docs/award_candidates_build.py'
       - 'docs/test_award_candidates_build.py'
   schedule:
@@ -23,6 +24,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -36,6 +39,8 @@ jobs:
           python3 tests/test_espn_stats.py
           python3 tests/test_women_stats_backfill.py
           python3 -m py_compile espn_stats.py women_stats_backfill.py
+      - name: Test Rust ESPN collector
+        run: cargo test --manifest-path services/football-dynasty/Cargo.toml collectors::espn_stats
       - name: Test award candidate builder
         run: |
           python docs/test_award_candidates_build.py
@@ -54,6 +59,8 @@ jobs:
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
