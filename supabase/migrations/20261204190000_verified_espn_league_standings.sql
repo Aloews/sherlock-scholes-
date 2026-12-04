@@ -513,10 +513,14 @@ as $function$
      and (not p_women or c.tags @> array['women']::text[])
      and case coalesce(p_position, '')
        when '' then true
-       when 'forward' then lower(coalesce(c.position_ru, '')) ~ 'напада|форвард|forward|striker|winger'
-       when 'defender' then lower(coalesce(c.position_ru, '')) ~ 'защит|defend|back'
-       when 'midfielder' then lower(coalesce(c.position_ru, '')) ~ 'полузащит|опорник|midfield'
-       when 'goalkeeper' then lower(coalesce(c.position_ru, '')) ~ 'вратар|голкипер|goalkeeper|keeper'
+       when 'forward' then c.tags @> array['forward']::text[]
+         or lower(coalesce(c.position_ru, '')) ~ 'напада|форвард|forward|striker|winger'
+       when 'defender' then c.tags @> array['defender']::text[]
+         or lower(coalesce(c.position_ru, '')) ~ 'защит|defend|back'
+       when 'midfielder' then c.tags @> array['midfielder']::text[]
+         or lower(coalesce(c.position_ru, '')) ~ 'полузащит|опорник|midfield'
+       when 'goalkeeper' then c.tags @> array['goalkeeper']::text[]
+         or lower(coalesce(c.position_ru, '')) ~ 'вратар|голкипер|goalkeeper|keeper'
        else false
      end
    group by c.id, c.name, c.name_en, c.photo_url, c.country, c.position_ru, c.fame
