@@ -3,7 +3,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
-use reqwest::{Client, StatusCode as UpstreamStatus};
+use reqwest::Client;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::{FromRow, types::Json as SqlJson};
@@ -32,7 +32,6 @@ const PLAYED_STATUSES: &[&str] = &[
 struct League {
     sport_key: String,
     espn_slug: String,
-    matches: i32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -215,7 +214,7 @@ async fn collect_leagues(state: &AppState) -> Result<Vec<League>, ()> {
         })?;
     let leagues = crate::fd_query_as!(
         League,
-        "SELECT sport_key, espn_slug, matches FROM public.espn_leagues_in_play()"
+        "SELECT sport_key, espn_slug FROM public.espn_leagues_in_play()"
     )
     .fetch_all(&mut *tx)
     .await
