@@ -134,3 +134,65 @@ AS $$
     ELSE NULL
   END;
 $$;
+
+-- Mirror the permissive browser ACL/RLS that exists in Production before
+-- the Rust cutover. The 0019 migration and alias_runtime_role.test.sql must
+-- prove that these direct writes are actually revoked, while reads survive.
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.rooms TO anon, authenticated;
+GRANT SELECT, INSERT, DELETE ON public.teams TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.room_players TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.rounds TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.round_cards TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.scores TO anon, authenticated;
+
+ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.room_players ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rounds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.round_cards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.scores ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY rooms_public_select ON public.rooms
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY rooms_public_insert ON public.rooms
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY rooms_public_update ON public.rooms
+  FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+
+CREATE POLICY teams_public_select ON public.teams
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY teams_public_insert ON public.teams
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY teams_public_delete ON public.teams
+  FOR DELETE TO anon, authenticated USING (true);
+
+CREATE POLICY room_players_public_select ON public.room_players
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY room_players_public_insert ON public.room_players
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY room_players_public_update ON public.room_players
+  FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+CREATE POLICY room_players_public_delete ON public.room_players
+  FOR DELETE TO anon, authenticated USING (true);
+
+CREATE POLICY rounds_public_select ON public.rounds
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY rounds_public_insert ON public.rounds
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY rounds_public_update ON public.rounds
+  FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+
+CREATE POLICY round_cards_public_select ON public.round_cards
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY round_cards_public_insert ON public.round_cards
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY round_cards_public_update ON public.round_cards
+  FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
+
+CREATE POLICY scores_public_select ON public.scores
+  FOR SELECT TO anon, authenticated USING (true);
+CREATE POLICY scores_public_insert ON public.scores
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+CREATE POLICY scores_public_update ON public.scores
+  FOR UPDATE TO anon, authenticated USING (true) WITH CHECK (true);
