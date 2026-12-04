@@ -595,6 +595,23 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS alias_runtime_room_players_select ON public.room_players';
   EXECUTE 'CREATE POLICY alias_runtime_room_players_select ON public.room_players FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
 
+  -- Round lifecycle, dealt cards and score writes are server-authoritative too.
+  -- Existing permissive browser policies must not survive the Rust cutover.
+  EXECUTE 'DROP POLICY IF EXISTS rounds_public_insert ON public.rounds';
+  EXECUTE 'DROP POLICY IF EXISTS rounds_public_update ON public.rounds';
+  EXECUTE 'DROP POLICY IF EXISTS rounds_public_delete ON public.rounds';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.rounds FROM anon, authenticated';
+
+  EXECUTE 'DROP POLICY IF EXISTS round_cards_public_insert ON public.round_cards';
+  EXECUTE 'DROP POLICY IF EXISTS round_cards_public_update ON public.round_cards';
+  EXECUTE 'DROP POLICY IF EXISTS round_cards_public_delete ON public.round_cards';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.round_cards FROM anon, authenticated';
+
+  EXECUTE 'DROP POLICY IF EXISTS scores_public_insert ON public.scores';
+  EXECUTE 'DROP POLICY IF EXISTS scores_public_update ON public.scores';
+  EXECUTE 'DROP POLICY IF EXISTS scores_public_delete ON public.scores';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.scores FROM anon, authenticated';
+
   EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rounds_select ON public.rounds';
   EXECUTE 'CREATE POLICY alias_runtime_rounds_select ON public.rounds FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
   EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rounds_insert ON public.rounds';
