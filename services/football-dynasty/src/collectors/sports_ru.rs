@@ -210,6 +210,14 @@ fn folded_tokens(name: &str) -> Vec<String> {
         .replace('ß', "ss")
         .replace('ẞ', "ss")
         .replace('ς', "σ")
+        .replace('ſ', "s")
+        .replace('ﬀ', "ff")
+        .replace('ﬁ', "fi")
+        .replace('ﬂ', "fl")
+        .replace('ﬃ', "ffi")
+        .replace('ﬄ', "ffl")
+        .replace('ﬅ', "st")
+        .replace('ﬆ', "st")
         .replace('ё', "е");
     let mut tokens = Vec::new();
     let mut current = String::new();
@@ -302,13 +310,34 @@ pub fn similarity(a: &str, b: &str) -> f64 {
         return 1.0;
     }
     let denominator = left.len() + right.len();
-    let upper = 2 * left.len().min(right.len());
+    let real_quick = 2 * left.len().min(right.len());
     if denominator == 0 {
         return 1.0;
     }
-    let upper_ratio = upper as f64 / denominator as f64;
-    if upper_ratio < 0.80 {
-        return upper_ratio;
+    let real_quick_ratio = real_quick as f64 / denominator as f64;
+    // Match difflib.SequenceMatcher: this is a cheap upper bound, not an
+    // approximation of the final score.
+    if real_quick_ratio < 0.85 {
+        return real_quick_ratio;
+    }
+
+    let mut counts = HashMap::<char, usize>::new();
+    for ch in &right {
+        *counts.entry(*ch).or_default() += 1;
+    }
+    let mut available = counts;
+    let mut quick_matches = 0_usize;
+    for ch in &left {
+        if let Some(count) = available.get_mut(ch) {
+            if *count > 0 {
+                *count -= 1;
+                quick_matches += 1;
+            }
+        }
+    }
+    let quick_ratio = (2 * quick_matches) as f64 / denominator as f64;
+    if quick_ratio < 0.85 {
+        return quick_ratio;
     }
     (2 * matching_chars(&left, &right)) as f64 / denominator as f64
 }
