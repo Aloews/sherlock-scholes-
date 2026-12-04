@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant, sleep};
 
 use super::sports_ru::{
-    MatchRow, canonical_key, fold_latin, parse_club_slugs, parse_match_rows,
-    parse_person_names, parse_squad, parse_totals, similarity, slug_candidates,
-    totals_disagreement,
+    MatchRow, canonical_key, fold_latin, parse_club_slugs, parse_match_rows, parse_person_names,
+    parse_squad, parse_totals, similarity, slug_candidates, totals_disagreement,
 };
 
 type AnyError = Box<dyn Error + Send + Sync>;
@@ -34,8 +33,15 @@ const SLUG_VERIFY_RATIO: f64 = 0.80;
 const FIRST_PASS_CANDIDATES: usize = 2;
 const READ_ORDER_PATH: &str = "/sports_ru_read_order?select=card_id,slug,name_ru&order=checked_day.asc.nullsfirst,club_value_eur.desc,fame.desc,card_id.asc";
 const SEED_CLUBS: &[&str] = &[
-    "zenit", "chelsea", "barcelona", "milan", "bayern",
-    "psg", "inter-miami", "santos", "al-nassr",
+    "zenit",
+    "chelsea",
+    "barcelona",
+    "milan",
+    "bayern",
+    "psg",
+    "inter-miami",
+    "santos",
+    "al-nassr",
 ];
 const SOURCE_RETRY_CODES: [u16; 5] = [429, 500, 502, 503, 504];
 const REST_RETRY_CODES: [u16; 6] = [408, 429, 500, 502, 503, 504];
@@ -45,12 +51,20 @@ fn error(message: impl Into<String>) -> AnyError {
 }
 
 fn value_string(value: &Value, key: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn value_float(value: &Value, key: &str) -> f64 {
-    value.get(key)
-        .and_then(|item| item.as_f64().or_else(|| item.as_str().and_then(|s| s.parse().ok())))
+    value
+        .get(key)
+        .and_then(|item| {
+            item.as_f64()
+                .or_else(|| item.as_str().and_then(|s| s.parse().ok()))
+        })
         .unwrap_or(0.0)
 }
 
@@ -105,7 +119,13 @@ impl Fetcher {
         }
         for attempt in 0..MAX_RETRIES {
             self.wait_between_requests().await;
-            match self.client.get(url).timeout(Duration::from_secs(40)).send().await {
+            match self
+                .client
+                .get(url)
+                .timeout(Duration::from_secs(40))
+                .send()
+                .await
+            {
                 Ok(response) => {
                     self.count += 1;
                     let status = response.status();
@@ -156,7 +176,10 @@ impl Db {
             .default_headers({
                 let mut headers = reqwest::header::HeaderMap::new();
                 headers.insert("apikey", key.parse()?);
-                headers.insert(reqwest::header::AUTHORIZATION, format!("Bearer {key}").parse()?);
+                headers.insert(
+                    reqwest::header::AUTHORIZATION,
+                    format!("Bearer {key}").parse()?,
+                );
                 headers.insert(reqwest::header::CONTENT_TYPE, "application/json".parse()?);
                 headers
             })
@@ -167,7 +190,9 @@ impl Db {
 
     fn keyset_column(path: &str) -> Option<String> {
         let query = path.split_once('?')?.1;
-        let params = query.split('&').filter_map(|pair| pair.split_once('='))
+        let params = query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
             .collect::<HashMap<_, _>>();
         let order = params.get("order")?;
         if order.contains(',') || order.contains(".desc") {
@@ -211,13 +236,20 @@ impl Db {
 
     async fn get_json(&self, url: &Url, label: &str) -> AnyResult<Vec<Value>> {
         for attempt in 0..3 {
-            match self.client.get(url.clone()).timeout(Duration::from_secs(60)).send().await {
+            match self
+                .client
+                .get(url.clone())
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await
+            {
                 Ok(response) => {
                     let status = response.status();
                     if status.is_success() {
-                        return response.json::<Vec<Value>>().await.map_err(|e| {
-                            error(format!("{label}: invalid JSON response: {e}"))
-                        });
+                        return response
+                            .json::<Vec<Value>>()
+                            .await
+                            .map_err(|e| error(format!("{label}: invalid JSON response: {e}")));
                     }
                     if retryable_rest(status) && attempt < 2 {
                         let wait = 2_u64.pow((attempt + 1) as u32);
@@ -244,16 +276,24 @@ impl Db {
 
     pub async fn select(&self, path: &str, cap: Option<usize>) -> AnyResult<Vec<Value>> {
         if !path.contains("order=") {
-            return Err(error(format!("select() paginates, path must include order=: {path}")));
+            return Err(error(format!(
+                "select() paginates, path must include order=: {path}"
+            )));
         }
         let key_column = Self::keyset_column(path);
         let mut rows = Vec::new();
         let mut offset = 0_usize;
         let mut last_key: Option<String> = None;
-        let label = path.split('?').next().unwrap_or(path).trim_start_matches('/');
+        let label = path
+            .split('?')
+            .next()
+            .unwrap_or(path)
+            .trim_start_matches('/');
 
         loop {
-            let want = cap.map(|n| PAGE_ROWS.min(n.saturating_sub(rows.len()))).unwrap_or(PAGE_ROWS);
+            let want = cap
+                .map(|n| PAGE_ROWS.min(n.saturating_sub(rows.len())))
+                .unwrap_or(PAGE_ROWS);
             if want == 0 {
                 break;
             }
@@ -265,9 +305,14 @@ impl Db {
             let batch = self.get_json(&url, label).await?;
             let got = batch.len();
             if let (Some(column), Some(last_row)) = (&key_column, batch.last()) {
-                last_key = last_row.get(column).and_then(Value::as_str).map(str::to_owned);
+                last_key = last_row
+                    .get(column)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 if last_key.is_none() {
-                    return Err(error(format!("{label}: ordered cursor column {column} is missing")));
+                    return Err(error(format!(
+                        "{label}: ordered cursor column {column} is missing"
+                    )));
                 }
             }
             rows.extend(batch);
@@ -276,7 +321,9 @@ impl Db {
             }
             if key_column.is_some() {
                 if last_key.is_none() {
-                    return Err(error(format!("{label}: cannot continue keyset without cursor")));
+                    return Err(error(format!(
+                        "{label}: cannot continue keyset without cursor"
+                    )));
                 }
             } else {
                 offset += got;
@@ -286,9 +333,14 @@ impl Db {
     }
 
     async fn post_batch(&self, table: &str, conflict: &str, rows: &[Value]) -> AnyResult<()> {
-        let url = format!("{}/{table}?on_conflict={conflict}", self.root.trim_end_matches('/'));
+        let url = format!(
+            "{}/{table}?on_conflict={conflict}",
+            self.root.trim_end_matches('/')
+        );
         for attempt in 0..3 {
-            match self.client.post(&url)
+            match self
+                .client
+                .post(&url)
                 .header("Prefer", "resolution=merge-duplicates,return=minimal")
                 .json(rows)
                 .send()
@@ -297,7 +349,10 @@ impl Db {
                 Ok(response) if response.status().is_success() => return Ok(()),
                 Ok(response) if retryable_rest(response.status()) && attempt < 2 => {
                     let wait = 2_u64.pow((attempt + 1) as u32);
-                    eprintln!("   {table} upsert: HTTP {} — retry in {wait}s", response.status());
+                    eprintln!(
+                        "   {table} upsert: HTTP {} — retry in {wait}s",
+                        response.status()
+                    );
                     sleep(Duration::from_secs(wait)).await;
                 }
                 Ok(response) => {
@@ -331,20 +386,36 @@ impl Db {
         Ok(written)
     }
 
-    pub async fn delete_in(&self, table: &str, column: &str, values: &[String]) -> AnyResult<usize> {
+    pub async fn delete_in(
+        &self,
+        table: &str,
+        column: &str,
+        values: &[String],
+    ) -> AnyResult<usize> {
         let mut deleted = 0_usize;
         for chunk in values.chunks(DELETE_BATCH) {
-            let inside = chunk.iter().map(|value| format!("\"{value}\"")).collect::<Vec<_>>().join(",");
+            let inside = chunk
+                .iter()
+                .map(|value| format!("\"{value}\""))
+                .collect::<Vec<_>>()
+                .join(",");
             let mut url = Url::parse(&format!("{}/{table}", self.root.trim_end_matches('/')))?;
-            url.query_pairs_mut().append_pair(column, &format!("in.({inside})"));
-            let response = self.client.delete(url)
+            url.query_pairs_mut()
+                .append_pair(column, &format!("in.({inside})"));
+            let response = self
+                .client
+                .delete(url)
                 .header("Prefer", "return=minimal")
                 .timeout(Duration::from_secs(60))
-                .send().await?;
+                .send()
+                .await?;
             if !response.status().is_success() {
                 let status = response.status();
                 let body = response.text().await.unwrap_or_default();
-                return Err(error(format!("{table} delete HTTP {status}: {}", body.chars().take(400).collect::<String>())));
+                return Err(error(format!(
+                    "{table} delete HTTP {status}: {}",
+                    body.chars().take(400).collect::<String>()
+                )));
             }
             deleted += chunk.len();
         }
@@ -410,11 +481,19 @@ fn match_card(name: &str, cards: &[(String, Card)]) -> Option<Card> {
             best = Some(card.clone());
         }
     }
-    if best_score >= NAME_MATCH_RATIO { best } else { None }
+    if best_score >= NAME_MATCH_RATIO {
+        best
+    } else {
+        None
+    }
 }
 
 fn candidate_budget(tries: i64) -> Option<usize> {
-    if tries <= 0 { Some(FIRST_PASS_CANDIDATES) } else { None }
+    if tries <= 0 {
+        Some(FIRST_PASS_CANDIDATES)
+    } else {
+        None
+    }
 }
 
 fn guess_order(
@@ -424,7 +503,8 @@ fn guess_order(
     misses: &HashMap<String, Miss>,
     club_value: &HashMap<String, f64>,
 ) -> Vec<Card> {
-    let mut todo = cards.iter()
+    let mut todo = cards
+        .iter()
         .filter(|card| wanted.contains(&card.id) && !known.contains(&card.id))
         .cloned()
         .collect::<Vec<_>>();
@@ -435,12 +515,32 @@ fn guess_order(
         let right_tries = right_miss.map(|m| m.tries).unwrap_or(-1);
         let left_date = left_miss.map(|m| m.tried_at.as_str()).unwrap_or("");
         let right_date = right_miss.map(|m| m.tried_at.as_str()).unwrap_or("");
-        let left_value = left.club_key.as_ref().and_then(|key| club_value.get(key)).copied().unwrap_or(0.0);
-        let right_value = right.club_key.as_ref().and_then(|key| club_value.get(key)).copied().unwrap_or(0.0);
-        left_tries.cmp(&right_tries)
+        let left_value = left
+            .club_key
+            .as_ref()
+            .and_then(|key| club_value.get(key))
+            .copied()
+            .unwrap_or(0.0);
+        let right_value = right
+            .club_key
+            .as_ref()
+            .and_then(|key| club_value.get(key))
+            .copied()
+            .unwrap_or(0.0);
+        left_tries
+            .cmp(&right_tries)
             .then_with(|| left_date.cmp(right_date))
-            .then_with(|| right_value.partial_cmp(&left_value).unwrap_or(Ordering::Equal))
-            .then_with(|| right.fame.partial_cmp(&left.fame).unwrap_or(Ordering::Equal))
+            .then_with(|| {
+                right_value
+                    .partial_cmp(&left_value)
+                    .unwrap_or(Ordering::Equal)
+            })
+            .then_with(|| {
+                right
+                    .fame
+                    .partial_cmp(&left.fame)
+                    .unwrap_or(Ordering::Equal)
+            })
     });
     todo
 }
@@ -448,7 +548,10 @@ fn guess_order(
 fn resolve_page_name_score(card: &Card, names: &super::sports_ru::PersonNames) -> f64 {
     let mut score = 0.0_f64;
     if let Some(name_ru) = &names.name_ru {
-        score = score.max(similarity(&canonical_key(&card.name), &canonical_key(name_ru)));
+        score = score.max(similarity(
+            &canonical_key(&card.name),
+            &canonical_key(name_ru),
+        ));
     }
     if let Some(name_latin) = &names.name_latin {
         score = score.max(similarity(
@@ -459,14 +562,23 @@ fn resolve_page_name_score(card: &Card, names: &super::sports_ru::PersonNames) -
     score
 }
 
-async fn resolve_by_name(fetcher: &mut Fetcher, card: &Card, max_candidates: Option<usize>) -> Result<Option<String>, String> {
+async fn resolve_by_name(
+    fetcher: &mut Fetcher,
+    card: &Card,
+    max_candidates: Option<usize>,
+) -> Result<Option<String>, String> {
     if card.name_en.trim().is_empty() {
         return Ok(None);
     }
     let candidates = slug_candidates(&card.name_en);
-    for candidate in candidates.iter().take(max_candidates.unwrap_or(candidates.len())) {
+    for candidate in candidates
+        .iter()
+        .take(max_candidates.unwrap_or(candidates.len()))
+    {
         let url = format!("{BASE}/football/person/{candidate}/");
-        let Some(html) = fetcher.get(&url).await? else { continue };
+        let Some(html) = fetcher.get(&url).await? else {
+            continue;
+        };
         let names = parse_person_names(&html);
         if names.name_ru.is_none() && names.name_latin.is_none() {
             continue;
@@ -540,19 +652,36 @@ async fn resolve_slugs(
         "/cards?select=id,name,name_en,fame,market_value_eur&active=eq.true&category=eq.player&order=id",
         None,
     ).await?;
-    let cards = card_rows.iter().filter_map(Card::from_value).collect::<Vec<_>>();
-    let club_rows = db.select(
-        "/card_current_club?select=card_id,club_key&order=card_id",
-        None,
-    ).await?;
-    let club_of = club_rows.iter()
-        .filter_map(|row| row.get("card_id").and_then(Value::as_str).map(|id| {
-            (id.to_owned(), row.get("club_key").and_then(Value::as_str).map(str::to_owned))
-        }))
+    let cards = card_rows
+        .iter()
+        .filter_map(Card::from_value)
+        .collect::<Vec<_>>();
+    let club_rows = db
+        .select(
+            "/card_current_club?select=card_id,club_key&order=card_id",
+            None,
+        )
+        .await?;
+    let club_of = club_rows
+        .iter()
+        .filter_map(|row| {
+            row.get("card_id").and_then(Value::as_str).map(|id| {
+                (
+                    id.to_owned(),
+                    row.get("club_key")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                )
+            })
+        })
         .collect::<HashMap<_, _>>();
     let current_club_ids = club_of.keys().cloned().collect::<HashSet<_>>();
     let active = active_cards_by_key(&cards, &current_club_ids);
-    println!("cards in deck: {}, with a current club: {}", cards.len(), current_club_ids.len());
+    println!(
+        "cards in deck: {}, with a current club: {}",
+        cards.len(),
+        current_club_ids.len()
+    );
 
     let mut club_slugs = Vec::new();
     let mut seen_clubs = HashSet::new();
@@ -574,7 +703,9 @@ async fn resolve_slugs(
     let mut unmatched = 0_usize;
     for slug in &club_slugs {
         let url = format!("{BASE}/football/club/{slug}/team/");
-        let Some(html) = fetcher.get(&url).await.map_err(error)? else { continue };
+        let Some(html) = fetcher.get(&url).await.map_err(error)? else {
+            continue;
+        };
         for player in parse_squad(&html) {
             if let Some(card) = match_card(&player.name_ru, &active) {
                 if seen_cards.insert(card.id.clone()) {
@@ -590,25 +721,47 @@ async fn resolve_slugs(
             }
         }
     }
-    println!("from squads: {} cards, {} squad names had no card", rows.len(), unmatched);
+    println!(
+        "from squads: {} cards, {} squad names had no card",
+        rows.len(),
+        unmatched
+    );
 
     if guess {
-        let wanted = current_club_ids.difference(&seen_cards).cloned().collect::<HashSet<_>>();
-        let known_rows = db.select("/sports_ru_player?select=card_id&order=card_id", None).await?;
-        let known = known_rows.iter()
-            .filter_map(|row| row.get("card_id").and_then(Value::as_str).map(str::to_owned))
+        let wanted = current_club_ids
+            .difference(&seen_cards)
+            .cloned()
             .collect::<HashSet<_>>();
-        let miss_rows = db.select(
-            "/sports_ru_no_slug?select=card_id,tried_at,tries&order=card_id",
-            None,
-        ).await?;
-        let misses = miss_rows.iter().filter_map(|row| {
-            let id = row.get("card_id")?.as_str()?.to_owned();
-            Some((id, Miss {
-                tries: row.get("tries").and_then(Value::as_i64).unwrap_or(1),
-                tried_at: value_string(row, "tried_at"),
-            }))
-        }).collect::<HashMap<_, _>>();
+        let known_rows = db
+            .select("/sports_ru_player?select=card_id&order=card_id", None)
+            .await?;
+        let known = known_rows
+            .iter()
+            .filter_map(|row| {
+                row.get("card_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .collect::<HashSet<_>>();
+        let miss_rows = db
+            .select(
+                "/sports_ru_no_slug?select=card_id,tried_at,tries&order=card_id",
+                None,
+            )
+            .await?;
+        let misses = miss_rows
+            .iter()
+            .filter_map(|row| {
+                let id = row.get("card_id")?.as_str()?.to_owned();
+                Some((
+                    id,
+                    Miss {
+                        tries: row.get("tries").and_then(Value::as_i64).unwrap_or(1),
+                        tried_at: value_string(row, "tried_at"),
+                    },
+                ))
+            })
+            .collect::<HashMap<_, _>>();
 
         let mut club_value: HashMap<String, f64> = HashMap::new();
         let mut todo_cards = cards.clone();
@@ -619,10 +772,14 @@ async fn resolve_slugs(
             }
         }
         let todo = guess_order(&todo_cards, &wanted, &known, &misses, &club_value);
-        let fresh = todo.iter().filter(|card| !misses.contains_key(&card.id)).count();
+        let fresh = todo
+            .iter()
+            .filter(|card| !misses.contains_key(&card.id))
+            .count();
         println!(
             "guessing slugs for {} cards not on any squad page ({} never tried)",
-            todo.len(), fresh
+            todo.len(),
+            fresh
         );
 
         let mut guessed = 0_usize;
@@ -631,7 +788,10 @@ async fn resolve_slugs(
         let mut resolved_ids: Vec<String> = Vec::new();
         for card in &todo {
             if fetcher.remaining() <= reserve {
-                println!("  reserve reached ({} pages left), leaving rest for collect", fetcher.remaining());
+                println!(
+                    "  reserve reached ({} pages left), leaving rest for collect",
+                    fetcher.remaining()
+                );
                 break;
             }
             let previous = misses.get(&card.id);
@@ -666,7 +826,8 @@ async fn resolve_slugs(
                 if !dry_run {
                     db.upsert("sports_ru_no_slug", &failed, "card_id").await?;
                     failed.clear();
-                    db.delete_in("sports_ru_no_slug", "card_id", &resolved_ids).await?;
+                    db.delete_in("sports_ru_no_slug", "card_id", &resolved_ids)
+                        .await?;
                     resolved_ids.clear();
                 } else {
                     failed.clear();
@@ -674,31 +835,43 @@ async fn resolve_slugs(
                 }
                 println!(
                     "  ... {}/{}, verified {}, pages left {}",
-                    tried, todo.len(), guessed, fetcher.remaining()
+                    tried,
+                    todo.len(),
+                    guessed,
+                    fetcher.remaining()
                 );
             }
         }
         println!("tried {tried}, guessed and verified: {guessed}");
         if !dry_run {
             db.upsert("sports_ru_no_slug", &failed, "card_id").await?;
-            db.delete_in("sports_ru_no_slug", "card_id", &resolved_ids).await?;
+            db.delete_in("sports_ru_no_slug", "card_id", &resolved_ids)
+                .await?;
         }
     }
 
     if dry_run {
         for row in rows.iter().take(10) {
-            println!("   {} -> {}",
-                value_string(row, "name_ru"), value_string(row, "slug"));
+            println!(
+                "   {} -> {}",
+                value_string(row, "name_ru"),
+                value_string(row, "slug")
+            );
         }
         return Ok(rows.len());
     }
 
-    let existing = db.select("/sports_ru_player?select=card_id,slug&order=card_id", None).await?;
-    let taken = existing.iter().filter_map(|row| {
-        let slug = row.get("slug")?.as_str()?;
-        let card = row.get("card_id")?.as_str()?;
-        Some((slug.to_owned(), card.to_owned()))
-    }).collect::<HashMap<_, _>>();
+    let existing = db
+        .select("/sports_ru_player?select=card_id,slug&order=card_id", None)
+        .await?;
+    let taken = existing
+        .iter()
+        .filter_map(|row| {
+            let slug = row.get("slug")?.as_str()?;
+            let card = row.get("card_id")?.as_str()?;
+            Some((slug.to_owned(), card.to_owned()))
+        })
+        .collect::<HashMap<_, _>>();
     let mut deduped = Vec::new();
     let mut used = HashSet::new();
     let mut skipped = 0_usize;
@@ -743,14 +916,20 @@ async fn collect_stats(
         let html = match fetcher.get(&url).await {
             Ok(html) => html,
             Err(reason) if reason.starts_with("page budget spent") => {
-                println!("  budget spent after {} pages ({parsed} players read), writing what was read", checked.len());
+                println!(
+                    "  budget spent after {} pages ({parsed} players read), writing what was read",
+                    checked.len()
+                );
                 break;
             }
             Err(reason) => return Err(error(reason)),
         };
         let checked_at = current_timestamp();
         let Some(html) = html else {
-            println!("  !! {} ({slug}): page gone", value_string(player, "name_ru"));
+            println!(
+                "  !! {} ({slug}): page gone",
+                value_string(player, "name_ru")
+            );
             checked.push(json!({
                 "card_id": value_string(player, "card_id"),
                 "slug": slug,
@@ -781,12 +960,20 @@ async fn collect_stats(
         parsed += 1;
     }
 
-    println!("parsed {} match rows from {} players ({} pages spent)", stats.len(), parsed, checked.len());
+    println!(
+        "parsed {} match rows from {} players ({} pages spent)",
+        stats.len(),
+        parsed,
+        checked.len()
+    );
     if future_rows_skipped > 0 {
         println!("future schedule rows skipped: {future_rows_skipped}");
     }
     if !suspect.is_empty() {
-        println!("!! {} players disagreed with their own page total:", suspect.len());
+        println!(
+            "!! {} players disagreed with their own page total:",
+            suspect.len()
+        );
         for (name, mismatches) in suspect.iter().take(10) {
             println!("   {name}: {mismatches:?}");
         }
@@ -799,7 +986,8 @@ async fn collect_stats(
 
     if dry_run {
         for row in stats.iter().take(10) {
-            println!("   {} {} {}g {}a",
+            println!(
+                "   {} {} {}g {}a",
                 value_string(row, "match_date"),
                 value_string(row, "tournament"),
                 row.get("goals").and_then(Value::as_i64).unwrap_or(0),
@@ -809,7 +997,13 @@ async fn collect_stats(
         return Ok(stats.len());
     }
 
-    let written = db.upsert("player_match_stats", &stats, "card_id,match_date,tournament").await?;
+    let written = db
+        .upsert(
+            "player_match_stats",
+            &stats,
+            "card_id,match_date,tournament",
+        )
+        .await?;
     db.upsert("sports_ru_player", &checked, "card_id").await?;
     Ok(written)
 }
@@ -841,8 +1035,12 @@ fn parse_cli() -> Result<Cli, String> {
             "--dry-run" => cli.dry_run = true,
             "--limit" | "--budget" | "--reserve" => {
                 let flag = argument;
-                let value = args.next().ok_or_else(|| format!("{flag} requires a value"))?;
-                let parsed = value.parse::<usize>().map_err(|_| format!("{flag} must be a non-negative integer"))?;
+                let value = args
+                    .next()
+                    .ok_or_else(|| format!("{flag} requires a value"))?;
+                let parsed = value
+                    .parse::<usize>()
+                    .map_err(|_| format!("{flag} must be a non-negative integer"))?;
                 match flag.as_str() {
                     "--limit" => cli.limit = if parsed == 0 { None } else { Some(parsed) },
                     "--budget" => cli.budget = parsed,
@@ -866,7 +1064,10 @@ async fn run(cli: Cli) -> AnyResult<i32> {
     let mut fetcher = Fetcher::new(cli.budget)?;
     let do_resolve = cli.resolve || !cli.collect;
     let do_collect = cli.collect || !cli.resolve;
-    println!("=== sports.ru player stats, {} ===", Utc::now().date_naive());
+    println!(
+        "=== sports.ru player stats, {} ===",
+        Utc::now().date_naive()
+    );
 
     let mut failed = false;
     if do_resolve {
@@ -883,7 +1084,10 @@ async fn run(cli: Cli) -> AnyResult<i32> {
     if do_collect {
         println!("-- collect --");
         let written = collect_stats(&mut fetcher, &db, cli.limit, cli.dry_run).await?;
-        println!("match rows {}: {written}", if cli.dry_run { "parsed" } else { "written" });
+        println!(
+            "match rows {}: {written}",
+            if cli.dry_run { "parsed" } else { "written" }
+        );
     }
     println!("pages fetched: {}", fetcher.count());
     Ok(if failed { 1 } else { 0 })
@@ -894,10 +1098,17 @@ pub fn run_cli() -> i32 {
         Ok(cli) => cli,
         Err(message) => {
             eprintln!("{message}");
-            return if message.starts_with("sports_ru_stats [") { 0 } else { 2 };
+            return if message.starts_with("sports_ru_stats [") {
+                0
+            } else {
+                2
+            };
         }
     };
-    match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => match runtime.block_on(run(cli)) {
             Ok(code) => code,
             Err(err) => {
@@ -931,7 +1142,10 @@ mod tests {
 
     #[test]
     fn current_club_gate_prevents_retired_namesakes() {
-        let cards = vec![card("legend", "Роналдо", 100.0, 0.0, None), card("active", "Килиан Мбаппе", 99.0, 1.0, None)];
+        let cards = vec![
+            card("legend", "Роналдо", 100.0, 0.0, None),
+            card("active", "Килиан Мбаппе", 99.0, 1.0, None),
+        ];
         let ids = HashSet::from(["active".to_owned()]);
         let eligible = active_cards_by_key(&cards, &ids);
         assert_eq!(eligible.len(), 1);
@@ -944,7 +1158,10 @@ mod tests {
             card("exact", "Эрлинг Холанд", 90.0, 0.0, None),
             card("other", "Лионель Месси", 100.0, 0.0, None),
         ];
-        let mapped = cards.iter().map(|card| (canonical_key(&card.name), card.clone())).collect::<Vec<_>>();
+        let mapped = cards
+            .iter()
+            .map(|card| (canonical_key(&card.name), card.clone()))
+            .collect::<Vec<_>>();
         assert_eq!(match_card("Холанд, Эрлинг", &mapped).unwrap().id, "exact");
         assert_eq!(match_card("Лионель Месси", &mapped).unwrap().id, "other");
         assert!(match_card("Луис Суарес", &mapped).is_none());
@@ -958,10 +1175,22 @@ mod tests {
             card("c", "Player C", 90.0, 0.0, Some("poor")),
         ];
         let wanted = HashSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()]);
-        let misses = HashMap::from([("c".to_owned(), Miss { tries: 1, tried_at: "2026-09-11".into() })]);
+        let misses = HashMap::from([(
+            "c".to_owned(),
+            Miss {
+                tries: 1,
+                tried_at: "2026-09-11".into(),
+            },
+        )]);
         let value = HashMap::from([("poor".to_owned(), 1e6), ("rich".to_owned(), 900e6)]);
         let order = guess_order(&cards, &wanted, &HashSet::new(), &misses, &value);
-        assert_eq!(order.iter().map(|card| card.id.as_str()).collect::<Vec<_>>(), vec!["b", "a", "c"]);
+        assert_eq!(
+            order
+                .iter()
+                .map(|card| card.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["b", "a", "c"]
+        );
     }
 
     #[test]
@@ -978,11 +1207,15 @@ mod tests {
             json!({"match_date":"2026-10-15"}),
             json!({"match_date":"2026-10-20"}),
         ];
-        let kept = rows.into_iter().filter(|row| {
-            row.get("match_date").and_then(Value::as_str)
-                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
-                .is_some_and(|date| date <= today)
-        }).count();
+        let kept = rows
+            .into_iter()
+            .filter(|row| {
+                row.get("match_date")
+                    .and_then(Value::as_str)
+                    .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+                    .is_some_and(|date| date <= today)
+            })
+            .count();
         assert_eq!(kept, 2);
     }
 

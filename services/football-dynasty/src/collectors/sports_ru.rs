@@ -6,17 +6,49 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 const STRIP_CHARS: &str = " \t\n\r-‐‑‒–—_.,()[]{}'\"\x60«»·•/\\|";
 const TRANSLIT: &[(&str, &str)] = &[
-    ("shch", "щ"), ("sch", "щ"), ("zh", "ж"), ("kh", "х"),
-    ("ch", "ч"), ("sh", "ш"), ("ts", "ц"), ("ya", "я"),
-    ("yu", "ю"), ("yo", "ё"), ("ye", "е"), ("ph", "ф"),
-    ("th", "т"), ("ck", "к"), ("ee", "и"), ("oo", "у"),
-    ("ou", "у"), ("a", "а"), ("b", "б"), ("c", "к"),
-    ("d", "д"), ("e", "е"), ("f", "ф"), ("g", "г"),
-    ("h", "х"), ("i", "и"), ("j", "ж"), ("k", "к"),
-    ("l", "л"), ("m", "м"), ("n", "н"), ("o", "о"),
-    ("p", "п"), ("q", "к"), ("r", "р"), ("s", "с"),
-    ("t", "т"), ("u", "у"), ("v", "в"), ("w", "в"),
-    ("x", "кс"), ("y", "й"), ("z", "з"),
+    ("shch", "щ"),
+    ("sch", "щ"),
+    ("zh", "ж"),
+    ("kh", "х"),
+    ("ch", "ч"),
+    ("sh", "ш"),
+    ("ts", "ц"),
+    ("ya", "я"),
+    ("yu", "ю"),
+    ("yo", "ё"),
+    ("ye", "е"),
+    ("ph", "ф"),
+    ("th", "т"),
+    ("ck", "к"),
+    ("ee", "и"),
+    ("oo", "у"),
+    ("ou", "у"),
+    ("a", "а"),
+    ("b", "б"),
+    ("c", "к"),
+    ("d", "д"),
+    ("e", "е"),
+    ("f", "ф"),
+    ("g", "г"),
+    ("h", "х"),
+    ("i", "и"),
+    ("j", "ж"),
+    ("k", "к"),
+    ("l", "л"),
+    ("m", "м"),
+    ("n", "н"),
+    ("o", "о"),
+    ("p", "п"),
+    ("q", "к"),
+    ("r", "р"),
+    ("s", "с"),
+    ("t", "т"),
+    ("u", "у"),
+    ("v", "в"),
+    ("w", "в"),
+    ("x", "кс"),
+    ("y", "й"),
+    ("z", "з"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,8 +151,7 @@ pub fn parse_squad(html: &str) -> Vec<SquadPlayer> {
         &BLOCK,
     )
     .captures(html)
-    .and_then(|capture| capture.get(1))
-    else {
+    .and_then(|capture| capture.get(1)) else {
         return Vec::new();
     };
 
@@ -131,8 +162,13 @@ pub fn parse_squad(html: &str) -> Vec<SquadPlayer> {
     let mut seen = std::collections::HashSet::new();
     let mut result = Vec::new();
     for capture in regex.captures_iter(block.as_str()) {
-        let Some(slug) = capture.get(1).map(|m| m.as_str().to_owned()) else { continue };
-        let name_ru = capture.get(2).map(|m| html_text(m.as_str())).unwrap_or_default();
+        let Some(slug) = capture.get(1).map(|m| m.as_str().to_owned()) else {
+            continue;
+        };
+        let name_ru = capture
+            .get(2)
+            .map(|m| html_text(m.as_str()))
+            .unwrap_or_default();
         if !name_ru.is_empty() && seen.insert(slug.clone()) {
             result.push(SquadPlayer { slug, name_ru });
         }
@@ -141,15 +177,32 @@ pub fn parse_squad(html: &str) -> Vec<SquadPlayer> {
 }
 
 pub fn fold_latin(value: &str) -> String {
-    let decomposed = value.nfkd().filter(|ch| !is_combining_mark(*ch)).collect::<String>();
+    let decomposed = value
+        .nfkd()
+        .filter(|ch| !is_combining_mark(*ch))
+        .collect::<String>();
     let mut output = String::new();
     for ch in decomposed.chars() {
         let replacement = match ch {
-            'ø' => "o", 'Ø' => "O", 'đ' => "d", 'Đ' => "D",
-            'ł' => "l", 'Ł' => "L", 'ı' => "i", 'İ' => "I",
-            'ŀ' => "l", 'ß' => "ss", 'þ' => "th", 'Þ' => "Th",
-            'ð' => "d", 'Ð' => "D", 'æ' => "ae", 'Æ' => "Ae",
-            'œ' => "oe", 'Œ' => "Oe", _ => {
+            'ø' => "o",
+            'Ø' => "O",
+            'đ' => "d",
+            'Đ' => "D",
+            'ł' => "l",
+            'Ł' => "L",
+            'ı' => "i",
+            'İ' => "I",
+            'ŀ' => "l",
+            'ß' => "ss",
+            'þ' => "th",
+            'Þ' => "Th",
+            'ð' => "d",
+            'Ð' => "D",
+            'æ' => "ae",
+            'Æ' => "Ae",
+            'œ' => "oe",
+            'Œ' => "Oe",
+            _ => {
                 output.push(ch);
                 continue;
             }
@@ -181,7 +234,10 @@ pub fn parse_person_names(html: &str) -> PersonNames {
         .and_then(|capture| capture.get(1))
         .map(|m| html_text(m.as_str()))
         .filter(|value| !value.is_empty());
-    PersonNames { name_ru, name_latin }
+    PersonNames {
+        name_ru,
+        name_latin,
+    }
 }
 
 pub fn slug_candidates(name_latin: &str) -> Vec<String> {
@@ -195,7 +251,11 @@ pub fn slug_candidates(name_latin: &str) -> Vec<String> {
     }
     let mut result = vec![parts.join("-")];
     if parts.len() > 1 {
-        for value in [parts[1..].join("-"), parts[parts.len() - 1].to_owned(), parts[0].to_owned()] {
+        for value in [
+            parts[1..].join("-"),
+            parts[parts.len() - 1].to_owned(),
+            parts[0].to_owned(),
+        ] {
             if !result.contains(&value) {
                 result.push(value);
             }
@@ -244,7 +304,10 @@ fn transliterate_token(token: &str) -> String {
             if width > rest.len() || !rest.is_char_boundary(width) {
                 continue;
             }
-            if let Some((_, replacement)) = TRANSLIT.iter().find(|(source, _)| *source == &rest[..width]) {
+            if let Some((_, replacement)) = TRANSLIT
+                .iter()
+                .find(|(source, _)| *source == &rest[..width])
+            {
                 output.push_str(replacement);
                 offset += width;
                 matched = true;
@@ -252,7 +315,10 @@ fn transliterate_token(token: &str) -> String {
             }
         }
         if !matched {
-            let ch = rest.chars().next().expect("non-empty transliteration remainder");
+            let ch = rest
+                .chars()
+                .next()
+                .expect("non-empty transliteration remainder");
             output.push(ch);
             offset += ch.len_utf8();
         }
@@ -279,7 +345,11 @@ fn longest_common_block(a: &[char], b: &[char]) -> (usize, usize, usize) {
             if left == right {
                 current[j + 1] = previous[j] + 1;
                 if current[j + 1] > best.2 {
-                    best = (i + 1 - current[j + 1], j + 1 - current[j + 1], current[j + 1]);
+                    best = (
+                        i + 1 - current[j + 1],
+                        j + 1 - current[j + 1],
+                        current[j + 1],
+                    );
                 }
             }
         }
@@ -348,7 +418,10 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
     static SCORE: OnceLock<Regex> = OnceLock::new();
     static CELL: OnceLock<Regex> = OnceLock::new();
 
-    let row_regex = re(r#"(?s)<li class="b-tag-player-stats__table-list-item">(.*?)</li>"#, &ROW);
+    let row_regex = re(
+        r#"(?s)<li class="b-tag-player-stats__table-list-item">(.*?)</li>"#,
+        &ROW,
+    );
     let details_regex = re(r#"(?s)item-details">(.*?)</div>"#, &DETAILS);
     let date_regex = re(r"(\d{2}\.\d{2}\.\d{4})", &DATE);
     let heading_regex = re(
@@ -363,14 +436,19 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
 
     let mut rows = Vec::new();
     for row_capture in row_regex.captures_iter(html) {
-        let Some(chunk) = row_capture.get(1).map(|m| m.as_str()) else { continue };
+        let Some(chunk) = row_capture.get(1).map(|m| m.as_str()) else {
+            continue;
+        };
         let detail_text = details_regex
             .captures(chunk)
             .and_then(|capture| capture.get(1))
             .map(|m| html_text(m.as_str()))
             .unwrap_or_default();
-        let Some(date_capture) = date_regex.captures(&detail_text) else { continue };
-        let Some(date) = parse_ru_date(date_capture.get(0).map(|m| m.as_str()).unwrap_or_default()) else {
+        let Some(date_capture) = date_regex.captures(&detail_text) else {
+            continue;
+        };
+        let Some(date) = parse_ru_date(date_capture.get(0).map(|m| m.as_str()).unwrap_or_default())
+        else {
             continue;
         };
         let tournament = date_regex
@@ -380,11 +458,13 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
             .to_owned();
 
         let heading = heading_regex.captures(chunk);
-        let teams_text = heading.as_ref()
+        let teams_text = heading
+            .as_ref()
             .and_then(|capture| capture.get(1))
             .map(|m| html_text(m.as_str()))
             .unwrap_or_default();
-        let score_text = heading.as_ref()
+        let score_text = heading
+            .as_ref()
             .and_then(|capture| capture.get(2))
             .map(|m| html_text(m.as_str()))
             .unwrap_or_default();
@@ -393,9 +473,16 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
             .map(|(home, away)| (home.trim().to_owned(), away.trim().to_owned()))
             .unwrap_or((teams_text, String::new()));
         let score = score_regex.captures(&score_text);
-        let home_score = score.as_ref().and_then(|capture| capture.get(1)).and_then(|m| m.as_str().parse::<i16>().ok());
-        let away_score = score.as_ref().and_then(|capture| capture.get(2)).and_then(|m| m.as_str().parse::<i16>().ok());
-        let cells = cell_regex.captures_iter(chunk)
+        let home_score = score
+            .as_ref()
+            .and_then(|capture| capture.get(1))
+            .and_then(|m| m.as_str().parse::<i16>().ok());
+        let away_score = score
+            .as_ref()
+            .and_then(|capture| capture.get(2))
+            .and_then(|m| m.as_str().parse::<i16>().ok());
+        let cells = cell_regex
+            .captures_iter(chunk)
             .filter_map(|capture| capture.get(1).map(|m| m.as_str().to_owned()))
             .collect::<Vec<_>>();
         let card_html = cells.first().map(String::as_str).unwrap_or_default();
@@ -407,9 +494,18 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
             away,
             home_score,
             away_score,
-            minutes: cells.get(1).map(|value| parse_int(&html_text(value))).unwrap_or(0),
-            goals: cells.get(2).map(|value| parse_int(&html_text(value))).unwrap_or(0),
-            assists: cells.get(3).map(|value| parse_int(&html_text(value))).unwrap_or(0),
+            minutes: cells
+                .get(1)
+                .map(|value| parse_int(&html_text(value)))
+                .unwrap_or(0),
+            goals: cells
+                .get(2)
+                .map(|value| parse_int(&html_text(value)))
+                .unwrap_or(0),
+            assists: cells
+                .get(3)
+                .map(|value| parse_int(&html_text(value)))
+                .unwrap_or(0),
             yellow: card_html.matches("m-type_yellow").count() as i16,
             red: card_html.matches("m-type_red").count() as i16,
         });
@@ -418,7 +514,10 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
 }
 
 fn card_total(cell_html: &str, kind: &str) -> i64 {
-    let pattern = format!(r#"(?s)<span class="[^"]*{}[^"]*"[^>]*>(.*?)</span>"#, regex::escape(kind));
+    let pattern = format!(
+        r#"(?s)<span class="[^"]*{}[^"]*"[^>]*>(.*?)</span>"#,
+        regex::escape(kind)
+    );
     Regex::new(&pattern)
         .ok()
         .and_then(|regex| regex.captures(cell_html))
@@ -452,7 +551,9 @@ pub fn parse_totals(html: &str) -> Option<StatTotals> {
 }
 
 pub fn totals_disagreement(rows: &[MatchRow], totals: Option<StatTotals>) -> Vec<StatMismatch> {
-    let Some(totals) = totals else { return Vec::new() };
+    let Some(totals) = totals else {
+        return Vec::new();
+    };
     let summed = StatTotals {
         goals: rows.iter().map(|row| row.goals as i64).sum(),
         assists: rows.iter().map(|row| row.assists as i64).sum(),
@@ -467,7 +568,11 @@ pub fn totals_disagreement(rows: &[MatchRow], totals: Option<StatTotals>) -> Vec
         ("red", summed.red, totals.red),
     ] {
         if sum != printed {
-            result.push(StatMismatch { field, summed: sum, printed });
+            result.push(StatMismatch {
+                field,
+                summed: sum,
+                printed,
+            });
         }
     }
     result
@@ -479,7 +584,9 @@ mod tests {
 
     fn cell(value: &str) -> String {
         let mut class = "b-tag-player-stats__table-list-item-stats-item".to_owned();
-        if value == "0" { class.push_str(" m-value_0"); }
+        if value == "0" {
+            class.push_str(" m-value_0");
+        }
         format!("<div class=\"{class}\" style=\"width:22px\">{value}</div>")
     }
 
@@ -501,7 +608,9 @@ mod tests {
              <div class=\"b-tag-player-stats__table-list-item-stats-item\"> {cards} </div>\
              {}{}{}\
              </div></li>",
-            cell(minutes), cell(goals), cell(assists)
+            cell(minutes),
+            cell(goals),
+            cell(assists)
         )
     }
 
@@ -509,16 +618,31 @@ mod tests {
 
     #[test]
     fn dates_are_day_first_and_invalid_dates_fail_closed() {
-        assert_eq!(parse_ru_date("16.08.2026").unwrap().to_string(), "2026-08-16");
-        assert_eq!(parse_ru_date("08.09.2026").unwrap().to_string(), "2026-09-08");
-        assert_eq!(parse_ru_date("x 01.02.2026 y").unwrap().to_string(), "2026-02-01");
+        assert_eq!(
+            parse_ru_date("16.08.2026").unwrap().to_string(),
+            "2026-08-16"
+        );
+        assert_eq!(
+            parse_ru_date("08.09.2026").unwrap().to_string(),
+            "2026-09-08"
+        );
+        assert_eq!(
+            parse_ru_date("x 01.02.2026 y").unwrap().to_string(),
+            "2026-02-01"
+        );
         assert_eq!(parse_ru_date("31.02.2026"), None);
         assert_eq!(parse_ru_date(""), None);
     }
 
     #[test]
     fn row_parser_keeps_zero_cells_minutes_and_match_facts() {
-        let html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", (YELLOW, "90", "0", "1"));
+        let html = row(
+            "16.08.2026",
+            "США. МЛС",
+            "Нэшвилл — Интер Майами",
+            "4 : 1",
+            (YELLOW, "90", "0", "1"),
+        );
         let rows = parse_match_rows(&html);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].date.to_string(), "2026-08-16");
@@ -526,15 +650,29 @@ mod tests {
         assert_eq!(rows[0].home, "Нэшвилл");
         assert_eq!(rows[0].away, "Интер Майами");
         assert_eq!((rows[0].home_score, rows[0].away_score), (Some(4), Some(1)));
-        assert_eq!((rows[0].minutes, rows[0].goals, rows[0].assists), (90, 0, 1));
+        assert_eq!(
+            (rows[0].minutes, rows[0].goals, rows[0].assists),
+            (90, 0, 1)
+        );
         assert_eq!((rows[0].yellow, rows[0].red), (1, 0));
     }
 
     #[test]
     fn undated_rows_are_dropped_and_zero_cells_do_not_shift_columns() {
-        assert!(parse_match_rows(&row("", "Кубок", "А — Б", "1 : 0", ("", "90", "0", "2"))).is_empty());
-        let rows = parse_match_rows(&row("23.08.2025", "Лига", "Манчестер Сити — Тоттенхэм", "0 : 2", ("", "90", "0", "2")));
-        assert_eq!((rows[0].minutes, rows[0].goals, rows[0].assists), (90, 0, 2));
+        assert!(
+            parse_match_rows(&row("", "Кубок", "А — Б", "1 : 0", ("", "90", "0", "2"))).is_empty()
+        );
+        let rows = parse_match_rows(&row(
+            "23.08.2025",
+            "Лига",
+            "Манчестер Сити — Тоттенхэм",
+            "0 : 2",
+            ("", "90", "0", "2"),
+        ));
+        assert_eq!(
+            (rows[0].minutes, rows[0].goals, rows[0].assists),
+            (90, 0, 2)
+        );
     }
 
     #[test]
