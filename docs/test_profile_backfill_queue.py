@@ -370,6 +370,9 @@ class SoccerWikiPhotoTests(unittest.TestCase):
 
 
 class TransfermarktFallbackTests(unittest.TestCase):
+    def setUp(self):
+        worker.TRANSFERMARKT_BLOCKED_THIS_RUN = False
+
     job = {
         "task_type": "photo_tm",
         "transfermarkt_id": "1288921",
@@ -453,6 +456,43 @@ class TransfermarktFallbackTests(unittest.TestCase):
         self.assertEqual(calls, ["photo_sw"])
         self.assertIn("Soccer Wiki fallback", output)
         self.assertIn("transient_empty_response", output)
+
+    def test_403_opens_worker_circuit_and_remaining_jobs_skip_transfermarkt(self):
+        blocked = subprocess.CompletedProcess(
+            args=[], returncode=1,
+            stdout=(
+                "Портретов найдено: 0\\n"
+                "Regional portrait requests: www.transfermarkt.com:blocked_http "
+                "status=403 bytes=0"
+            ),
+        )
+        original = worker.run_collector
+
+        def fallback(job):
+            if job["task_type"] == "photo_sw":
+                return "Фото найдено: 0\\nNo identity-verified Soccer Wiki photo matches card", 0
+            return original(job)
+
+        with patch("profile_backfill_queue.subprocess.run", return_value=blocked) as tm_run, patch(
+            "profile_backfill_queue.run_collector", side_effect=fallback
+        ):
+            first_output, first_exit = original(self.job)
+            self.assertTrue(worker.TRANSFERMARKT_BLOCKED_THIS_RUN)
+            second_output, second_exit = original(self.job)
+
+        self.assertNotEqual(first_exit, 0)
+        self.assertNotEqual(second_exit, 0)
+        self.assertEqual(tm_run.call_count, 1)
+        self.assertIn("circuit opened", first_output)
+        self.assertIn("circuit open", second_output)
+        self.assertIn("Soccer Wiki fallback", second_output)
+
+    def test_source_block_detector_only_opens_on_block_or_rate_limit(self):
+        self.assertTrue(worker.transfermarkt_source_blocked("blocked_http status=403"))
+        self.assertTrue(worker.transfermarkt_source_blocked("HTTP 429"))
+        self.assertTrue(worker.transfermarkt_source_blocked("robot_check"))
+        self.assertFalse(worker.transfermarkt_source_blocked("HTTP 503 timeout"))
+        self.assertFalse(worker.transfermarkt_source_blocked("HTTP 404 not found"))
 
     def test_soccwerwiki_fills_photo_after_transient_transfermarkt_failure(self):
         tm_failed = subprocess.CompletedProcess(
