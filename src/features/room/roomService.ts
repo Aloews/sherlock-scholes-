@@ -8,6 +8,13 @@ import { isCardTranslationLang } from '@/shared/lib/cardName';
 import { getRawInitData } from '@/shared/lib/telegram';
 import { pinnableFilter } from '@/features/room/roomDeck';
 import type { DeckFilter } from '@/shared/types/deck';
+import {
+  createAliasRoom,
+  joinAliasRoom,
+  leaveAliasRoom,
+  assignAliasRoomTeam,
+  setAliasRoomDeckFilter,
+} from '@/features/room/roomLifecycle';
 import { normalizeCode } from '@/features/lobby/invite';
 import { startAliasGame } from '@/features/room/roundPlan';
 import { activateAliasRound, decideAliasCard, endAliasRound } from '@/features/game/roundLifecycle';
@@ -21,199 +28,40 @@ function requireRoomCode(room: Room): Room {
 // ─── Room ───────────────────────────────────────────────────
 
 export async function createRoom(
-  hostId: number,
   settings: Partial<RoomSettings> = {},
   mode: GameMode = 'team',
 ): Promise<Room> {
-  if (mode === '1v1') {
-    const s = {
-      round_seconds:   60,
-      total_rounds:    3,
-      categories:      null,
-      ...settings,
-      cards_per_round: settings.deck?.card_ids?.length
-        ? Math.min(100, settings.deck.card_ids.length)
-        : 100,
-    };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await supabase.rpc('create_1v1_room' as any, {
-      p_host_id:  hostId,
-      p_settings: s,
-    });
-    if (error || !data) throw new Error(error?.message ?? 'Failed to create room');
-    return requireRoomCode(data as Room);
-  }
+  const finalSettings: RoomSettings = mode === '1v1'
+    ? {
+        round_seconds: 60,
+        total_rounds: 3,
+        categories: null,
+        ...settings,
+        cards_per_round: settings.deck?.card_ids?.length
+          ? Math.min(100, settings.deck.card_ids.length)
+          : 100,
+      }
+    : {
+        round_seconds: 60,
+        cards_per_round: 5,
+        total_rounds: 3,
+        categories: null,
+        ...settings,
+      };
 
-  const finalSettings: RoomSettings = {
-    round_seconds:   60,
-    cards_per_round: 5,
-    total_rounds:    3,
-    categories:      null,
-    ...settings,
-  };
-
-  // Atomic bootstrap: room + Team A/Team B + host room_player in one txn (one round-trip).
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data: room, error } = await supabase.rpc('create_team_room' as any, {
-    p_host_id:  hostId,
-    p_settings: finalSettings,
-  });
-  if (error || !room) throw new Error(error?.message ?? 'Failed to create room');
-  return requireRoomCode(room as Room);
+  const room = await createAliasRoom(finalSettings, mode, getRawInitData());
+  return requireRoomCode(room);
 }
 
-// Join-vs-start race guard: joinRoom saw status='waiting' before inserting,
-// but the host may have started the game in between — the rounds/rosters are
-// already built and the late joiner would be a permanent spectator. Re-check
-// after the insert and back the membership out.
-async function backOutIfStarted(
-  roomId: string,
-  playerId: number,
-  teamIdToDrop?: string,
-): Promise<void> {
-  const { data } = await supabase.from('rooms').select('status').eq('id', roomId).single();
-  if ((data as { status: string } | null)?.status === 'waiting') return;
-  await supabase.from('room_players').delete().eq('room_id', roomId).eq('player_id', playerId);
-  if (teamIdToDrop) await supabase.from('teams').delete().eq('id', teamIdToDrop);
-  throw new Error('Room not found or game already started');
-}
-
-export async function joinRoom(code: string, playerId: number): Promise<Room> {
+export async function joinRoom(code: string): Promise<Room> {
   const normalizedCode = normalizeCode(code);
   if (!normalizedCode) throw new Error('INVALID_ROOM_CODE');
-  const { data: room, error } = await supabase
-    .from('rooms')
-    .select()
-    .eq('code', normalizedCode)
-    .eq('status', 'waiting')
-    .single();
-
-  if (error || !room) throw new Error('Room not found or game already started');
-  const validRoom = requireRoomCode(room as Room);
-
-  if (validRoom.mode === '1v1') {
-    // Atomic path (PENDING_SQL 2026-07-18): status + capacity + team +
-    // membership in one transaction under a row lock. Two concurrent joins
-    // can both pass the client-side count check below, so the RPC is the
-    // real fix; the legacy path stays as a fallback until the SQL reaches
-    // prod, then this call always succeeds or raises.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: joined, error: rpcError } = await supabase.rpc('join_1v1_room' as any, {
-      p_room_id:   validRoom.id,
-      p_player_id: playerId,
-    });
-    if (!rpcError && joined) return requireRoomCode(joined as Room);
-    if (rpcError?.message.includes('ROOM_FULL_1V1'))    throw new Error('ROOM_FULL_1V1');
-    if (rpcError?.message.includes('ROOM_NOT_WAITING')) throw new Error('Room not found or game already started');
-    // Any other error means the function isn't on prod yet → legacy path.
-
-    // Check if player is already in room
-    const { data: existing } = await supabase
-      .from('room_players')
-      .select('id')
-      .eq('room_id', room.id)
-      .eq('player_id', playerId)
-      .maybeSingle();
-
-    if (existing) return validRoom;
-
-    // Capacity check
-    const { count } = await supabase
-      .from('room_players')
-      .select('*', { count: 'exact', head: true })
-      .eq('room_id', room.id);
-
-    if ((count ?? 0) >= 2) throw new Error('ROOM_FULL_1V1');
-
-    // Create team for joining player
-    const { data: joiner } = await supabase
-      .from('players')
-      .select('first_name')
-      .eq('id', playerId)
-      .maybeSingle();
-
-    const { data: team2, error: teamErr } = await supabase
-      .from('teams')
-      .insert({
-        room_id: room.id,
-        name:    (joiner as { first_name: string } | null)?.first_name ?? 'Player 2',
-        color:   '#3b82f6',
-      })
-      .select()
-      .single();
-
-    if (teamErr || !team2) throw new Error('Failed to join room');
-
-    await supabase
-      .from('room_players')
-      .insert({ room_id: room.id, player_id: playerId, team_id: (team2 as Team).id });
-
-    await backOutIfStarted(room.id, playerId, (team2 as Team).id);
-    return validRoom;
-  }
-
-  // Team mode. Insert (not upsert) so we know whether the membership is new:
-  // backing out an already-existing membership would kick a player out of a
-  // live game. 23505 = unique violation → already a member, nothing to undo.
-  const { error: insertErr } = await supabase
-    .from('room_players')
-    .insert({ room_id: room.id, player_id: playerId });
-
-  if (insertErr && insertErr.code !== '23505') throw new Error('Failed to join room');
-  if (!insertErr) await backOutIfStarted(room.id, playerId);
-
-  return validRoom;
+  const room = await joinAliasRoom(normalizedCode, getRawInitData());
+  return requireRoomCode(room);
 }
 
-export async function leaveRoom(roomId: string, playerId: number): Promise<void> {
-  const { data: roomData } = await supabase
-    .from('rooms')
-    .select('mode')
-    .eq('id', roomId)
-    .maybeSingle();
-
-  if ((roomData as { mode: string } | null)?.mode === '1v1') {
-    // Find player's team before deleting
-    const { data: rp } = await supabase
-      .from('room_players')
-      .select('team_id')
-      .eq('room_id', roomId)
-      .eq('player_id', playerId)
-      .maybeSingle();
-
-    await supabase
-      .from('room_players')
-      .delete()
-      .eq('room_id', roomId)
-      .eq('player_id', playerId);
-
-    if ((rp as { team_id: string | null } | null)?.team_id) {
-      await supabase
-        .from('teams')
-        .delete()
-        .eq('id', (rp as { team_id: string }).team_id);
-    }
-
-    // If room is empty → mark finished
-    const { count } = await supabase
-      .from('room_players')
-      .select('*', { count: 'exact', head: true })
-      .eq('room_id', roomId);
-
-    if ((count ?? 0) === 0) {
-      await supabase
-        .from('rooms')
-        .update({ status: 'finished', ended_at: new Date().toISOString() })
-        .eq('id', roomId);
-    }
-    return;
-  }
-
-  await supabase
-    .from('room_players')
-    .delete()
-    .eq('room_id', roomId)
-    .eq('player_id', playerId);
+export async function leaveRoom(roomId: string): Promise<void> {
+  await leaveAliasRoom(roomId, getRawInitData());
 }
 
 export async function fetchRoom(roomId: string): Promise<Room> {
@@ -240,13 +88,7 @@ export async function setRoomDeckFilter(
   roomId: string,
   filter: DeckFilter,
 ): Promise<RoomSettings> {
-  const { data, error } = await supabase.rpc('set_room_deck_filter', {
-    p_room_id:   roomId,
-    p_filter:    pinnableFilter(filter),
-    p_init_data: getRawInitData() || null,
-  });
-  if (error) throw new Error(error.message);
-  return data as RoomSettings;
+  return setAliasRoomDeckFilter(roomId, pinnableFilter(filter), getRawInitData());
 }
 
 // ─── Teams ──────────────────────────────────────────────────
@@ -257,7 +99,7 @@ export async function fetchTeams(roomId: string): Promise<Team[]> {
 }
 
 export async function assignTeam(roomPlayerId: string, teamId: string): Promise<void> {
-  await supabase.from('room_players').update({ team_id: teamId }).eq('id', roomPlayerId);
+  await assignAliasRoomTeam(roomPlayerId, teamId, getRawInitData());
 }
 
 export async function fetchRoomPlayers(roomId: string): Promise<RoomPlayer[]> {
