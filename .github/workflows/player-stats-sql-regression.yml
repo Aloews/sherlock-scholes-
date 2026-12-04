@@ -236,5 +236,8 @@ jobs:
       - name: Apply unknown lineup-flag correction
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261029133000_player_season_stats_unknown_lineup_flags.sql
 
+      - name: Repair impossible historical lineup aggregates and constrain future writes
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204223000_repair_impossible_season_lineup_counts.sql
+
       - name: Verify lineup flags remain unknown unless source-backed
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/player_season_stat_unknown_lineup_flags.test.sql
