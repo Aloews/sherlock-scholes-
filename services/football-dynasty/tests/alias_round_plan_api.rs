@@ -229,6 +229,188 @@ async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
 
 #[tokio::test]
 #[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v1_flows() {
+    let (app, db) = database_app(7);
+
+    // Caller-supplied identity is rejected; the authenticated Telegram verifier
+    // remains the only source of the host/player ID.
+    let (spoof_status, _) = call_at(
+        app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","host_id":8,"settings":{}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(spoof_status, StatusCode::BAD_REQUEST);
+
+    let (create_status, created) = call_at(
+        app.clone(),
+        "/api/v1/alias/rooms",
+        json!({
+            "mode":"team",
+            "settings":{"total_rounds":3,"cards_per_round":5,"round_seconds":60}
+        }),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::OK, "{created}");
+    let team_room_id = Uuid::parse_str(created["id"].as_str().expect("room id")).expect("UUID");
+    let team_code = created["code"].as_str().expect("room code").trim().to_owned();
+    assert_eq!(team_code.len(), 6);
+
+    let (host_id, room_status): (i64, String) =
+        sqlx::query_as("SELECT host_id, status FROM public.rooms WHERE id = $1")
+            .bind(team_room_id)
+            .fetch_one(&db)
+            .await
+            .expect("created room");
+    assert_eq!(host_id, 7);
+    assert_eq!(room_status, "waiting");
+
+    // A different verified Telegram identity joins using only the room code.
+    let guest_app = database_app(8).0;
+    let (join_status, joined) = call_at(
+        guest_app.clone(),
+        "/api/v1/alias/rooms/join",
+        json!({"code":team_code.to_ascii_lowercase()}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(join_status, StatusCode::OK, "{joined}");
+    assert_eq!(joined["id"], created["id"]);
+
+    let guest_member_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.room_players WHERE room_id = $1 AND player_id = 8",
+    )
+    .bind(team_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("guest membership");
+    let team_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.teams WHERE room_id = $1 ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(team_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("created team");
+
+    let (assign_status, assigned) = call_at(
+        guest_app.clone(),
+        &format!("/api/v1/alias/room-players/{guest_member_id}/team"),
+        json!({"team_id":team_id}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(assign_status, StatusCode::OK, "{assigned}");
+    assert_eq!(assigned, json!(true));
+
+    let host_app = database_app(7).0;
+    let (deck_status, deck_settings) = call_at(
+        host_app.clone(),
+        &format!("/api/v1/alias/rooms/{team_room_id}/deck-filter"),
+        json!({"filter":{"categories":["player"],"lang":"ru","fame_min":90}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(deck_status, StatusCode::OK, "{deck_settings}");
+    assert_eq!(deck_settings["deck"]["categories"], json!(["player"]));
+    assert_eq!(deck_settings["deck"]["fame_min"], json!(90));
+    assert!(deck_settings["deck"].get("lang").is_none());
+
+    let (leave_guest_status, leave_guest) = call_at(
+        guest_app.clone(),
+        &format!("/api/v1/alias/rooms/{team_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(leave_guest_status, StatusCode::OK, "{leave_guest}");
+    assert_eq!(leave_guest, json!(true));
+    let guest_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM public.room_players WHERE room_id = $1 AND player_id = 8",
+    )
+    .bind(team_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("guest removed");
+    assert_eq!(guest_count, 0);
+
+    let (leave_host_status, leave_host) = call_at(
+        host_app.clone(),
+        &format!("/api/v1/alias/rooms/{team_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(leave_host_status, StatusCode::OK, "{leave_host}");
+    assert_eq!(leave_host, json!(true));
+
+    // The same server-owned flow preserves 1v1 capacity and per-player teams.
+    let (one_status, one_created) = call_at(
+        host_app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"1v1","settings":{"total_rounds":5,"cards_per_round":100}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(one_status, StatusCode::OK, "{one_created}");
+    let one_room_id =
+        Uuid::parse_str(one_created["id"].as_str().expect("1v1 room id")).expect("UUID");
+    let one_code = one_created["code"].as_str().expect("1v1 code").trim().to_owned();
+
+    let (one_join_status, one_joined) = call_at(
+        guest_app.clone(),
+        "/api/v1/alias/rooms/join",
+        json!({"code":one_code}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(one_join_status, StatusCode::OK, "{one_joined}");
+
+    let (third_join_status, _) = call_at(
+        database_app(9).0,
+        "/api/v1/alias/rooms/join",
+        json!({"code":one_code}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(third_join_status, StatusCode::CONFLICT);
+
+    let (one_leave_status, one_leave) = call_at(
+        guest_app,
+        &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(one_leave_status, StatusCode::OK, "{one_leave}");
+    assert_eq!(one_leave, json!(true));
+
+    let (host_one_leave_status, host_one_leave) = call_at(
+        host_app,
+        &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(host_one_leave_status, StatusCode::OK, "{host_one_leave}");
+    assert_eq!(host_one_leave, json!(true));
+
+    // The browser roles can still read lobby state for realtime, but cannot
+    // mutate it or call either of the legacy identity-parameterized RPCs.
+    let (anon_room_insert, anon_player_delete): (bool, bool) = sqlx::query_as(
+        "SELECT has_table_privilege('anon','public.rooms','INSERT'),
+                has_table_privilege('anon','public.room_players','DELETE')",
+    )
+    .fetch_one(&db)
+    .await
+    .expect("anonymous ACL");
+    assert!(!anon_room_insert);
+    assert!(!anon_player_delete);
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
 async fn end_round_requires_room_membership_and_is_idempotent() {
     let room_id = Uuid::new_v4();
     let round_id = Uuid::new_v4();
