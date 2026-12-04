@@ -36,5 +36,13 @@ comment on function public.verify_fixtures_invoke_key(text) is
 
 revoke all on function public.verify_fixtures_invoke_key(text) from public;
 grant execute on function public.verify_fixtures_invoke_key(text) to fd_runtime;
-grant execute on function public.espn_leagues_in_play() to fd_runtime;
-grant execute on function public.apply_espn_scores(jsonb) to fd_runtime;
+do $grants$
+begin
+  if to_regprocedure('public.espn_leagues_in_play()') is not null then
+    execute 'grant execute on function public.espn_leagues_in_play() to fd_runtime';
+  end if;
+  if to_regprocedure('public.apply_espn_scores(jsonb)') is not null then
+    execute 'grant execute on function public.apply_espn_scores(jsonb) to fd_runtime';
+  end if;
+end;
+$grants$;
