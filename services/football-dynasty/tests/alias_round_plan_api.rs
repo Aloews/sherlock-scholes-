@@ -241,7 +241,7 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
         Some("valid-test-init-data"),
     )
     .await;
-    assert_eq!(spoof_status, StatusCode::BAD_REQUEST);
+    assert_eq!(spoof_status, StatusCode::UNPROCESSABLE_ENTITY);
 
     let (create_status, created) = call_at(
         app.clone(),
@@ -344,6 +344,13 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     .await;
     assert_eq!(leave_host_status, StatusCode::OK, "{leave_host}");
     assert_eq!(leave_host, json!(true));
+    let team_room_status: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(team_room_id)
+            .fetch_one(&db)
+            .await
+            .expect("team room closed after last member left");
+    assert_eq!(team_room_status, "finished");
 
     // The same server-owned flow preserves 1v1 capacity and per-player teams.
     let (one_status, one_created) = call_at(
@@ -395,6 +402,13 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     .await;
     assert_eq!(host_one_leave_status, StatusCode::OK, "{host_one_leave}");
     assert_eq!(host_one_leave, json!(true));
+    let one_room_status: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(one_room_id)
+            .fetch_one(&db)
+            .await
+            .expect("1v1 room closed after last member left");
+    assert_eq!(one_room_status, "finished");
 
     // The browser roles can still read lobby state for realtime, but cannot
     // mutate it or call either of the legacy identity-parameterized RPCs.
