@@ -57,6 +57,8 @@ The API switches each mutation transaction to the non-login `fd_runtime` databas
   
 The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Lobby writes, round creation, card dealing, card decisions, round completion, recovery, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
 
+**Read-side security is not complete in this cutover.** Production currently keeps `rooms_public_select`, `teams_public_select`, `room_players_public_select`, `rounds_public_select`, `round_cards_public_select`, and `scores_public_select` policies for `anon`/`authenticated`, each with `USING (true)`. That preserves the existing browser/realtime behavior, but means room, participant, round, card-assignment, and score rows are still broadly readable. The migration makes these tables read-only from the browser; it does not make their contents private. A separate read-side change must replace these public reads with authenticated Rust reads and an equivalent realtime delivery mechanism before any privacy claim or public SELECT revocation.
+
 The `sherlock-core` crate owns pure game-domain rules (round planning, round lifecycle, deck filters, and clock logic). The API owns authenticated I/O and transactions; the React client is an adapter and does not duplicate production lifecycle decisions.
 ## Rust data collectors and cutover status
 
