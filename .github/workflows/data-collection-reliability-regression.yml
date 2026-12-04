@@ -81,6 +81,7 @@ jobs:
           python -m py_compile docs/players_transfers_transfermarkt.py docs/clubs_roster_transfermarkt.py
           python docs/test_players_transfers_transfermarkt.py
           python docs/test_clubs_roster_transfermarkt.py
+          python docs/test_profile_backfill_queue.py
 
   odds-market-contract:
     runs-on: ubuntu-latest
