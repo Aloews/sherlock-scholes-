@@ -1057,6 +1057,50 @@ async fn another_test() {}
                 with self.assertRaisesRegex(RuntimeError, "absent from the authenticated catalog"):
                     choose_model_candidates("https://ai.starimg.ru/v1", "test-key")
 
+    def test_reviewer_starts_without_starimg_credentials(self):
+        from worker import Worker
+
+        with patch.dict(os.environ, {
+            "AGENT_ROLE": "reviewer",
+            "GITHUB_TOKEN": "test-token",
+            "GITHUB_REPOSITORY": "Aloews/sherlock-scholes-",
+        }, clear=True):
+            with patch.object(Worker, "_preflight"):
+                worker = Worker()
+
+        self.assertEqual(worker.role, "reviewer")
+        self.assertEqual(worker.starimg_key, "")
+
+    def test_reviewer_does_not_query_model_provider_when_queue_is_empty(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.repo = "Aloews/sherlock-scholes-"
+        worker.token = "test-token"
+        with patch("worker.request_json", return_value=[]) as request:
+            with patch("worker.choose_model_candidates") as discover_model:
+                self.assertFalse(worker.review_pending_prs())
+
+        request.assert_called_once()
+        discover_model.assert_not_called()
+
+    def test_reviewer_contains_model_catalog_failure(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.model = None
+        worker.models = []
+        worker.starimg_key = "test-key"
+        worker.starimg_base = "https://ai.starimg.ru/v1"
+        with patch(
+            "worker.choose_model_candidates",
+            side_effect=RuntimeError("Starimg returned HTTP 402"),
+        ):
+            self.assertFalse(worker._ensure_reviewer_model())
+
+        self.assertIsNone(worker.model)
+        self.assertEqual(worker.models, [])
+
     def test_rust_changes_run_stable_edition_2024_rustfmt_check(self):
         from worker import Worker
 
