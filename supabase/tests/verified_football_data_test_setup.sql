@@ -17,9 +17,10 @@ create table public.football_club (
   club_key text primary key,
   name text not null,
   name_en text,
-  country text
+  country text,
+  kind text not null default 'club'
 );
-insert into public.football_club values ('club-1','Клуб 1','Canonical Club One','Англия');
+insert into public.football_club values ('club-1','Клуб 1','Canonical Club One','Англия','club');
 
 create table public.club_name_seen (
   team text not null,
