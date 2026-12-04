@@ -82,6 +82,8 @@ jobs:
 
       - name: Verify unchanged club cache upserts do not rewrite rows
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/club_cache_noop_upsert_guard.test.sql
+      - name: Verify club aliases are equivalent when normalized after raw grouping
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/club_alias_group_before_normalize.test.sql
       - name: Apply private Telegram chat quiz session schema
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261105195504_telegram_chat_quiz_sessions.sql
 
