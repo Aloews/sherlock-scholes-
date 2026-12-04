@@ -48,7 +48,7 @@ CREATE TABLE public.rooms (
 
 CREATE TABLE public.teams (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  room_id UUID NOT NULL REFERENCES public.rooms(id),
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
   name TEXT,
   color TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -62,7 +62,7 @@ $$;
 
 CREATE TABLE public.room_players (
   id UUID NOT NULL DEFAULT gen_random_uuid() UNIQUE,
-  room_id UUID NOT NULL REFERENCES public.rooms(id),
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
   player_id BIGINT NOT NULL,
   team_id UUID,
   joined_at TIMESTAMPTZ DEFAULT now(),
@@ -71,7 +71,7 @@ CREATE TABLE public.room_players (
 
 CREATE TABLE public.rounds (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  room_id UUID NOT NULL REFERENCES public.rooms(id),
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
   team_id UUID NOT NULL,
   round_number INTEGER NOT NULL,
   status TEXT NOT NULL,
@@ -106,14 +106,14 @@ $$;
 
 CREATE TABLE public.round_cards (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  round_id UUID NOT NULL REFERENCES public.rounds(id),
+  round_id UUID NOT NULL REFERENCES public.rounds(id) ON DELETE CASCADE,
   card_id UUID NOT NULL DEFAULT gen_random_uuid(),
   card_order INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL
 );
 
 CREATE TABLE public.scores (
-  room_id UUID NOT NULL REFERENCES public.rooms(id),
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
   team_id UUID NOT NULL,
   round_id UUID NOT NULL REFERENCES public.rounds(id),
   points INTEGER NOT NULL,
@@ -128,23 +128,15 @@ ALTER TABLE public.rooms
   ADD CONSTRAINT fk_rooms_current_round
     FOREIGN KEY (current_round_id) REFERENCES public.rounds(id);
 
-ALTER TABLE public.teams
-  ADD CONSTRAINT teams_room_id_fkey
-    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
-
 ALTER TABLE public.room_players
   ADD CONSTRAINT room_players_player_id_fkey
     FOREIGN KEY (player_id) REFERENCES public.players(id),
-  ADD CONSTRAINT room_players_room_id_fkey
-    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
   ADD CONSTRAINT room_players_team_id_fkey
     FOREIGN KEY (team_id) REFERENCES public.teams(id);
 
 ALTER TABLE public.rounds
   ADD CONSTRAINT rounds_explainer_id_fkey
     FOREIGN KEY (explainer_id) REFERENCES public.players(id),
-  ADD CONSTRAINT rounds_room_id_fkey
-    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
   ADD CONSTRAINT rounds_team_id_fkey
     FOREIGN KEY (team_id) REFERENCES public.teams(id);
 
@@ -153,8 +145,6 @@ ALTER TABLE public.round_cards
     FOREIGN KEY (card_id) REFERENCES public.cards(id);
 
 ALTER TABLE public.scores
-  ADD CONSTRAINT scores_room_id_fkey
-    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
   ADD CONSTRAINT scores_team_id_fkey
     FOREIGN KEY (team_id) REFERENCES public.teams(id);
 
