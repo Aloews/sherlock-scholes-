@@ -23,8 +23,22 @@ const COUNTRY_INTENTS: Array<{ code: string; aliases: string[] }> = [
   { code: "JP", aliases: ["япон", "japan", "japanese"] },
 ];
 
+// Actual values observed in cards.country. The source is not fully normalized:
+ // some historical rows use localized country labels and the British Isles use
+ // ISO-3166-2 subdivisions. Keep the aliases centralized for every query path.
 const COUNTRY_STORAGE_ALIASES: Record<string, string[]> = {
   RU: ["RU", "Россия", "Russia", "Russian Federation"],
+  DE: ["DE", "Германия", "Germany"],
+  ES: ["ES", "Испания", "Spain"],
+  GB: ["GB", "GB-ENG"],
+  AR: ["AR", "Аргентина"],
+  BR: ["BR", "Бразилия"],
+  TR: ["TR", "Турция"],
+  NL: ["NL", "Королевство Нидерландов"],
+  FR: ["FR", "Франция"],
+  CO: ["CO", "Колумбия"],
+  CL: ["CL", "Чили"],
+  NG: ["NG", "Нигерия"],
 };
 
 export function countryStorageValues(codes: string[]): string[] {
