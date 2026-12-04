@@ -437,8 +437,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 ],
             })
             self.assertEqual(len(result["card_ids"]), 100)
-            self.assertEqual(result["card_ids"][0], "valid-1")
-            self.assertEqual(result["card_ids"][-1], "valid-100")
+            expected_catalog = worker.compact_deck_catalog(
+                payload["catalog"], payload["prompt"], [], 100
+            )
+            self.assertEqual(result["card_ids"], [row["id"] for row in expected_catalog[:100]])
+            self.assertEqual(len(set(result["card_ids"])), 100)
             self.assertEqual(observed["num_predict"], 1000)
             self.assertEqual(observed["num_ctx"], 16384)
             self.assertEqual(len(json.loads(observed["user"])["catalog"]), 100)
