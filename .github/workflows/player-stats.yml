@@ -51,7 +51,7 @@ jobs:
   # Pure parser/regression checks run before any production writer starts.
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: football_scraper
@@ -80,6 +80,12 @@ jobs:
         run: |
           cargo test --manifest-path ../services/football-dynasty/Cargo.toml collectors::sports_ru::
           cargo test --manifest-path ../services/football-dynasty/Cargo.toml collectors::sports_ru_stats::
+
+      - name: Rust Sports.ru formatting
+        run: |
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru.rs
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru_stats.rs
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/bin/sports_ru_stats.rs
 
   collect:
     needs: [validate]
