@@ -60,9 +60,9 @@ jobs:
           set -euo pipefail
           # Direct database host is IPv6-only for this project. GitHub-hosted
           # runners need the shared Supavisor session pooler (IPv4, port 5432).
-          # Supabase pooler cluster index is not derivable from region, so probe
-          # candidate DNS names and authenticate with the real secret. Never
-          # print the connection URI or credentials.
+          # Supabase pooler cluster index may vary within a region. Probe every
+          # resolvable endpoint, and test only the number of distinct password
+          # encodings actually produced. Never print the URI or credentials.
           python3 - <<'PY' > "$RUNNER_TEMP/pooler-uri-template.json"
           import json, os, re
           from urllib.parse import quote, unquote
@@ -88,7 +88,8 @@ jobs:
           # Shared pooler requires postgres.<project-ref>, unlike the direct
           # endpoint's postgres username.
           role = username.split(".", 1)[0]
-          pool_user = role + ".konoavrduynecxblqfvq"
+          tenant_user = role + ".konoavrduynecxblqfvq"
+          pool_user = username if username == tenant_user else tenant_user
           suffix = match.group("suffix") or "/postgres"
           if "?" not in suffix:
               suffix += "?sslmode=require"
@@ -101,6 +102,12 @@ jobs:
               "suffix": suffix,
           }))
           PY
+          variant_count="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" <<'PY'
+          import json, sys
+          cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(len(cfg["password_variants"]))
+          PY
+          )"
           found=0
           resolved=0
           attempted=0
@@ -110,7 +117,7 @@ jobs:
               continue
             fi
             resolved=$((resolved + 1))
-            for password_variant in 0 1; do
+            for ((password_variant=0; password_variant<variant_count; password_variant++)); do
               candidate_url="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" "$host" "$password_variant" <<'PY'
           import json, sys
           cfg = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -136,7 +143,7 @@ jobs:
             if [ "$found" -eq 1 ]; then break; fi
           done
           if [ "$found" -ne 1 ]; then
-            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint found (DNS candidates resolved: $resolved; connection attempts: $attempted)."
+            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint found (DNS candidates resolved: $resolved; connection attempts: $attempted; password encodings: $variant_count)."
             exit 1
           fi
 
