@@ -104,3 +104,19 @@ export async function setAliasRoomDeckFilter(
     { filter },
   );
 }
+
+/**
+ * Close a playing room only when every round is complete. This is a recovery
+ * path for a client that survived a lost finalization response; the Rust API
+ * rechecks membership and round state inside one PostgreSQL transaction.
+ */
+export async function reconcileAliasFinishedRoom(
+  roomId: string,
+  initData: string | null,
+): Promise<void> {
+  const result = await postAliasRoom<unknown>(
+    `/api/v1/alias/rooms/${encodeURIComponent(roomId)}/reconcile-finished`,
+    initData,
+  );
+  if (result !== true) throw new Error('INVALID_ALIAS_ROOM_RECONCILE_RESPONSE');
+}
