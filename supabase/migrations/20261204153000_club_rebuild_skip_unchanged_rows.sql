@@ -132,11 +132,23 @@ BEGIN
       ) x
      ORDER BY x.card_id, x.n DESC, x.club_key
   ),
+  -- Resolve each distinct Sports.ru club slug once, not once per player.
+  -- Production currently has 1,826 non-null player rows but only 176 slugs.
+  sports_ru_club_keys AS MATERIALIZED (
+    SELECT candidates.club_slug,
+           resolve_club_key(candidates.club_slug, NULL) AS club_key
+      FROM (
+        SELECT DISTINCT s.club_slug
+          FROM sports_ru_player s
+          JOIN cards c ON c.id = s.card_id AND c.active AND c.category = 'player'
+         WHERE s.club_slug IS NOT NULL
+      ) candidates
+  ),
   from_sports_ru AS (
-    SELECT s.card_id, resolve_club_key(s.club_slug, NULL), 3, 'sports_ru'
+    SELECT s.card_id, k.club_key, 3, 'sports_ru'
       FROM sports_ru_player s
       JOIN cards c ON c.id = s.card_id AND c.active AND c.category = 'player'
-     WHERE s.club_slug IS NOT NULL
+      JOIN sports_ru_club_keys k ON k.club_slug = s.club_slug
   )
   SELECT * FROM from_wikidata
   UNION ALL SELECT * FROM wiki
