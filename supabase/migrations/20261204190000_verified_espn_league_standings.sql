@@ -349,7 +349,7 @@ as $function$
          e.team_name,
          e.crest_url,
          e.played, e.wins, e.draws, e.losses, e.goals_for, e.goals_against,
-         e.goal_diff, e.points, e.form,
+         e.goal_diff, e.points, lower(e.form),
          case when (select count(*) from public.espn_standings_entry x
                      where x.snapshot_id = e.snapshot_id) =
                    (select count(*) from public.espn_standings_entry x
