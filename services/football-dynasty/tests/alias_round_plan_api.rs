@@ -76,6 +76,90 @@ fn database_app(identity: i64) -> (axum::Router, PgPool) {
 
 #[tokio::test]
 #[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn alias_runtime_role_is_scoped_to_verified_room_membership() {
+    let room_a = Uuid::new_v4();
+    let room_b = Uuid::new_v4();
+    let team_a = Uuid::new_v4();
+    let team_b = Uuid::new_v4();
+    let (_, db) = database_app(7);
+
+    sqlx::query(
+        "INSERT INTO public.rooms (id, host_id, status, mode)
+         VALUES ($1, 7, 'waiting', 'team'), ($2, 9, 'waiting', 'team')",
+    )
+    .bind(room_a)
+    .bind(room_b)
+    .execute(&db)
+    .await
+    .expect("rooms");
+
+    sqlx::query(
+        "INSERT INTO public.teams (id, room_id) VALUES ($1, $3), ($2, $4)",
+    )
+    .bind(team_a)
+    .bind(team_b)
+    .bind(room_a)
+    .bind(room_b)
+    .execute(&db)
+    .await
+    .expect("teams");
+
+    sqlx::query(
+        "INSERT INTO public.room_players (room_id, player_id, team_id)
+         VALUES ($1, 7, $3), ($1, 8, $3), ($2, 9, $4)",
+    )
+    .bind(room_a)
+    .bind(room_b)
+    .bind(team_a)
+    .bind(team_b)
+    .execute(&db)
+    .await
+    .expect("room membership");
+
+    let mut tx = db.begin().await.expect("transaction");
+    sqlx::query("SET LOCAL ROLE fd_runtime")
+        .execute(&mut *tx)
+        .await
+        .expect("restricted database role");
+    sqlx::query("SELECT set_config('fd.telegram_id', '7', true)")
+        .execute(&mut *tx)
+        .await
+        .expect("verified Telegram identity");
+
+    let visible_rooms: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM public.rooms ORDER BY id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .expect("room RLS");
+    assert_eq!(visible_rooms, vec![room_a]);
+
+    let visible_roster: Vec<i64> = sqlx::query_scalar(
+        "SELECT player_id FROM public.room_players WHERE room_id = $1 ORDER BY player_id",
+    )
+    .bind(room_a)
+    .fetch_all(&mut *tx)
+    .await
+    .expect("room roster RLS");
+    assert_eq!(visible_roster, vec![7, 8]);
+
+    sqlx::query("SELECT set_config('fd.telegram_id', '9', true)")
+        .execute(&mut *tx)
+        .await
+        .expect("switch verified identity");
+    let other_identity_rooms: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM public.rooms ORDER BY id",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .expect("second room RLS");
+    assert_eq!(other_identity_rooms, vec![room_b]);
+
+    tx.commit().await.expect("commit");
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
 async fn end_round_requires_room_membership_and_is_idempotent() {
     let room_id = Uuid::new_v4();
     let round_id = Uuid::new_v4();
