@@ -124,16 +124,55 @@ def parse_roster(page):
 
 
 def get(url):
+    """Fetch one public profile/page and preserve response evidence.
+
+    Anti-bot/rate-limit responses are not retried. They apply to the source
+    edge, not to one club; the caller will stop the batch rather than multiply
+    blocked requests.
+    """
+    get.last_status = None
+    get.last_bytes = 0
+    get.last_error = None
     for attempt in range(RETRIES):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=45) as fh:
-                return fh.read().decode("utf-8", "replace")
-        except Exception:                                       # noqa: BLE001
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
+            with urllib.request.urlopen(req, timeout=30) as fh:
+                raw = fh.read()
+                get.last_status = getattr(fh, "status", 200)
+                get.last_bytes = len(raw)
+                return raw.decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            get.last_status = exc.code
+            get.last_bytes = 0
+            get.last_error = "http_%d" % exc.code
+            if exc.code in (403, 429) or exc.code < 500 or attempt + 1 == RETRIES:
+                return None
+        except Exception as exc:                                 # noqa: BLE001
+            get.last_error = type(exc).__name__
             if attempt + 1 == RETRIES:
                 return None
-            time.sleep(PAUSE * 3 * (attempt + 1))
+        time.sleep(PAUSE * 3 * (attempt + 1))
     return None
+
+
+get.last_status = None
+get.last_bytes = 0
+get.last_error = None
+
+
+def record_roster_state(club_key, status, roster_count=None, error=None):
+    result = sb("rpc/record_club_roster_refresh", method="POST", body={
+        "p_club_key": club_key,
+        "p_status": status,
+        "p_roster_count": roster_count,
+        "p_http_status": get.last_status,
+        "p_response_bytes": get.last_bytes,
+        "p_error": error or get.last_error,
+    })
+    if result is True or (isinstance(result, list) and result and result[0] is True):
+        return True
+    print("  ⚠️ не удалось сохранить состояние ростера: %s" % club_key, flush=True)
+    return False
 
 
 def sb(path, method="GET", body=None, params=None):
@@ -163,17 +202,13 @@ def read_all(path, params):
 
 
 def clubs_to_do(limit):
-    """Клубы в порядке «сколько его видно»: сперва те, чьи матчи игрок увидит."""
-    clubs = read_all("football_club", {
-        "select": "club_key,name,name_en,transfermarkt_id,crest_url",
-        "kind": "eq.club", "order": "club_key"})
-    stats = sb("rpc/club_directory", method="POST",
-               body={"p_lang": "ru", "p_query": None, "p_limit": 10000})
-    by_key = {d["club_key"]: d for d in stats}
-    for c in clubs:
-        c["matches"] = (by_key.get(c["club_key"]) or {}).get("matches") or 0
-    clubs.sort(key=lambda c: (-c["matches"], c["club_key"]))
-    return clubs[:limit] if limit else clubs
+    """Use a DB-backed due queue; do not restart at the same first 200 clubs."""
+    rows = sb("rpc/club_rosters_to_refresh", method="POST", body={
+        "p_limit": limit or 500,
+    })
+    if rows is None:
+        raise SystemExit("club_rosters_to_refresh не ответила — обход отменён")
+    return rows
 
 
 VOTES_NEEDED = 2      # один голос — не мост, см. ниже
@@ -257,7 +292,7 @@ def roster_confirms(rows, votes, tm_id):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--limit", type=int, default=0, help="сколько клубов (0 — все)")
+    ap.add_argument("--limit", type=int, default=0, help="сколько клубов (0 — 500 в расписании)")
     ap.add_argument("--club", default=None, help="один club_key")
     args = ap.parse_args()
     apply_ = os.environ.get("APPLY") == "1"
@@ -266,91 +301,157 @@ def main():
     if args.club:
         clubs = [c for c in clubs if c["club_key"] == args.club]
 
-    # ⚠️ ЧЕЙ ЭТО verein УЖЕ. Голосование задумано против ОДНОГО устаревшего
-    # игрока, и против него работает. Оно не работает, когда игроки ходят
-    # между двумя клубами ОДНОГО ВЛАДЕЛЬЦА: у «Страсбура» двое из пяти
-    # голосовавших уже числились в «Челси», двух голосов хватило, и «Страсбур»
-    # получил verein/631 — заявку «Челси» целиком. Снаружи безупречно: 28
-    # игроков, у всех цена. Поймалось тем, что Палмер и Эстевао оказались в
-    # ДВУХ заявках сразу.
-    #
-    # Имена в сравнении по-прежнему не участвуют: один verein — один клуб.
+    # One Transfermarkt verein can belong to only one canonical club key.
     taken = {c["transfermarkt_id"]: c["club_key"]
-             for c in read_all("football_club",
-                               {"select": "club_key,transfermarkt_id",
-                                "transfermarkt_id": "not.is.null",
-                                "order": "club_key"})}
-    print("Клубов в работе: %d  (APPLY=%s)"
+             for c in read_all("football_club", {
+                 "select": "club_key,transfermarkt_id",
+                 "transfermarkt_id": "not.is.null",
+                 "order": "club_key"
+             })}
+    print("Клубов в очереди: %d  (APPLY=%s)"
           % (len(clubs), "да" if apply_ else "нет — сухой прогон"), flush=True)
 
     bridged = players = priced = lost = no_id = rejected = stolen = 0
+    blocked = write_failed = parse_empty = processed = 0
+    consecutive_parse_empty = 0
+    provider_blocked = False
+
     for i, c in enumerate(clubs, 1):
-        tm_id, how, votes = club_tm_id(c["club_key"], c.get("transfermarkt_id"))
+        club_key = c["club_key"]
+        # Reset response metadata before a multi-request bridge lookup.
+        get.last_status = None
+        get.last_bytes = 0
+        get.last_error = None
+        tm_id, how, votes = club_tm_id(club_key, c.get("transfermarkt_id"))
         if not tm_id:
             no_id += 1
-            print("  %-24s моста нет (%s)" % (c["club_key"][:24], how), flush=True)
+            if get.last_status in (403, 429):
+                blocked += 1
+                provider_blocked = True
+                if apply_:
+                    record_roster_state(club_key, "provider_blocked", error=get.last_error or how)
+                print("  ⛔ источник ограничил запросы при поиске моста; останавливаю пакет (%s)"
+                      % club_key, flush=True)
+                break
+            if apply_:
+                record_roster_state(club_key, "no_bridge", error=how)
+            print("  %-24s моста пока нет (%s)" % (club_key[:24], how), flush=True)
             continue
-        owner = bridge_owner(tm_id, c["club_key"], taken)
+
+        owner = bridge_owner(tm_id, club_key, taken)
         if owner:
             stolen += 1
+            if apply_:
+                record_roster_state(club_key, "no_bridge", error="verein already assigned to " + owner)
             print("  %-24s verein/%-7s ОТВЕРГНУТ: это мост клуба «%s»"
-                  % (c["club_key"][:24], tm_id, owner), flush=True)
+                  % (club_key[:24], tm_id, owner), flush=True)
             continue
+
         page = get(CLUB_PAGE % tm_id)
-        time.sleep(PAUSE)
-        rows = parse_roster(page)
-        if rows and not roster_confirms(rows, votes, tm_id):
-            # Голоса сошлись, а в составе тех игроков нет — мост неверен.
-            rejected += 1
-            print("  %-24s verein/%-7s ОТВЕРГНУТ: голосовавших нет в составе"
-                  % (c["club_key"][:24], tm_id), flush=True)
-            continue
-        if not c.get("transfermarkt_id"):
-            bridged += 1
-            taken[tm_id] = c["club_key"]     # иначе следующий клуб этого же
-            if apply_:                       # прогона возьмёт тот же verein
-                sb("football_club", method="PATCH",
-                   params={"club_key": "eq." + c["club_key"]},
-                   body={"transfermarkt_id": tm_id})
-        if not rows:
-            # ⚠️ Пустой разбор — отказ, а не «в клубе никого нет».
+        http_status = get.last_status
+        response_bytes = get.last_bytes
+        if page is None:
             lost += 1
-            print("  ⚠️ %-24s verein/%-7s состав НЕ РАЗОБРАН" % (c["club_key"][:24], tm_id),
+            status = "provider_blocked" if http_status in (403, 429) else "parse_empty"
+            if apply_:
+                record_roster_state(club_key, status, error=get.last_error or status)
+            print("  ⚠️ %-24s verein/%-7s HTTP %s, bytes=%d, error=%s"
+                  % (club_key[:24], tm_id, http_status, response_bytes, get.last_error or "empty"),
                   flush=True)
+            if http_status in (403, 429):
+                blocked += 1
+                provider_blocked = True
+                break
             continue
-        players += len(rows)
-        priced += sum(1 for r in rows if r["market_value_eur"])
-        total = sum(r["market_value_eur"] or 0 for r in rows)
+
+        rows = parse_roster(page)
+        if not rows:
+            lost += 1
+            parse_empty += 1
+            consecutive_parse_empty += 1
+            if apply_:
+                record_roster_state(
+                    club_key, "parse_empty", error="HTTP %s, body_bytes=%d, no roster rows parsed"
+                    % (http_status, response_bytes)
+                )
+            print("  ⚠️ %-24s verein/%-7s парсер не нашёл строк (HTTP %s, bytes=%d)"
+                  % (club_key[:24], tm_id, http_status, response_bytes), flush=True)
+            # A run of empty parses usually means source markup changed. Stop
+            # before marking hundreds of valid squads as empty.
+            if consecutive_parse_empty >= 3:
+                print("  ⛔ три пустых разбора подряд — вероятно изменилась вёрстка; пакет остановлен",
+                      flush=True)
+                break
+            continue
+        consecutive_parse_empty = 0
+
+        if not roster_confirms(rows, votes, tm_id):
+            rejected += 1
+            if apply_:
+                record_roster_state(club_key, "no_bridge", len(rows), error="roster did not confirm bridge voters")
+            print("  %-24s verein/%-7s ОТВЕРГНУТ: голосовавших нет в составе"
+                  % (club_key[:24], tm_id), flush=True)
+            continue
+
+        # Persist a newly discovered mapping only after an actual roster has
+        # been fetched and independently confirmed. Never cache a failed page.
+        if not c.get("transfermarkt_id"):
+            if apply_:
+                patch = sb("football_club", method="PATCH",
+                           params={"club_key": "eq." + club_key},
+                           body={"transfermarkt_id": tm_id})
+                if patch is None:
+                    write_failed += 1
+                    record_roster_state(club_key, "write_failed", error="failed to persist club Transfermarkt ID")
+                    continue
+            bridged += 1
+            taken[tm_id] = club_key
+
+        priced_count = sum(1 for row in rows if row["market_value_eur"])
+        total = sum(row["market_value_eur"] or 0 for row in rows)
         print("  %-24s verein/%-7s %2d игроков, %2d с ценой, %s € (%s)"
-              % (c["club_key"][:24], tm_id, len(rows),
-                 sum(1 for r in rows if r["market_value_eur"]),
+              % (club_key[:24], tm_id, len(rows), priced_count,
                  "{:,}".format(total), how), flush=True)
+        players += len(rows)
+        priced += priced_count
+
         if apply_:
-            # Один клуб — одна транзакция, и она заменяет состав целиком:
-            # ушедший игрок обязан ИСЧЕЗНУТЬ, а не остаться навсегда.
-            res = sb("rpc/apply_club_roster", method="POST",
-                     body={"p_club_key": c["club_key"], "p_rows": rows})
-            r0 = (res[0] if isinstance(res, list) else res) or {}
-            if r0.get("removed"):
-                print("      выбыло из состава: %d" % r0["removed"], flush=True)
+            result = sb("rpc/apply_club_roster", method="POST",
+                        body={"p_club_key": club_key, "p_rows": rows})
+            value = (result[0] if isinstance(result, list) and result else result)
+            if not isinstance(value, dict) or int(value.get("written") or 0) <= 0:
+                write_failed += 1
+                record_roster_state(club_key, "write_failed", error="apply_club_roster returned no written rows")
+                print("      ⚠️ запись ростера не подтверждена", flush=True)
+                continue
+            if not record_roster_state(club_key, "success", len(rows)):
+                write_failed += 1
+                continue
+            removed = int(value.get("removed") or 0)
+            if removed:
+                print("      выбыло из состава: %d" % removed, flush=True)
+        processed += 1
+        if i % 25 == 0:
+            print("  %d/%d, обработано %d, игроков %d, пустых разборов %d, блокировок %d, отказов записи %d"
+                  % (i, len(clubs), processed, players, lost, blocked, write_failed), flush=True)
+        time.sleep(PAUSE)
 
     print("-" * 74)
-    print("Мостов заведено (клуб → id на TM) : %d" % bridged)
-    print("Игроков в составах                : %d, из них с ценой %d" % (players, priced))
-    if no_id:
-        print("Клубов без моста                  : %d — голоса игроков не "
-              "сошлись или игроков с transfermarkt_id нет вовсе" % no_id)
-    if rejected:
-        print("Мостов отвергнуто ростером        : %d — голоса сошлись, а в "
-              "составе тех игроков не оказалось" % rejected)
-    if stolen:
-        print("Мостов отвергнуто как чужие       : %d — verein уже принадлежит "
-              "другому клубу" % stolen)
+    print("Клубов успешно обновлено             : %d" % processed)
+    print("Мостов заведено (клуб → id на TM)    : %d" % bridged)
+    print("Игроков в составах                   : %d, из них с ценой %d" % (players, priced))
+    print("Клубов без моста                     : %d" % no_id)
+    print("Мостов отвергнуто как чужие/неверные : %d" % (rejected + stolen))
     if lost:
-        print("⚠️ СОСТАВОВ НЕ РАЗОБРАНО          : %d — их пустота НИЧЕГО не "
-              "значит, повторить прогон" % lost)
+        print("⚠️ Составов не разобрано/нет ответа  : %d" % lost)
+    if blocked:
+        print("⛔ Transfermarkt HTTP 403/429        : %d; пакет остановлен" % blocked)
+    if write_failed:
+        print("⚠️ Ошибок записи/подтверждения       : %d" % write_failed)
     if not apply_:
         print("\nСухой прогон. APPLY=1 — записать.")
+    if apply_ and (lost or blocked or write_failed):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
