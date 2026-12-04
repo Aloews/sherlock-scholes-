@@ -29,6 +29,7 @@ jobs:
       GITHUB_REPOSITORY: Aloews/sherlock-scholes-
       AGENT_ENABLED: "true"
       AGENT_ROLE: reviewer
+      REVIEWER_GITHUB_TOKEN_READ_ONLY: "true"
       SHERLOCK_EXECUTION_SCOPE: "true"
       SHERLOCK_BASE_BRANCH: main
       REVIEWER_PROVIDER: ollama
