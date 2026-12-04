@@ -425,6 +425,199 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
 
 #[tokio::test]
 #[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn reconcile_finished_room_requires_membership_and_all_rounds_complete() {
+    let (host_app, db) = database_app(7);
+    let outsider_app = database_app(9).0;
+
+    let (create_status, created) = call_at(
+        host_app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{"total_rounds":1,"cards_per_round":5,"round_seconds":60}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(create_status, StatusCode::OK, "{created}");
+    let room_id = Uuid::parse_str(created["id"].as_str().expect("room id")).expect("UUID");
+    let team_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.teams WHERE room_id = $1 ORDER BY created_at, id LIMIT 1",
+    )
+    .bind(room_id)
+    .fetch_one(&db)
+    .await
+    .expect("room team");
+    let completed_round_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.rounds
+           (id, room_id, team_id, round_number, status, explainer_id, time_seconds, ended_at)
+         VALUES ($1, $2, $3, 1, 'completed', 7, 60, now())",
+    )
+    .bind(completed_round_id)
+    .bind(room_id)
+    .bind(team_id)
+    .execute(&db)
+    .await
+    .expect("completed round");
+    sqlx::query(
+        "UPDATE public.rooms
+            SET status = 'playing', current_round_id = $2, started_at = now()
+          WHERE id = $1",
+    )
+    .bind(room_id)
+    .bind(completed_round_id)
+    .execute(&db)
+    .await
+    .expect("stalled playing room");
+
+    let endpoint = format!("/api/v1/alias/rooms/{room_id}/reconcile-finished");
+    let (finish_status, finished) = call_at(
+        host_app.clone(),
+        &endpoint,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(finish_status, StatusCode::OK, "{finished}");
+    assert_eq!(finished, json!(true));
+    let state: String = sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+        .bind(room_id)
+        .fetch_one(&db)
+        .await
+        .expect("finished room");
+    assert_eq!(state, "finished");
+
+    let (repeat_status, repeated) = call_at(
+        host_app.clone(),
+        &endpoint,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(repeat_status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated, json!(true));
+
+    // A non-member must not be able to close the same room.
+    let other_room = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.rooms (id, host_id, status, mode, code)
+         VALUES ($1, 7, 'playing', 'team', 'QWERTY')",
+    )
+    .bind(other_room)
+    .execute(&db)
+    .await
+    .expect("other room");
+    let other_team: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.teams (room_id, name) VALUES ($1, 'Team A') RETURNING id",
+    )
+    .bind(other_room)
+    .fetch_one(&db)
+    .await
+    .expect("other room team");
+    sqlx::query(
+        "INSERT INTO public.room_players (room_id, player_id, team_id)
+         VALUES ($1, 7, $2)",
+    )
+    .bind(other_room)
+    .bind(other_team)
+    .execute(&db)
+    .await
+    .expect("other room host membership");
+    let other_round = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, time_seconds)
+         VALUES ($1, $2, $3, 1, 'completed', 60)",
+    )
+    .bind(other_round)
+    .bind(other_room)
+    .bind(other_team)
+    .execute(&db)
+    .await
+    .expect("other room completed round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(other_room)
+        .bind(other_round)
+        .execute(&db)
+        .await
+        .expect("other room current round");
+
+    let (outsider_status, _) = call_at(
+        outsider_app,
+        &format!("/api/v1/alias/rooms/{other_room}/reconcile-finished"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(outsider_status, StatusCode::NOT_FOUND);
+    let outsider_room_state: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(other_room)
+            .fetch_one(&db)
+            .await
+            .expect("outsider room state");
+    assert_eq!(outsider_room_state, "playing");
+
+    // A member cannot use reconciliation to skip a pending round.
+    let pending_room = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.rooms (id, host_id, status, mode, code)
+         VALUES ($1, 7, 'playing', 'team', 'ASDFGH')",
+    )
+    .bind(pending_room)
+    .execute(&db)
+    .await
+    .expect("pending room");
+    let pending_team: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.teams (room_id, name) VALUES ($1, 'Team A') RETURNING id",
+    )
+    .bind(pending_room)
+    .fetch_one(&db)
+    .await
+    .expect("pending room team");
+    sqlx::query(
+        "INSERT INTO public.room_players (room_id, player_id, team_id)
+         VALUES ($1, 7, $2)",
+    )
+    .bind(pending_room)
+    .bind(pending_team)
+    .execute(&db)
+    .await
+    .expect("pending room host membership");
+    let pending_round = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, time_seconds)
+         VALUES ($1, $2, $3, 1, 'pending', 60)",
+    )
+    .bind(pending_round)
+    .bind(pending_room)
+    .bind(pending_team)
+    .execute(&db)
+    .await
+    .expect("pending round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(pending_room)
+        .bind(pending_round)
+        .execute(&db)
+        .await
+        .expect("pending room current round");
+
+    let (pending_status, _) = call_at(
+        host_app,
+        &format!("/api/v1/alias/rooms/{pending_room}/reconcile-finished"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(pending_status, StatusCode::CONFLICT);
+    let pending_room_state: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(pending_room)
+            .fetch_one(&db)
+            .await
+            .expect("pending room state");
+    assert_eq!(pending_room_state, "playing");
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
 async fn end_round_requires_room_membership_and_is_idempotent() {
     let room_id = Uuid::new_v4();
     let round_id = Uuid::new_v4();
