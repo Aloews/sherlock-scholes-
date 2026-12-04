@@ -60,19 +60,89 @@ jobs:
           print(f"PostgreSQL URI is present and host-shaped: {host}")
           PY
 
+      - name: Resolve an IPv4 Supabase session-pooler endpoint and verify access
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Direct database host is IPv6-only for this project. GitHub-hosted
+          # runners need the shared Supavisor session pooler (IPv4, port 5432).
+          # Supabase pooler cluster index is not derivable from region, so probe
+          # candidate DNS names and authenticate with the real secret. Never
+          # print the connection URI or credentials.
+          python3 - <<'PY' > "$RUNNER_TEMP/pooler-uri-template.json"
+          import json, os, re
+          value = os.environ.get("SUPABASE_DB_URL", "")
+          match = re.fullmatch(
+              r"(?P<scheme>postgres(?:ql)?://)(?P<userinfo>[^@]+)@(?P<authority>[^/?#]+)(?P<suffix>/[^#]*)?",
+              value,
+              re.IGNORECASE,
+          )
+          if not match:
+              raise SystemExit("SUPABASE_DB_URL is not a parseable PostgreSQL URI")
+          userinfo = match.group("userinfo")
+          username, separator, password = userinfo.partition(":")
+          if not separator or not username or not password:
+              raise SystemExit("SUPABASE_DB_URL must include a database username and password")
+          # Shared pooler requires postgres.<project-ref>, unlike the direct
+          # endpoint's postgres username. Preserve URL-encoded password bytes.
+          role = username.split(".", 1)[0]
+          pool_user = role + ".konoavrduynecxblqfvq"
+          suffix = match.group("suffix") or "/postgres"
+          if "?" not in suffix:
+              suffix += "?sslmode=require"
+          elif "sslmode=" not in suffix:
+              suffix += "&sslmode=require"
+          print(json.dumps({
+              "scheme": match.group("scheme"),
+              "username": pool_user,
+              "password": password,
+              "suffix": suffix,
+          }))
+          PY
+          found=0
+          for index in $(seq 0 12); do
+            host="aws-$index-eu-central-1.pooler.supabase.com"
+            if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
+              continue
+            fi
+            candidate_url="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" "$host" <<'PY'
+          import json, sys
+          cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+          print(cfg["scheme"] + cfg["username"] + ":" + cfg["password"] +
+                "@" + sys.argv[2] + ":5432" + cfg["suffix"])
+          PY
+          )"
+            if docker run --rm --network host -e DATABASE_URL="$candidate_url" postgres:17-alpine \
+              sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null 2>&1'; then
+              printf 'BACKUP_DATABASE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
+              echo "Authenticated through Supabase IPv4 session pooler (cluster index $index)."
+              found=1
+              break
+            fi
+          done
+          if [ "$found" -ne 1 ]; then
+            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint was found for this project."
+            exit 1
+          fi
+
       - name: Create PostgreSQL custom archive and verify its catalog
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/sherlock-scholes-db-backup"
-          docker run --rm --network host             -e SUPABASE_DB_URL             -v "$RUNNER_TEMP/sherlock-scholes-db-backup:/backup"             postgres:17-alpine sh -euc '
-              pg_dump --no-password --format=custom --compress=6 --no-owner                 --dbname "$SUPABASE_DB_URL" --file /backup/database.dump
+          docker run --rm --network host \
+            -e DATABASE_URL="$BACKUP_DATABASE_URL" \
+            -v "$RUNNER_TEMP/sherlock-scholes-db-backup:/backup" \
+            postgres:17-alpine sh -euc '
+              pg_dump --no-password --format=custom --compress=6 --no-owner \
+                --dbname "$DATABASE_URL" --file /backup/database.dump
               test -s /backup/database.dump
               pg_restore --list /backup/database.dump > /backup/database.toc
               test -s /backup/database.toc
               pg_dump --version > /backup/pg_dump_version.txt
             '
-          sha256sum "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump"             > "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump.sha256"
+          sha256sum "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump" \
+            > "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump.sha256"
           (
             cd "$RUNNER_TEMP/sherlock-scholes-db-backup"
             sha256sum --check database.dump.sha256
