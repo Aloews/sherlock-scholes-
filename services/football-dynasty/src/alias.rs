@@ -691,21 +691,26 @@ async fn alias_end_round(
 ) -> Result<Json<AliasRoundEndResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.rounds WHERE id = $1)")
-            .bind(round_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if !exists {
-        return Err(ApiError::not_found());
-    }
+    let (round_status, room_status, current_round_id) =
+        sqlx::query_as::<_, (String, String, Option<Uuid>)>(
+            "SELECT r.status, ro.status, ro.current_round_id
+               FROM public.rounds AS r
+               JOIN public.rooms AS ro ON ro.id = r.room_id
+              WHERE r.id = $1
+              FOR UPDATE OF ro, r",
+        )
+        .bind(round_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
 
     let member_id: Option<i64> = sqlx::query_scalar(
         "SELECT rp.player_id
            FROM public.room_players AS rp
-           JOIN public.rounds AS r ON r.room_id = rp.room_id
-          WHERE r.id = $1 AND rp.player_id = $2
-          FOR KEY SHARE OF rp",
+          WHERE rp.room_id = (
+                SELECT room_id FROM public.rounds WHERE id = $1
+          ) AND rp.player_id = $2
+          FOR KEY SHARE",
     )
     .bind(round_id)
     .bind(identity.telegram_id)
@@ -716,6 +721,20 @@ async fn alias_end_round(
             StatusCode::FORBIDDEN,
             "room_membership_required",
         ));
+    }
+
+    if round_status == "completed" {
+        tx.commit().await?;
+        return Ok(Json(AliasRoundEndResponse {
+            outcome: "already_ended".into(),
+            next_round_id: None,
+        }));
+    }
+    if round_status != "active"
+        || room_status != "playing"
+        || current_round_id != Some(round_id)
+    {
+        return Err(ApiError::conflict("alias_round_not_current"));
     }
 
     let claimed = sqlx::query_as::<_, AliasRoundClaim>(
