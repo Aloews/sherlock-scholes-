@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from datetime import datetime, timezone
 import re
 import sys
 from urllib.parse import urlparse
@@ -166,7 +167,8 @@ def parse_standings(payload: object, *, expected_teams: int | None = None) -> di
                 "team_id": team_id,
                 "team_name": team_name,
                 "crest_url": crest if isinstance(crest, str) and crest.startswith("https://") else None,
-                "form": str(stats["form"])[:20].upper() if stats.get("form") is not None else None,
+                "form": "".join(ch for ch in str(stats["form"]).upper() if ch in "WDL")[:5] or None
+                if stats.get("form") is not None else None,
             })
             output.append(row)
         if len(output) < 4:
@@ -243,6 +245,11 @@ def refresh(*, dry_run: bool = False, session: requests.Session | None = None) -
             )
             response.raise_for_status()
             snapshot = parse_standings(response.json(), expected_teams=expected)
+            if sport_key in CRITICAL_LEAGUES and snapshot["season_year"] != datetime.now(timezone.utc).year:
+                raise StandingsError(
+                    f"stale season year for critical league: expected {datetime.now(timezone.utc).year}, "
+                    f"received {snapshot['season_year']}"
+                )
             if dry_run:
                 print(f"DRY-RUN {sport_key} {snapshot['season_display_name']}: "
                       f"{sum(len(g['entries']) for g in snapshot['groups'])} teams")
