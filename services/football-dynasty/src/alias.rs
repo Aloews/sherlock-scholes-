@@ -45,6 +45,23 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
+async fn set_alias_database_context(
+    tx: &mut Transaction<'_, Postgres>,
+    telegram_id: i64,
+) -> Result<(), ApiError> {
+    crate::fd_query!("SET LOCAL ROLE fd_runtime")
+        .execute(&mut **tx)
+        .await?;
+    let _: String = crate::fd_query_scalar!(
+        String,
+        "SELECT set_config('fd.telegram_id', $1, true)"
+    )
+    .bind(telegram_id.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AliasRoundPlanRequest {
@@ -180,6 +197,7 @@ async fn alias_round_plan(
     Json(request): Json<AliasRoundPlanRequest>,
 ) -> Result<Json<Vec<AliasPlannedRound>>, ApiError> {
     let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let (_, plan) = load_alias_round_plan(&mut tx, request.room_id, identity.telegram_id).await?;
     tx.commit().await?;
     Ok(Json(plan))
@@ -215,6 +233,7 @@ async fn alias_start(
     Json(request): Json<AliasStartRequest>,
 ) -> Result<Json<AliasStartResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let room_status = sqlx::query_scalar::<_, String>(
         "SELECT status
            FROM public.rooms
@@ -342,6 +361,7 @@ async fn alias_activate_round(
         .ok_or_else(ApiError::unauthorized)?;
 
     let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let round = sqlx::query_as::<_, AliasRoundActivation>(
         "SELECT r.room_id,
                 r.round_number,
@@ -547,6 +567,7 @@ async fn alias_decide_card(
     };
 
     let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let card = sqlx::query_as::<_, AliasCardDecision>(
         "SELECT ro.id AS room_id,
                 r.id AS round_id,
@@ -659,6 +680,7 @@ async fn alias_end_round(
     Path(round_id): Path<Uuid>,
 ) -> Result<Json<AliasRoundEndResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let exists: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM public.rounds WHERE id = $1)")
             .bind(round_id)
