@@ -1719,8 +1719,9 @@ class Worker:
         permissions = repo.get("permissions") or {}
         # The independent reviewer only reads PRs/checks and posts issue comments.
         # The implementer still requires repository push permission.
+        role = getattr(self, "role", "implementer")
         if not permissions.get("pull") or (
-            self.role != "reviewer" and not permissions.get("push")
+            role != "reviewer" and not permissions.get("push")
         ):
             raise RuntimeError("GITHUB_TOKEN lacks the repository permissions required for this agent role")
         default_branch = str(repo.get("default_branch", "")).strip()
