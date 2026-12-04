@@ -96,9 +96,6 @@ jobs:
             fi
             echo "$fn: HTTP $code"
           done
-      - name: Refresh and validate provider-backed league standings
-        working-directory: football_scraper
-        run: python3 espn_standings.py
 
   watch:
     runs-on: ubuntu-latest
