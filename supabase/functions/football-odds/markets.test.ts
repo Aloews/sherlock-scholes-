@@ -2,12 +2,14 @@ import { creditCostForRequest, normalizeRegions, parseMarkets, reservationDispos
 
 Deno.test("market list defaults to h2h and deduplicates explicit markets", () => {
   if (parseMarkets(undefined).join(",") !== "h2h") throw new Error("default market changed");
-  if (parseMarkets("h2h,totals,h2h,btts").join(",") !== "h2h,totals,btts") throw new Error("dedupe failed");
+  if (parseMarkets("h2h,totals,h2h").join(",") !== "h2h,totals") throw new Error("dedupe failed");
 });
 
 Deno.test("unsupported markets fail closed", () => {
   let threw = false;
-  try { parseMarkets("h2h,player_points"); } catch { threw = true; }
+  try { parseMarkets("h2h,btts"); } catch (error) {
+    threw = String(error).includes("per-event") && String(error).includes("btts");
+  }
   if (!threw) throw new Error("unsupported market was accepted");
 });
 
@@ -42,19 +44,22 @@ Deno.test("team names, not outcome order, determine home and away", () => {
   if (rows[0]?.outcome_key !== "away" || rows[1]?.outcome_key !== "home") throw new Error("team mapping depends on order");
 });
 
-Deno.test("daily market rotation covers all four core markets without raising per-run cost", () => {
+Deno.test("daily market rotation covers only featured markets supported by /odds", () => {
   const markets = [
     rotatingMarketsForDate(new Date("2026-01-01T12:00:00Z"))[0],
     rotatingMarketsForDate(new Date("2026-01-02T12:00:00Z"))[0],
     rotatingMarketsForDate(new Date("2026-01-03T12:00:00Z"))[0],
     rotatingMarketsForDate(new Date("2026-01-04T12:00:00Z"))[0],
   ];
-  if (new Set(markets).size !== 4) throw new Error("core markets must rotate each day");
-  if (!["h2h", "spreads", "totals", "btts"].every((market) => markets.includes(market as typeof markets[number]))) {
-    throw new Error("one of the core markets is missing");
+  if (new Set(markets).size !== 3) throw new Error("three featured markets must rotate without repetition");
+  if (!["h2h", "spreads", "totals"].every((market) => markets.includes(market as typeof markets[number]))) {
+    throw new Error("a featured market is missing");
   }
-  if (rotatingMarketsForDate(new Date("2026-01-05T12:00:00Z"))[0] !== markets[0]) {
-    throw new Error("market rotation must repeat deterministically every four days");
+  if (markets.includes("btts" as typeof markets[number])) {
+    throw new Error("non-featured btts must never be requested through /odds");
+  }
+  if (rotatingMarketsForDate(new Date("2026-01-04T12:00:00Z"))[0] !== markets[0]) {
+    throw new Error("market rotation must repeat deterministically every three days");
   }
 });
 
