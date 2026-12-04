@@ -1101,6 +1101,92 @@ async fn another_test() {}
         self.assertIsNone(worker.model)
         self.assertEqual(worker.models, [])
 
+    def test_local_ollama_reviewer_uses_json_mode_and_reports_usage(self):
+        from worker import ollama_chat_completion
+
+        response = {
+            "message": {"content": '{"verdict":"approve","summary":"Looks good","findings":[]}'},
+            "prompt_eval_count": 120,
+            "eval_count": 45,
+        }
+        with patch("worker.ollama_request_json", return_value=response) as request:
+            answer, usage = ollama_chat_completion(
+                "http://127.0.0.1:11434", "qwen2.5-coder:3b",
+                "system prompt", "review this diff",
+            )
+
+        self.assertIn('"verdict":"approve"', answer)
+        self.assertEqual(usage["total_tokens"], 165)
+        url, payload = request.call_args.args
+        self.assertEqual(url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(payload["format"], "json")
+        self.assertFalse(payload["stream"])
+        self.assertEqual(payload["model"], "qwen2.5-coder:3b")
+
+    def test_reviewer_prefers_local_qwen_without_starimg(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.model = None
+        worker.models = []
+        worker.reviewer_provider = None
+        worker.reviewer_base_url = ""
+        worker.reviewer_api_key = ""
+        with patch.dict(os.environ, {
+            "REVIEWER_PROVIDER": "ollama",
+            "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+            "OLLAMA_MODEL": "qwen2.5-coder:3b",
+        }, clear=True):
+            with patch("worker.ollama_request_json", return_value={
+                "models": [{"name": "qwen2.5-coder:3b"}]
+            }):
+                self.assertTrue(worker._ensure_reviewer_model())
+
+        self.assertEqual(worker.reviewer_provider, "ollama")
+        self.assertEqual(worker.model, "qwen2.5-coder:3b")
+        self.assertEqual(worker.reviewer_api_key, "")
+
+    def test_reviewer_auto_falls_back_to_gemini_when_local_qwen_is_unavailable(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.model = None
+        worker.models = []
+        worker.reviewer_provider = None
+        worker.reviewer_base_url = ""
+        worker.reviewer_api_key = ""
+        with patch.dict(os.environ, {
+            "REVIEWER_PROVIDER": "auto",
+            "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
+            "GEMINI_API_KEY": "test-gemini-key",
+            "GEMINI_MODEL": "gemini-3.8-flash",
+        }, clear=True):
+            with patch("worker.ollama_request_json", side_effect=RuntimeError("Ollama is unreachable")):
+                self.assertTrue(worker._ensure_reviewer_model())
+
+        self.assertEqual(worker.reviewer_provider, "gemini")
+        self.assertEqual(worker.model, "gemini-3.8-flash")
+        self.assertEqual(worker.reviewer_api_key, "test-gemini-key")
+
+    def test_gemini_reviewer_uses_openai_compatible_endpoint(self):
+        from worker import gemini_chat_completion
+
+        response = {
+            "choices": [{"message": {"content": '{"verdict":"revise","summary":"Needs work","findings":[]}'}}],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 20},
+        }
+        with patch("worker.provider_request_json", return_value=response) as request:
+            answer, usage = gemini_chat_completion(
+                "test-gemini-key", "gemini-3.8-flash", "system", "review",
+            )
+
+        self.assertIn('"verdict":"revise"', answer)
+        self.assertEqual(usage["prompt_tokens"], 40)
+        self.assertEqual(request.call_args.args[0],
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+        self.assertEqual(request.call_args.args[1], "test-gemini-key")
+        self.assertEqual(request.call_args.kwargs["method"], "POST")
+
     def test_rust_changes_run_stable_edition_2024_rustfmt_check(self):
         from worker import Worker
 
