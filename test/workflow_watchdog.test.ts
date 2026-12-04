@@ -67,6 +67,7 @@ describe('сторож у прогонов по расписанию', () => {
     expect(byCron.length).toBeGreaterThanOrEqual(3);
     expect(byCron.map((w) => w.name).sort())
       .toEqual([
+        'autonomous-agent-local-reviewer.yml',
         'daily-enrich.yml',
         'espn-results-refresh.yml',
         'forecast.yml',
