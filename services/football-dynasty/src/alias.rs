@@ -674,6 +674,16 @@ struct AliasRoundPauseState {
     paused_ms: i32,
 }
 
+#[derive(Debug, FromRow)]
+struct AliasRoundPauseContext {
+    explainer_id: Option<i64>,
+    round_status: String,
+    paused_at: Option<DateTime<Utc>>,
+    paused_ms: i32,
+    room_status: String,
+    current_round_id: Option<Uuid>,
+}
+
 async fn alias_end_round(
     State(state): State<AppState>,
     Extension(identity): Extension<Identity>,
@@ -787,14 +797,27 @@ async fn alias_pause_round(
     Extension(identity): Extension<Identity>,
     Path(round_id): Path<Uuid>,
 ) -> Result<Json<AliasRoundPauseState>, ApiError> {
-    let explainer_id: Option<i64> = sqlx::query_scalar(
-        "SELECT COALESCE(explainer_id, 0)::bigint FROM public.rounds WHERE id = $1",
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+
+    let round = sqlx::query_as::<_, AliasRoundPauseContext>(
+        "SELECT r.explainer_id,
+                r.status AS round_status,
+                r.paused_at,
+                r.paused_ms,
+                ro.status AS room_status,
+                ro.current_round_id
+           FROM public.rounds AS r
+           JOIN public.rooms AS ro ON ro.id = r.room_id
+          WHERE r.id = $1
+          FOR UPDATE OF ro, r",
     )
     .bind(round_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let explainer_id = explainer_id.ok_or_else(ApiError::not_found)?;
-    if explainer_id != identity.telegram_id {
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+
+    if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "only_explainer_may_pause",
@@ -802,29 +825,33 @@ async fn alias_pause_round(
     }
 
     let max_pause_ms = i32::try_from(sherlock_core::MAX_ROUND_PAUSE_MS).unwrap_or(i32::MAX);
-    let updated = sqlx::query_as::<_, AliasRoundPauseState>(
-        "UPDATE public.rounds
-            SET paused_at = now()
-          WHERE id = $1 AND explainer_id = $2 AND status = 'active'
-            AND paused_at IS NULL AND paused_ms < $3
-        RETURNING paused_at, paused_ms",
-    )
-    .bind(round_id)
-    .bind(identity.telegram_id)
-    .bind(max_pause_ms)
-    .fetch_optional(&state.db)
-    .await?;
-
-    let current = match updated {
-        Some(value) => value,
-        None => sqlx::query_as::<_, AliasRoundPauseState>(
-            "SELECT paused_at, paused_ms FROM public.rounds WHERE id = $1 AND explainer_id = $2",
+    let updated = if round.round_status == "active"
+        && round.room_status == "playing"
+        && round.current_round_id == Some(round_id)
+        && round.paused_at.is_none()
+        && round.paused_ms < max_pause_ms
+    {
+        sqlx::query_as::<_, AliasRoundPauseState>(
+            "UPDATE public.rounds
+                SET paused_at = now()
+              WHERE id = $1 AND explainer_id = $2 AND status = 'active'
+                AND paused_at IS NULL AND paused_ms < $3
+            RETURNING paused_at, paused_ms",
         )
         .bind(round_id)
         .bind(identity.telegram_id)
-        .fetch_one(&state.db)
-        .await?,
+        .bind(max_pause_ms)
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
     };
+
+    let current = updated.unwrap_or(AliasRoundPauseState {
+        paused_at: round.paused_at,
+        paused_ms: round.paused_ms,
+    });
+    tx.commit().await?;
     Ok(Json(current))
 }
 
@@ -833,14 +860,27 @@ async fn alias_resume_round(
     Extension(identity): Extension<Identity>,
     Path(round_id): Path<Uuid>,
 ) -> Result<Json<AliasRoundPauseState>, ApiError> {
-    let explainer_id: Option<i64> = sqlx::query_scalar(
-        "SELECT COALESCE(explainer_id, 0)::bigint FROM public.rounds WHERE id = $1",
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+
+    let round = sqlx::query_as::<_, AliasRoundPauseContext>(
+        "SELECT r.explainer_id,
+                r.status AS round_status,
+                r.paused_at,
+                r.paused_ms,
+                ro.status AS room_status,
+                ro.current_round_id
+           FROM public.rounds AS r
+           JOIN public.rooms AS ro ON ro.id = r.room_id
+          WHERE r.id = $1
+          FOR UPDATE OF ro, r",
     )
     .bind(round_id)
-    .fetch_optional(&state.db)
-    .await?;
-    let explainer_id = explainer_id.ok_or_else(ApiError::not_found)?;
-    if explainer_id != identity.telegram_id {
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+
+    if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "only_explainer_may_resume",
@@ -848,31 +888,35 @@ async fn alias_resume_round(
     }
 
     let max_pause_ms = i32::try_from(sherlock_core::MAX_ROUND_PAUSE_MS).unwrap_or(i32::MAX);
-    let updated = sqlx::query_as::<_, AliasRoundPauseState>(
-        "UPDATE public.rounds
-            SET paused_ms = LEAST(
-                    $2,
-                    paused_ms + (extract(epoch from (now() - paused_at)) * 1000)::integer
-                ),
-                paused_at = NULL
-          WHERE id = $1 AND explainer_id = $3 AND paused_at IS NOT NULL
-        RETURNING paused_at, paused_ms",
-    )
-    .bind(round_id)
-    .bind(max_pause_ms)
-    .bind(identity.telegram_id)
-    .fetch_optional(&state.db)
-    .await?;
-
-    let current = match updated {
-        Some(value) => value,
-        None => sqlx::query_as::<_, AliasRoundPauseState>(
-            "SELECT paused_at, paused_ms FROM public.rounds WHERE id = $1 AND explainer_id = $2",
+    let updated = if round.round_status == "active"
+        && round.room_status == "playing"
+        && round.current_round_id == Some(round_id)
+        && round.paused_at.is_some()
+    {
+        sqlx::query_as::<_, AliasRoundPauseState>(
+            "UPDATE public.rounds
+                SET paused_ms = LEAST(
+                        $2,
+                        paused_ms + (extract(epoch from (now() - paused_at)) * 1000)::integer
+                    ),
+                    paused_at = NULL
+              WHERE id = $1 AND explainer_id = $3
+                AND status = 'active' AND paused_at IS NOT NULL
+            RETURNING paused_at, paused_ms",
         )
         .bind(round_id)
+        .bind(max_pause_ms)
         .bind(identity.telegram_id)
-        .fetch_one(&state.db)
-        .await?,
+        .fetch_optional(&mut *tx)
+        .await?
+    } else {
+        None
     };
+
+    let current = updated.unwrap_or(AliasRoundPauseState {
+        paused_at: round.paused_at,
+        paused_ms: round.paused_ms,
+    });
+    tx.commit().await?;
     Ok(Json(current))
 }
