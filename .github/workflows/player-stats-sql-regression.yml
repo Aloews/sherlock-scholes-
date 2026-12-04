@@ -79,6 +79,9 @@ jobs:
           sudo apt-get install --yes postgresql-client
       - name: Create disposable test schema
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/player_rating_cache_test_setup.sql
+
+      - name: Verify unchanged club cache upserts do not rewrite rows
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/club_cache_noop_upsert_guard.test.sql
       - name: Apply private Telegram chat quiz session schema
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261105195504_telegram_chat_quiz_sessions.sql
 
