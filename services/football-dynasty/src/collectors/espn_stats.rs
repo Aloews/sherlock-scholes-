@@ -249,7 +249,7 @@ mod tests {
         assert_ne!(card_key("Josef Martínez"),card_key("Josep Martínez"));
     }
     #[test] fn active_cards_keep_existing_women_and_men_rules() {
-        let cards=vec![card("legend","Ronaldo","player"),card("active","Kylian Mbappe","player"),
+        let cards=[card("legend","Ronaldo","player"),card("active","Kylian Mbappe","player"),
             card("woman-a","Aitana Bonmati","woman"),card("woman-b","Marta","woman"),card("woman-c","Marta","woman")];
         let clubs=HashSet::from(["active".to_owned()]);
         let men_cards=cards.iter().filter(|card|card.category.as_deref()==Some("player")).cloned().collect::<Vec<_>>();
