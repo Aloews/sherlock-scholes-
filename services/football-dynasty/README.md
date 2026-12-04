@@ -58,6 +58,16 @@ The API switches each mutation transaction to the non-login `fd_runtime` databas
 The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Lobby writes, round creation, card dealing, card decisions, round completion, recovery, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
 
 The `sherlock-core` crate owns pure game-domain rules (round planning, round lifecycle, deck filters, and clock logic). The API owns authenticated I/O and transactions; the React client is an adapter and does not duplicate production lifecycle decisions.
+## Rust data collectors and cutover status
+
+The existing scheduled player-stat workflows now execute the shared Rust collectors:
+
+- Sports.ru per-match statistics and slug resolution: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin sports_ru_stats -- --collect` and `--resolve`. The daily workflow retains its existing 04:40 UTC schedule, bounded page budget, source-specific matching, checkpoints, and downstream refresh order.
+- ESPN player-match statistics: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin espn_stats -- --days N`. The existing daily and women's backfill schedules use the same Rust collector; pull-request validation is read-only and does not execute production writes.
+- ESPN live scores: `POST /api/v1/collectors/espn/live-scores` is implemented in this Axum service and validates the existing Vault-backed cron token without returning it. The production pg_cron switch to this route is intentionally not applied until a deployed, current Rust build passes runtime verification; the existing Edge Function remains the rollback target.
+
+The collector migration does not merge live-score updates with historical player-stat ingestion: they retain separate schedules, provider contracts, database RPCs, and side-effect boundaries.
+
 ## API v1
 
 All campaign routes require:
