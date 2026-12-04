@@ -117,8 +117,11 @@ jobs:
           found=0
           resolved=0
           attempted=0
+          candidates=("aws-eu-central-1.pooler.supabase.com")
           for index in $(seq 0 50); do
-            host="aws-$index-eu-central-1.pooler.supabase.com"
+            candidates+=("aws-$index-eu-central-1.pooler.supabase.com")
+          done
+          for host in "${candidates[@]}"; do
             if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
               continue
             fi
@@ -137,7 +140,7 @@ jobs:
                 sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null' \
                 >/dev/null 2>"$RUNNER_TEMP/pg-pooler-error"; then
                 printf 'BACKUP_DATABASE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
-                echo "Authenticated through Supabase IPv4 session pooler (cluster index $index)."
+                echo "Authenticated through Supabase IPv4 session pooler ($host)."
                 found=1
                 break
               else
