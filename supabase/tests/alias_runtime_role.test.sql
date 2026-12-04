@@ -8,6 +8,34 @@ BEGIN
 END;
 $test$;
 
+-- Browser clients retain read access but cannot write any Alias lifecycle table.
+DO $browser_roles$
+DECLARE
+  v_role text;
+  v_table regclass;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    FOREACH v_table IN ARRAY ARRAY[
+      'public.rooms'::regclass,
+      'public.teams'::regclass,
+      'public.room_players'::regclass,
+      'public.rounds'::regclass,
+      'public.round_cards'::regclass,
+      'public.scores'::regclass
+    ] LOOP
+      IF has_table_privilege(v_role, v_table, 'INSERT')
+         OR has_table_privilege(v_role, v_table, 'UPDATE')
+         OR has_table_privilege(v_role, v_table, 'DELETE') THEN
+        RAISE EXCEPTION '% retains direct write access to %', v_role, v_table;
+      END IF;
+      IF NOT has_table_privilege(v_role, v_table, 'SELECT') THEN
+        RAISE EXCEPTION '% lost required read access to %', v_role, v_table;
+      END IF;
+    END LOOP;
+  END LOOP;
+END;
+$browser_roles$;
+
 BEGIN;
 SET LOCAL ROLE fd_app;
 SET LOCAL ROLE fd_runtime;
