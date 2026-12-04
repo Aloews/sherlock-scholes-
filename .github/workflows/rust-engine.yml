@@ -123,6 +123,9 @@ jobs:
           DATABASE_URL="$ALIAS_DATABASE_URL" cargo test --test alias_round_plan_api -- --ignored
       - name: Compile release binary
         run: cargo build --release
+      - name: Build Vercel Rust container with shared Sherlock core
+        working-directory: ../..
+        run: docker build --file services/football-dynasty/Dockerfile.vercel --tag sherlock-scholes-rust-api:ci services
 
       # Export the exact Cargo resolution exercised by Clippy/tests/release.
       # The Vercel container consumes this committed lockfile with --locked.
