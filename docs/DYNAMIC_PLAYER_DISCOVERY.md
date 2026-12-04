@@ -48,7 +48,9 @@ supported nationality and position enums.
 
 The service-role RPC `rank_player_season_performance` groups rows by canonical
 card ID and sums goals, assists, appearances, and minutes across the requested
-season range. It filters by ISO nationality code, canonical position tags
+season range. It filters by canonical ISO nationality codes plus every observed storage alias
+(such as `GB-ENG` or localized legacy labels such as `Россия` and `Германия`),
+canonical position tags
 (with localized-position fallback), optional competition ID, and the existing
 `women`/`female` card tags. Results are ordered by goals, assists, minutes,
 appearances, then fame; the local model cannot change that statistical order.
