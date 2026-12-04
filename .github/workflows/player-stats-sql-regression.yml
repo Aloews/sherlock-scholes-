@@ -80,6 +80,13 @@ jobs:
       - name: Create disposable test schema
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/player_rating_cache_test_setup.sql
 
+      - name: Prepare disposable football news feed for language-priority regression
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/digest_news_language_priority_setup.sql
+      - name: Apply requested-language news ordering
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204190000_digest_news_requested_language_priority.sql
+      - name: Verify localized news outranks English fallback
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/digest_news_language_priority.test.sql
+
       - name: Verify unchanged club cache upserts do not rewrite rows
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/club_cache_noop_upsert_guard.test.sql
       - name: Verify club aliases are equivalent when normalized after raw grouping
