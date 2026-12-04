@@ -515,8 +515,12 @@ Deno.serve(async (req: Request) => {
             : "There are not enough verified season-stat records for these criteria.",
         }, 422);
       }
-      const era = parseDiscoveryIntent(prompt)?.era;
-      const period = era?.start === era?.end ? String(era.start) : `${era?.start}–${era?.end}`;
+      const era = parseDiscoveryIntent(prompt)?.era ?? null;
+      const period = !era
+        ? "specified period"
+        : era.start === era.end
+          ? String(era.start)
+          : `${era.start}–${era.end}`;
       return json({
         title: prompt.slice(0, 70),
         message: language === "ru"
