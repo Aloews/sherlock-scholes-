@@ -513,10 +513,17 @@ as $function$
          sum(ps.minutes)::integer
     from public.player_season_stat ps
     join public.cards c on c.id = ps.card_id
+    left join public.tm_club source_club on source_club.id = ps.club_id
+    left join public.tm_competition source_competition on source_competition.id = ps.competition_id
    where p_from_season between 1888 and extract(year from now())::integer + 1
      and p_to_season between p_from_season and p_from_season + 19
      and ps.season_id between p_from_season and p_to_season
      and ps.apps > 0
+     -- Do not count senior/youth national-team appearances as club performance.
+     -- Transfermarkt exposes this directly on tm_club; do not infer it from labels.
+     and not coalesce(source_club.is_national_team, false)
+     -- Competition type 7 is youth football; retain senior league/cup records.
+     and coalesce(source_competition.type_id, 0) <> 7
      and c.active
      and c.category = 'player'
      and (p_countries is null or c.country = any(p_countries))
