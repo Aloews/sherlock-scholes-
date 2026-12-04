@@ -110,7 +110,7 @@ begin
     ('4',2009,'FR1','d','00000000-0000-0000-0000-000000000004',30,2500,35,3),
     ('5',2009,'FR1','e','00000000-0000-0000-0000-000000000005',30,2500,50,5);
   select card_id into v_top
-    from public.rank_player_season_performance(2009,2009,'FR','forward',null,false,100)
+    from public.rank_player_season_performance(2009,2009,array['FR'],'forward',null,false,100)
    order by goals desc limit 1;
   if v_top <> '00000000-0000-0000-0000-000000000001'::uuid then
     raise exception 'season goals ranking did not return the expected leading canonical card';
@@ -127,7 +127,7 @@ begin
     raise exception 'anonymous user can publish provider snapshots';
   end if;
   if has_function_privilege('anon',
-    'public.rank_player_season_performance(integer,integer,text,text,text,boolean,integer)','EXECUTE') then
+    'public.rank_player_season_performance(integer,integer,text[],text,text,boolean,integer)','EXECUTE') then
     raise exception 'anonymous user can query privileged season ranking RPC';
   end if;
   if not has_function_privilege('service_role',
