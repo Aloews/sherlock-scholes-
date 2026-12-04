@@ -310,7 +310,12 @@ BEGIN
       -- until the match is over; the caller can retry from the waiting lobby.
       IF v_room.mode = '1v1'
          AND v_team_id IS NOT NULL
-         AND EXISTS (SELECT 1 FROM public.rounds WHERE team_id = v_team_id) THEN
+         AND EXISTS (
+           SELECT 1
+             FROM public.rounds
+            WHERE team_id = v_team_id
+              AND status <> 'completed'
+         ) THEN
         RAISE EXCEPTION 'ROOM_ALREADY_STARTED' USING ERRCODE = 'P0001';
       END IF;
 
@@ -318,7 +323,12 @@ BEGIN
        WHERE room_id = p_room_id
          AND player_id = v_telegram_id;
 
-      IF v_room.mode = '1v1' AND v_team_id IS NOT NULL THEN
+      -- Once rounds or scores reference a 1v1 team, keep that row as
+      -- historical match data. Only an unstarted lobby team may be deleted.
+      IF v_room.mode = '1v1'
+         AND v_team_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM public.rounds WHERE team_id = v_team_id)
+         AND NOT EXISTS (SELECT 1 FROM public.scores WHERE team_id = v_team_id) THEN
         DELETE FROM public.teams
          WHERE id = v_team_id
            AND room_id = p_room_id;
