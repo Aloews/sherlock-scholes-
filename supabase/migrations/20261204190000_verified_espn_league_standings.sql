@@ -425,6 +425,41 @@ $function$;
 
 revoke all on function public.verified_league_table(text, text) from public;
 grant execute on function public.verified_league_table(text, text) to anon, authenticated, service_role;
+
+-- Compatibility endpoint for older clients. Single-table leagues remain
+-- available; multi-group competitions deliberately return no flattened table.
+create or replace function public.league_table(p_tournament text, p_lang text default 'ru')
+returns table (
+  place integer,
+  club_key text,
+  name text,
+  crest_url text,
+  played integer,
+  wins integer,
+  draws integer,
+  losses integer,
+  goals_for integer,
+  goals_against integer,
+  goal_diff integer,
+  points integer,
+  form text
+)
+language sql stable
+security definer
+set search_path = public
+as $function$
+  select t.place, t.club_key, t.name, t.crest_url, t.played, t.wins,
+         t.draws, t.losses, t.goals_for, t.goals_against, t.goal_diff,
+         t.points, t.form
+    from public.verified_league_table(p_tournament, p_lang) t
+   where t.group_name is null
+   order by t.place
+$function$;
+
+revoke all on function public.league_table(text, text) from public;
+grant execute on function public.league_table(text, text) to anon, authenticated, service_role;
+comment on function public.league_table(text, text) is
+  'Compatibility API over validated ESPN standings; does not flatten multi-group competitions.';
 revoke all on function public.league_list(text, integer) from public;
 grant execute on function public.league_list(text, integer) to anon, authenticated, service_role;
 
