@@ -54,6 +54,34 @@ class RosterCollectorTests(unittest.TestCase):
         self.assertEqual(MODULE.get.last_status, 429)
         self.assertEqual(request.call_count, 1)
 
+    def test_bridge_failure_classifier_preserves_retryable_transport_errors(self):
+        MODULE.get.last_status = 503
+        MODULE.get.last_bytes = 0
+        MODULE.get.last_error = "http_503"
+        self.assertEqual(MODULE.classify_roster_bridge_failure(), "parse_empty")
+
+        MODULE.get.last_status = None
+        MODULE.get.last_bytes = 0
+        MODULE.get.last_error = "TimeoutError"
+        self.assertEqual(MODULE.classify_roster_bridge_failure(), "parse_empty")
+
+        MODULE.get.last_status = 200
+        MODULE.get.last_bytes = 0
+        MODULE.get.last_error = None
+        self.assertEqual(MODULE.classify_roster_bridge_failure(), "parse_empty")
+
+    def test_real_missing_profile_is_not_retried_as_network_error(self):
+        MODULE.get.last_status = 404
+        MODULE.get.last_bytes = 0
+        MODULE.get.last_error = "http_404"
+        self.assertEqual(MODULE.classify_roster_bridge_failure(), "no_bridge")
+
+    def test_rate_limit_is_source_wide_block(self):
+        MODULE.get.last_status = 429
+        MODULE.get.last_bytes = 0
+        MODULE.get.last_error = "http_429"
+        self.assertEqual(MODULE.classify_roster_bridge_failure(), "provider_blocked")
+
     def test_queue_uses_database_due_order_and_passes_configured_batch(self):
         expected = [{"club_key": "club-a", "transfermarkt_id": "1"}]
         with mock.patch.object(MODULE, "sb", return_value=expected) as request:
