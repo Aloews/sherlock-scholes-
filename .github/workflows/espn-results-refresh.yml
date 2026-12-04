@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 tests/test_espn.py
           python3 tests/test_espn_stats.py
+          python3 tests/test_espn_standings.py
 
   collect:
     needs: [validate]
@@ -95,6 +96,9 @@ jobs:
             fi
             echo "$fn: HTTP $code"
           done
+      - name: Refresh and validate provider-backed league standings
+        working-directory: football_scraper
+        run: python3 espn_standings.py
 
   watch:
     runs-on: ubuntu-latest
