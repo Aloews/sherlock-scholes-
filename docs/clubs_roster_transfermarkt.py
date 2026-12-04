@@ -160,6 +160,20 @@ get.last_bytes = 0
 get.last_error = None
 
 
+def classify_roster_bridge_failure():
+    """Distinguish a real missing bridge from a failed voter-profile request."""
+    status = get.last_status
+    error = get.last_error
+    response_bytes = get.last_bytes
+    if status in (403, 429):
+        return "provider_blocked"
+    if status == 404 or (status == 200 and response_bytes > 0 and not error):
+        return "no_bridge"
+    if error or status is None or (status == 200 and response_bytes == 0) or (status and status >= 500):
+        return "parse_empty"
+    return "no_bridge"
+
+
 def record_roster_state(club_key, status, roster_count=None, error=None):
     result = sb("rpc/record_club_roster_refresh", method="POST", body={
         "p_club_key": club_key,
@@ -328,8 +342,8 @@ def main():
         get.last_error = None
         tm_id, how, votes = club_tm_id(club_key, c.get("transfermarkt_id"))
         if not tm_id:
-            no_id += 1
-            if get.last_status in (403, 429):
+            state = classify_roster_bridge_failure()
+            if state == "provider_blocked":
                 blocked += 1
                 provider_blocked = True
                 if apply_:
@@ -337,9 +351,18 @@ def main():
                 print("  ⛔ источник ограничил запросы при поиске моста; останавливаю пакет (%s)"
                       % club_key, flush=True)
                 break
-            if apply_:
-                record_roster_state(club_key, "no_bridge", error=how)
-            print("  %-24s моста пока нет (%s)" % (club_key[:24], how), flush=True)
+            if state == "parse_empty":
+                lost += 1
+                if apply_:
+                    record_roster_state(club_key, "parse_empty", error=get.last_error or how)
+                print("  ⚠️ %-24s временный сбой при поиске моста (%s; HTTP %s, bytes=%d)"
+                      % (club_key[:24], get.last_error or how, get.last_status, get.last_bytes),
+                      flush=True)
+            else:
+                no_id += 1
+                if apply_:
+                    record_roster_state(club_key, "no_bridge", error=how)
+                print("  %-24s проверенного моста пока нет (%s)" % (club_key[:24], how), flush=True)
             continue
 
         owner = bridge_owner(tm_id, club_key, taken)
