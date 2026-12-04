@@ -773,8 +773,9 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
         .execute(&db)
         .await
         .expect("room current round");
+    let card_id = Uuid::new_v4();
     sqlx::query("INSERT INTO public.cards (id) VALUES ($1)")
-        .bind(team_id)
+        .bind(card_id)
         .execute(&db)
         .await
         .expect("round card source");
@@ -789,7 +790,7 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     )
     .bind(Uuid::new_v4())
     .bind(round_id)
-    .bind(team_id)
+    .bind(card_id)
     .execute(&db)
     .await
     .expect("card");
