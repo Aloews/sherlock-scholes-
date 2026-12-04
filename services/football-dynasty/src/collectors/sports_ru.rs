@@ -539,25 +539,54 @@ mod tests {
 
     #[test]
     fn missing_substitute_minutes_are_zero_and_em_dash_is_the_only_team_separator() {
-        let bench = parse_match_rows(&row("01.03.2026", "Кубок", "А — Б", "1 : 0", ("", "", "0", "0")));
+        let bench = parse_match_rows(&row(
+            "01.03.2026",
+            "Кубок",
+            "А — Б",
+            "1 : 0",
+            ("", "", "0", "0"),
+        ));
         assert_eq!(bench[0].minutes, 0);
-        let hyphen = parse_match_rows(&row("03.03.2026", "Лига 1", "Сент-Этьен — Пари Сен-Жермен", "0 : 3", ("", "90", "0", "0")));
+        let hyphen = parse_match_rows(&row(
+            "03.03.2026",
+            "Лига 1",
+            "Сент-Этьен — Пари Сен-Жермен",
+            "0 : 3",
+            ("", "90", "0", "0"),
+        ));
         assert_eq!(hyphen[0].home, "Сент-Этьен");
         assert_eq!(hyphen[0].away, "Пари Сен-Жермен");
     }
 
     #[test]
     fn totals_guard_detects_markup_shift_without_guessing() {
-        let rows_html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", (YELLOW, "90", "0", "1"))
-            + &row("23.08.2025", "Англия. Премьер-лига", "Манчестер Сити — Тоттенхэм", "0 : 2", ("", "90", "0", "2"));
+        let rows_html = row(
+            "16.08.2026",
+            "США. МЛС",
+            "Нэшвилл — Интер Майами",
+            "4 : 1",
+            (YELLOW, "90", "0", "1"),
+        ) + &row(
+            "23.08.2025",
+            "Англия. Премьер-лига",
+            "Манчестер Сити — Тоттенхэм",
+            "0 : 2",
+            ("", "90", "0", "2"),
+        );
         let sum = "<div class=\"b-tag-player-stats__table-sum\"><div class=\"b-tag-player-stats__table-sum-item\">Всего</div><div class=\"b-tag-player-stats__table-sum-item\"><span class=\"b-tag-player-stats__card m-type_yellow\">1</span><span class=\"b-tag-player-stats__card m-type_red\">0</span></div><div class=\"b-tag-player-stats__table-sum-item\">0</div><div class=\"b-tag-player-stats__table-sum-item\">3</div></div><ul>";
         let html = sum.to_owned() + &rows_html;
         let totals = parse_totals(&html).unwrap();
-        assert_eq!((totals.goals, totals.assists, totals.yellow, totals.red), (0, 3, 1, 0));
+        assert_eq!(
+            (totals.goals, totals.assists, totals.yellow, totals.red),
+            (0, 3, 1, 0)
+        );
         assert!(totals_disagreement(&parse_match_rows(&html), Some(totals)).is_empty());
         let lying = html.replace("table-sum-item\">0</div>", "table-sum-item\">99</div>");
         let bad_totals = parse_totals(&lying).unwrap();
-        assert_eq!(totals_disagreement(&parse_match_rows(&lying), Some(bad_totals))[0].field, "goals");
+        assert_eq!(
+            totals_disagreement(&parse_match_rows(&lying), Some(bad_totals))[0].field,
+            "goals"
+        );
     }
 
     #[test]
@@ -571,27 +600,61 @@ mod tests {
             "</section>",
             "<a href=\"https://m.sports.ru/football/person/cristiano-ronaldo/\">Роналду</a>"
         );
-        assert_eq!(parse_squad(html), vec![
-            SquadPlayer { slug: "marcilio-florencia-mota-filho".into(), name_ru: "Нино".into() },
-            SquadPlayer { slug: "pedro-henrique".into(), name_ru: "Педро".into() },
-        ]);
+        assert_eq!(
+            parse_squad(html),
+            vec![
+                SquadPlayer {
+                    slug: "marcilio-florencia-mota-filho".into(),
+                    name_ru: "Нино".into()
+                },
+                SquadPlayer {
+                    slug: "pedro-henrique".into(),
+                    name_ru: "Педро".into()
+                },
+            ]
+        );
     }
 
     #[test]
     fn slug_generation_preserves_accented_and_single_name_forms() {
-        assert_eq!(slug_candidates("Cristiano Ronaldo"), vec!["cristiano-ronaldo", "ronaldo", "cristiano"]);
-        assert_eq!(slug_candidates("Kylian Mbappé"), vec!["kylian-mbappe", "mbappe", "kylian"]);
-        assert_eq!(slug_candidates("Virgil van Dijk"), vec!["virgil-van-dijk", "van-dijk", "dijk", "virgil"]);
-        assert_eq!(slug_candidates("Vinícius Júnior"), vec!["vinicius-junior", "junior", "vinicius"]);
+        assert_eq!(
+            slug_candidates("Cristiano Ronaldo"),
+            vec!["cristiano-ronaldo", "ronaldo", "cristiano"]
+        );
+        assert_eq!(
+            slug_candidates("Kylian Mbappé"),
+            vec!["kylian-mbappe", "mbappe", "kylian"]
+        );
+        assert_eq!(
+            slug_candidates("Virgil van Dijk"),
+            vec!["virgil-van-dijk", "van-dijk", "dijk", "virgil"]
+        );
+        assert_eq!(
+            slug_candidates("Vinícius Júnior"),
+            vec!["vinicius-junior", "junior", "vinicius"]
+        );
         assert_eq!(slug_candidates(""), Vec::<String>::new());
         assert_eq!(fold_latin("Håland Æ ß œ"), "Haland Ae ss oe");
     }
 
     #[test]
     fn namespaced_similarity_keeps_the_same_difflib_threshold() {
-        assert_eq!(canonical_key("Холанд, Эрлинг"), canonical_key("Эрлинг Холанд"));
-        assert_eq!(canonical_key("Kylian Mbappe"), canonical_key("Mbappe Kylian"));
+        assert_eq!(
+            canonical_key("Холанд, Эрлинг"),
+            canonical_key("Эрлинг Холанд")
+        );
+        assert_eq!(
+            canonical_key("Kylian Mbappe"),
+            canonical_key("Mbappe Kylian")
+        );
         assert_ne!(canonical_key("Лионель Месси"), canonical_key("Луис Суарес"));
-        assert!((similarity(&canonical_key("Эрлинг Холанн"), &canonical_key("Эрлинг Холанд")) - 0.9166).abs() < 0.01);
+        assert!(
+            (similarity(
+                &canonical_key("Эрлинг Холанн"),
+                &canonical_key("Эрлинг Холанд")
+            ) - 0.9166)
+                .abs()
+                < 0.01
+        );
     }
 }
