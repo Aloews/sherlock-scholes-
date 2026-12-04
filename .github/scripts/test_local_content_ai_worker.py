@@ -425,20 +425,22 @@ class LocalContentAiWorkerTests(unittest.TestCase):
                 "selected_indices": list(range(100)),
             })
 
+        catalog = [
+            {"id": f"valid-{n}", "name": f"Player {n}", "category": "player"}
+            for n in range(1, 101)
+        ]
+        prompt = "players"
         try:
             worker.ollama_chat = fake_ollama_chat
             result = make_deck({
-                "prompt": "players",
+                "prompt": prompt,
                 "language": "en",
                 "target_card_count": 100,
-                "catalog": [
-                    {"id": f"valid-{n}", "name": f"Player {n}", "category": "player"}
-                    for n in range(1, 101)
-                ],
+                "catalog": catalog,
             })
             self.assertEqual(len(result["card_ids"]), 100)
             expected_catalog = worker.compact_deck_catalog(
-                payload["catalog"], payload["prompt"], [], 100
+                catalog, prompt, [], 100
             )
             self.assertEqual(result["card_ids"], [row["id"] for row in expected_catalog[:100]])
             self.assertEqual(len(set(result["card_ids"])), 100)
