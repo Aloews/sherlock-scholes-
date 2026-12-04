@@ -151,6 +151,9 @@ BEGIN
   IF to_regprocedure('public.pro_only_tags()') IS NOT NULL THEN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.pro_only_tags() TO fd_runtime';
   END IF;
+  IF to_regprocedure('public.collection_views(bigint, jsonb, text)') IS NOT NULL THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.collection_views(bigint, jsonb, text) TO fd_runtime';
+  END IF;
   IF to_regprocedure('public.tg_validate_init_data(text)') IS NOT NULL THEN
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.tg_validate_init_data(text) TO fd_runtime';
   END IF;
