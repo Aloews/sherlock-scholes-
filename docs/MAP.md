@@ -7,6 +7,33 @@
 > **Repository:** https://github.com/Aloews/sherlock-scholes-  
 > **Legacy map:** [Archived 2026-11-11](archive/MAP-2026-11-11-pre-outcome-rewrite.md)
 
+
+## Production reliability closure — 2026-12-04
+
+**Current main:** `de2bca25923bbf68482004b8c1c8769682f47485`. Production Vercel deployment `dpl_EaFLqVoZtcqJQtuwv5TXWe7qfcDr` is `READY` on this exact SHA; aliases include `sherlock-scholes.vercel.app`. Exact main Rust Engine, CI, SQL regression, browser → Rust API → PostgreSQL → fresh-context, mutation, frontend, build, Python, Edge Functions, and Qwen policy checks passed. Voice check is skipped because no live endpoint is configured.
+
+### Database security and queue permissions
+
+- PR [#485](https://github.com/Aloews/sherlock-scholes-/pull/485) is merged. Production migration `profile_backfill_claim_cursor_rls_20261204` enables RLS on the internal claim cursor. Table ACL grants no direct access to `anon`, `authenticated`, or `service_role`; the `SECURITY DEFINER` claim RPC is executable only by `service_role`. Tested the actual claim RPC under `SET LOCAL ROLE service_role` with RLS enabled inside a `ROLLBACK` transaction.
+- Supabase security advisor now returns zero security findings. RLS remains a defense-in-depth boundary; it did not alter worker claim semantics.
+- The photo backfill queue is still not drained: live read shows 7,855 pending `photo_tm`, 3 running `photo_tm`, 663 failed across photo tasks, plus 3,288 `no_data` rows. The oldest pending job dates to 2026-10-21. No status was forged, no retry counter was reset, and no worker dispatch was made from this session. A bounded worker execution must still prove claim → source fetch → validated write → read-after-write → completion.
+
+### Club cache rebuild recovery
+
+- PR [#486](https://github.com/Aloews/sherlock-scholes-/pull/486) is merged. Migration `club_rebuild_skip_unchanged_rows_20261204` adds conditional no-op guards to the match/squad cache UPSERTs and resolves each unique Sports.ru club slug once. It preserves current source selection and Wikidata precedence; unchanged facts no longer rewrite rows.
+- PR [#487](https://github.com/Aloews/sherlock-scholes-/pull/487) is merged. Migration `club_alias_normalize_after_aggregate_20261204` aggregates raw `(scope, ru, en)` pairs before transliteration. The same-match query fell from 52.85s to 1.84s on the same production data with 786 equivalent normalized results. Full `build_club_aliases()` fell from 70.48s to 11.35s and still produced 2,534 aliases.
+- The full `rebuild_clubs_all()` completed on production data in 88.02s inside a rollback-only transaction, then was executed again through the normal function and committed successfully. Committed return values: 7,814 clubs before pruning, 29 merges, 24,363 active squad rows, 2,605 match rows processed, and 2,594 orphan candidates pruned. Post-run tables: 5,191 `football_club`, 24,363 active `club_squad`, 32,935 total `club_squad`, 61,055 `club_match`, 5,585 `club_name_seen`, and 2,534 `club_alias`. Match/squad `fetched_at` advanced to 2026-12-04 15:34 UTC.
+- Cron job 15 `rebuild-football-clubs` remains active on its existing `25 6 * * *` UTC schedule. Its latest pg_cron history row still records the pre-fix failure. The direct full production refresh succeeded, but the next scheduled invocation has not yet been observed; do not mark scheduled-run recovery fully verified until that history row succeeds.
+
+### Football Dynasty production acceptance boundary
+
+- Production FD data is unchanged by the club-cache refresh: 2 campaigns, 24 season fixtures, 0 played fixtures, 0 match events, 0 spatial events, 0 heatmaps, 19 training plans, 0 training-log rows.
+- The browser/API/PostgreSQL/fresh-context CI journey passes on the exact main SHA, but it uses disposable CI PostgreSQL and a test Telegram verifier. A real authenticated Telegram Mini App campaign read/save/reload on the production database is still **NOT VERIFIED** because no live user `initData` session was available in this execution environment.
+- Do not create a synthetic production match, advance a campaign date, or insert demonstration match/heatmap rows. A real spatial report can only exist after a genuine match has been played through an authenticated campaign.
+- FD-UI-01/02 remain the priority. FD-UI-03 stays deferred until the real authenticated production reload and played-match report journey are accepted.
+
+---
+
 ## Reliability recovery observation — 2026-12-04 08:38 UTC
 
 **Repository state:** `main` was observed at `1170db06d01e0541a41a69b8e0511e2687743360` (commit timestamp 2026-12-03 22:45:39Z). PR [#463](https://github.com/Aloews/sherlock-scholes-/pull/463), branch `fix/backfill-queue-timeout-20261201`, is already merged. Its head was `b91366dfb086fc22aa5265579bd113b4da9cff27`; merge commit was `861818352469ef36007061ef184ade0b77f76ab1`. The PR base recorded at merge was `8f472ef761884d5c30872d78cee7ab2530ac771f`, so the PR base was current at merge time. Inline review threads: 0; submitted reviews: 0.
