@@ -30,17 +30,34 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import os
-          from urllib.parse import urlparse
+          import re
           value = os.environ.get("SUPABASE_DB_URL", "")
-          if not value:
-              raise SystemExit("SUPABASE_DB_URL is missing")
-          parsed = urlparse(value)
-          if parsed.scheme not in ("postgres", "postgresql") or not parsed.hostname:
+          match = re.match(
+              r"^(postgres(?:ql)?://)([^@]+)@([^/?#]+)(?:/[^?#]*)?(?:\\?[^#]*)?$",
+              value,
+              re.IGNORECASE,
+          )
+          if not match:
               raise SystemExit(
-                  "SUPABASE_DB_URL must be a PostgreSQL URI (postgresql:// or postgres://); "
+                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password and host; "
                   "the secret value is never printed"
               )
-          print(f"PostgreSQL URI is configured: scheme={parsed.scheme}, host={parsed.hostname}")
+          authority = match.group(3)
+          # Reserved characters in the password (including [ and ]) are
+          # intentionally not parsed as host syntax. Extract only host/port.
+          host_port = authority.rsplit("@", 1)[-1]
+          if host_port.startswith("["):
+              close = host_port.find("]")
+              if close < 0:
+                  raise SystemExit("SUPABASE_DB_URL has an invalid bracketed host")
+              host = host_port[1:close]
+          else:
+              host = host_port.split(":", 1)[0]
+          if not host or "." not in host:
+              raise SystemExit("SUPABASE_DB_URL host is missing or invalid")
+          if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", value, re.I):
+              raise SystemExit("SUPABASE_DB_URL still contains an example password placeholder")
+          print(f"PostgreSQL URI is present and host-shaped: {host}")
           PY
 
       - name: Create PostgreSQL custom archive and verify its catalog
