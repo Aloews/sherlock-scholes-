@@ -163,7 +163,8 @@ jobs:
         run: docker build --file services/football-dynasty/Dockerfile.vercel --tag sherlock-scholes-rust-api:ci services
 
       # Export the exact Cargo resolution exercised by Clippy/tests/release.
-      # The Vercel container consumes this committed lockfile with --locked.
+      # This artifact is verification evidence only: Dockerfile.vercel currently
+      # resolves its own graph because Cargo.lock is not committed in this branch.
       - name: Export resolved Football Dynasty Cargo.lock
         uses: actions/upload-artifact@v4
         with:
