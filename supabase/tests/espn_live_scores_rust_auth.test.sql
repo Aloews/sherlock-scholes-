@@ -14,5 +14,11 @@ $test$;
 
 begin;
 set local role fd_runtime;
-select public.verify_fixtures_invoke_key('ci-fixtures-invoke-key-0123456789-abcdefghijk') as runtime_can_verify;
+do $runtime_test$
+begin
+  if public.verify_fixtures_invoke_key('ci-fixtures-invoke-key-0123456789-abcdefghijk') is not true then
+    raise exception 'fd_runtime could not verify the Vault bearer';
+  end if;
+end;
+$runtime_test$;
 rollback;
