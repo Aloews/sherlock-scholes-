@@ -92,12 +92,10 @@ async fn load_alias_round_plan(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let roster_locked: bool = sqlx::query_scalar(
-        "SELECT public.alias_lock_room_plan($1)",
-    )
-    .bind(room_id)
-    .fetch_one(&mut **tx)
-    .await?;
+    let roster_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_plan($1)")
+        .bind(room_id)
+        .fetch_one(&mut **tx)
+        .await?;
     if !roster_locked {
         return Err(ApiError::not_found());
     }
