@@ -174,7 +174,8 @@ describe('сторож у прогонов по расписанию', () => {
     expect(espn, 'ESPN results workflow не найден').toBeDefined();
     expect(stats, 'player-stats workflow не найден').toBeDefined();
     expect(candidates, 'candidate workflow не найден').toBeDefined();
-    expect(espn!.src).toContain('python3 espn_stats.py --days "$days"');
+    expect(espn!.src).toContain('cargo run --release --bin espn_stats -- --days "$days"');
+    expect(espn!.src).not.toContain('python3 espn_stats.py');
     expect(espn!.src).toContain('rebuild_club_matches');
     expect(stats!.src).not.toContain('name: Collect (ESPN)');
     expect(stats!.src).toContain('for fn in rebuild_club_matches refresh_stats_planner');
