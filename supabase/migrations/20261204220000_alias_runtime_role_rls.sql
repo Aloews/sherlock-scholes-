@@ -280,6 +280,7 @@ BEGIN
       v_room public.rooms%rowtype;
       v_team_id uuid;
       v_remaining bigint;
+      v_next_host bigint;
     BEGIN
       v_telegram_id := public.alias_current_telegram_id();
       IF v_telegram_id IS NULL THEN
@@ -311,6 +312,24 @@ BEGIN
         DELETE FROM public.teams
          WHERE id = v_team_id
            AND room_id = p_room_id;
+      END IF;
+
+      -- Host ownership follows the earliest remaining member. Without this,
+      -- leaving hosts strand non-empty rooms because no current member can
+      -- start the next round or change shared room settings.
+      IF v_room.host_id = v_telegram_id THEN
+        SELECT player_id
+          INTO v_next_host
+          FROM public.room_players
+         WHERE room_id = p_room_id
+         ORDER BY joined_at NULLS FIRST, player_id
+         LIMIT 1
+         FOR UPDATE;
+        IF v_next_host IS NOT NULL THEN
+          UPDATE public.rooms
+             SET host_id = v_next_host
+           WHERE id = p_room_id;
+        END IF;
       END IF;
 
       -- Empty rooms must close in both modes. Leaving a team lobby without
