@@ -416,9 +416,20 @@ as $function$
         join selected_league league on league.sport_key = s.sport_key
        where f.kind = 'club'
          and f.country = league.country_label_ru
-         and (lower(btrim(coalesce(f.name_en, ''))) = lower(btrim(e.team_name))
-              or lower(btrim(f.name)) = lower(btrim(e.team_name)))
-      having count(*) = 1
+         and (
+           lower(btrim(coalesce(f.name_en, ''))) = lower(btrim(e.team_name))
+           or lower(btrim(f.name)) = lower(btrim(e.team_name))
+           or exists (
+             select 1
+               from public.club_name_seen alias
+              where alias.club_key = f.club_key
+                and lower(btrim(alias.team)) = lower(btrim(e.team_name))
+                and not alias.national_only
+                and (coalesce(alias.scope, '') = ''
+                     or alias.scope = league.country_label_ru)
+           )
+         )
+      having count(distinct f.club_key) = 1
     ) local on true
    order by e.group_key, e.place, e.team_name
 $function$;
