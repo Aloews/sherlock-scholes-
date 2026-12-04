@@ -48,7 +48,7 @@ All Alias mutation routes require signed Telegram Mini App `initData` in `x-tg-i
 - `POST /api/v1/alias/rounds/{round_id}/end` — atomically close the round, persist its score, and choose the next round or game end.
 - `POST /api/v1/alias/rounds/{round_id}/pause` and `/resume` — apply the bounded explainer voice-loss pause.
 - `POST /api/v1/alias/rooms` and `/rooms/join` — create a team/1v1 lobby or join by invitation code.
-- `POST /api/v1/alias/rooms/{room_id}/leave` — remove the authenticated member and finish the room if it becomes empty.
+- `POST /api/v1/alias/rooms/{room_id}/leave` — remove the authenticated member, transfer host ownership to the earliest remaining member, and finish the room if it becomes empty.
 - `POST /api/v1/alias/room-players/{room_player_id}/team` — assign only the caller's own lobby membership to a team in that room.
 - `POST /api/v1/alias/rooms/{room_id}/deck-filter` — save the host's shared deck filter; per-device language is not persisted in room settings.
 - `POST /api/v1/alias/rooms/{room_id}/reconcile-finished` — idempotently repair a lost finalization response, but only when every stored round is completed.
