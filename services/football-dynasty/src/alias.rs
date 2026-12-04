@@ -52,13 +52,11 @@ async fn set_alias_database_context(
     crate::fd_query!("SET LOCAL ROLE fd_runtime")
         .execute(&mut **tx)
         .await?;
-    let _: String = crate::fd_query_scalar!(
-        String,
-        "SELECT set_config('fd.telegram_id', $1, true)"
-    )
-    .bind(telegram_id.to_string())
-    .fetch_one(&mut **tx)
-    .await?;
+    let _: String =
+        crate::fd_query_scalar!(String, "SELECT set_config('fd.telegram_id', $1, true)")
+            .bind(telegram_id.to_string())
+            .fetch_one(&mut **tx)
+            .await?;
     Ok(())
 }
 
@@ -730,10 +728,7 @@ async fn alias_end_round(
             next_round_id: None,
         }));
     }
-    if round_status != "active"
-        || room_status != "playing"
-        || current_round_id != Some(round_id)
-    {
+    if round_status != "active" || room_status != "playing" || current_round_id != Some(round_id) {
         return Err(ApiError::conflict("alias_round_not_current"));
     }
 
