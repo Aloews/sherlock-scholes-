@@ -19,7 +19,19 @@ create table public.football_club (
   name_en text,
   country text
 );
-insert into public.football_club values ('club-1','Клуб 1','Club 1','Англия');
+insert into public.football_club values ('club-1','Клуб 1','Canonical Club One','Англия');
+
+create table public.club_name_seen (
+  team text not null,
+  scope text not null default '',
+  seen integer not null default 1,
+  national_only boolean not null default false,
+  first_seen date,
+  last_seen date,
+  club_key text
+);
+insert into public.club_name_seen(team,scope,seen,national_only,club_key)
+values ('Club 1','Англия',100,false,'club-1');
 
 create table public.cards (
   id uuid primary key,
