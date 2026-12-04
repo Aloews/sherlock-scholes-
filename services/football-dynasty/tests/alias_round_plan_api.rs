@@ -422,7 +422,7 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
     assert_eq!(one_new_host, 8);
 
     let (one_leave_status, one_leave) = call_at(
-        guest_app,
+        guest_app.clone(),
         &format!("/api/v1/alias/rooms/{one_room_id}/leave"),
         json!({}),
         Some("valid-test-init-data"),
