@@ -1118,7 +1118,7 @@
     "title": "Classement",
     "loading": "Chargement…",
     "failed": "Impossible de charger le classement",
-    "empty": "Aucun match collecté pour cette saison",
+    "empty": "Aucun classement vérifié n’est disponible pour le moment",
     "col_club": "Club",
     "col_played": "J",
     "col_w": "V",
@@ -1128,8 +1128,8 @@
     "col_diff": "Diff",
     "col_points": "Pts",
     "col_form": "Forme",
-    "since": "Saison depuis le {{date}}",
-    "source_note": "établi sur les matchs collectés — voyez la colonne J"
+    "since": "Mis à jour le {{date}}",
+    "source_note": "Source du classement : ESPN"
   },
   "transfers": {
     "title": "Transferts",
