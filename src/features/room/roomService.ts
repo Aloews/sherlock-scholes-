@@ -14,6 +14,7 @@ import {
   leaveAliasRoom,
   assignAliasRoomTeam,
   setAliasRoomDeckFilter,
+  reconcileAliasFinishedRoom,
 } from '@/features/room/roomLifecycle';
 import { normalizeCode } from '@/features/lobby/invite';
 import { startAliasGame } from '@/features/room/roundPlan';
@@ -133,6 +134,11 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export async function activateRound(roundId: string, _room: Room): Promise<boolean> {
   const result = await activateAliasRound(roundId, getRawInitData());
   return result.outcome === 'activated';
+}
+
+/** Repair a lost finalization response without granting direct room DML to the browser. */
+export async function reconcileFinishedRoom(roomId: string): Promise<void> {
+  await reconcileAliasFinishedRoom(roomId, getRawInitData());
 }
 
 // ─── Cards ───────────────────────────────────────────────────
