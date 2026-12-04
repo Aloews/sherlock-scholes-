@@ -517,8 +517,13 @@ BEGIN
 
   EXECUTE 'GRANT USAGE ON SCHEMA public TO fd_runtime';
   EXECUTE 'GRANT SELECT ON public.rooms, public.teams, public.room_players, public.rounds, public.round_cards, public.scores, public.cards TO fd_runtime';
-  EXECUTE 'GRANT INSERT ON public.rounds, public.round_cards, public.scores TO fd_runtime';
-  EXECUTE 'GRANT UPDATE ON public.rooms, public.rounds, public.round_cards, public.scores TO fd_runtime';
+  EXECUTE 'GRANT INSERT (room_id, team_id, explainer_id, round_number, status, time_seconds) ON public.rounds TO fd_runtime';
+  EXECUTE 'GRANT INSERT (round_id, card_id, card_order, status) ON public.round_cards TO fd_runtime';
+  EXECUTE 'GRANT INSERT (room_id, team_id, round_id, points) ON public.scores TO fd_runtime';
+  EXECUTE 'GRANT UPDATE (status, current_round_id, started_at, ended_at) ON public.rooms TO fd_runtime';
+  EXECUTE 'GRANT UPDATE (status, started_at, ended_at, paused_at, paused_ms) ON public.rounds TO fd_runtime';
+  EXECUTE 'GRANT UPDATE (status, decided_at) ON public.round_cards TO fd_runtime';
+  EXECUTE 'GRANT UPDATE (points) ON public.scores TO fd_runtime';
   EXECUTE 'GRANT DELETE ON public.round_cards TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.pick_random_cards(jsonb, integer, text) TO fd_runtime';
   IF to_regprocedure('public.cards_matching(jsonb)') IS NOT NULL THEN
