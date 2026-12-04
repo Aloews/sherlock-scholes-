@@ -27,8 +27,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: espn-results-refresh
-  cancel-in-progress: false
+  group: espn-results-refresh-${{ github.event.pull_request.number || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:

@@ -38,8 +38,8 @@ permissions:
 
 concurrency:
   # Offline PR validation must not queue behind a live candidate snapshot write.
-  group: award-and-tournament-candidates-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch') && 'live' || github.run_id }}
-  cancel-in-progress: false
+  group: award-and-tournament-candidates-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:

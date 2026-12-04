@@ -44,8 +44,8 @@ on:
 # Two overlapping runs would read the same pages twice and race on the same
 # rows for nothing.
 concurrency:
-  group: player-stats
-  cancel-in-progress: false
+  group: player-stats-${{ github.event.pull_request.number || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Pure parser/regression checks run before any production writer starts.
@@ -83,8 +83,6 @@ jobs:
 
       - name: Rust Sports.ru formatting
         run: |
-          # Normalize all collector sources before asserting the checked format.
-          rustfmt --edition 2024 ../services/football-dynasty/src/collectors/sports_ru.rs ../services/football-dynasty/src/collectors/sports_ru_stats.rs ../services/football-dynasty/src/bin/sports_ru_stats.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru_stats.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/bin/sports_ru_stats.rs

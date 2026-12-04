@@ -12,7 +12,7 @@ on:
       - ".github/workflows/rust-engine.yml"
       - ".github/workflows/football-dynasty-rust.yml"
   push:
-    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, "fix/fd-*", "feat/alias-rust-api-mainline-20261204"]
+    branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, "fix/fd-*"]
     paths:
       - "services/football-dynasty/**"
       - "services/sherlock-core/**"
@@ -25,6 +25,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: rust-engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust:
@@ -93,33 +97,8 @@ jobs:
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='football_dynasty_test' AND pid <> pg_backend_pid();"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "DROP DATABASE football_dynasty_test;"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE football_dynasty_test;"
-      - name: Format and check new Sports.ru Rust modules
-        run: |
-          rustfmt --edition 2024 src/collectors/sports_ru.rs src/collectors/sports_ru_stats.rs src/bin/sports_ru_stats.rs
-          rustfmt --edition 2024 --check src/collectors/sports_ru.rs src/collectors/sports_ru_stats.rs src/bin/sports_ru_stats.rs
-      - name: Export rustfmt-normalized Sports.ru sources
-        uses: actions/upload-artifact@v4
-        with:
-          name: sports-ru-rustfmt
-          path: |
-            services/football-dynasty/src/collectors/sports_ru.rs
-            services/football-dynasty/src/collectors/sports_ru_stats.rs
-            services/football-dynasty/src/bin/sports_ru_stats.rs
-          if-no-files-found: error
-          retention-days: 7
-      - name: Commit rustfmt normalization to the integration branch
-        if: github.event_name == 'push' && github.ref_type == 'branch'
-        run: |
-          set -euo pipefail
-          git -C "$GITHUB_WORKSPACE" config user.name "github-actions[bot]"
-          git -C "$GITHUB_WORKSPACE" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C "$GITHUB_WORKSPACE" add services/football-dynasty/src/collectors/sports_ru.rs services/football-dynasty/src/collectors/sports_ru_stats.rs services/football-dynasty/src/bin/sports_ru_stats.rs
-          if git -C "$GITHUB_WORKSPACE" diff --cached --quiet; then
-            echo "Sports.ru Rust sources are already rustfmt-normalized."
-            exit 0
-          fi
-          git -C "$GITHUB_WORKSPACE" commit -m "style(collectors): rustfmt Sports.ru Rust modules"
-          git -C "$GITHUB_WORKSPACE" push origin "HEAD:${GITHUB_REF_NAME}"
+      - name: Check Sports.ru Rust formatting
+        run: rustfmt --edition 2024 --check src/collectors/sports_ru.rs src/collectors/sports_ru_stats.rs src/bin/sports_ru_stats.rs
       - name: Check new Alias Rust module formatting
         run: rustfmt --edition 2024 --check src/alias.rs
       - name: Run Clippy with warnings denied
