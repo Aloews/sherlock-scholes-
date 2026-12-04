@@ -14,6 +14,14 @@ const lifecycle = vi.hoisted(() => ({
   endAliasRound: vi.fn(),
 }));
 
+const lobby = vi.hoisted(() => ({
+  createAliasRoom: vi.fn(),
+  joinAliasRoom: vi.fn(),
+  leaveAliasRoom: vi.fn(),
+  assignAliasRoomTeam: vi.fn(),
+  setAliasRoomDeckFilter: vi.fn(),
+}));
+
 vi.mock('@/shared/lib/supabase', () => ({
   supabase: {
     rpc: (...args: unknown[]) => rpc(...args),
@@ -28,6 +36,13 @@ vi.mock('@/features/game/roundLifecycle', () => ({
   activateAliasRound: (...args: unknown[]) => lifecycle.activateAliasRound(...args),
   decideAliasCard: (...args: unknown[]) => lifecycle.decideAliasCard(...args),
   endAliasRound: (...args: unknown[]) => lifecycle.endAliasRound(...args),
+}));
+vi.mock('@/features/room/roomLifecycle', () => ({
+  createAliasRoom: (...args: unknown[]) => lobby.createAliasRoom(...args),
+  joinAliasRoom: (...args: unknown[]) => lobby.joinAliasRoom(...args),
+  leaveAliasRoom: (...args: unknown[]) => lobby.leaveAliasRoom(...args),
+  assignAliasRoomTeam: (...args: unknown[]) => lobby.assignAliasRoomTeam(...args),
+  setAliasRoomDeckFilter: (...args: unknown[]) => lobby.setAliasRoomDeckFilter(...args),
 }));
 vi.mock('@/shared/lib/telegram', () => ({
   getRawInitData: () => 'signed-init-data',
@@ -65,6 +80,7 @@ beforeEach(async () => {
   lifecycle.activateAliasRound.mockReset().mockResolvedValue({ outcome: 'activated', card_count: 5 });
   lifecycle.decideAliasCard.mockReset();
   lifecycle.endAliasRound.mockReset();
+  for (const mock of Object.values(lobby)) mock.mockReset();
   from.mockImplementation(() => builder());
   vi.useFakeTimers();
   roomService = await import('./roomService');
@@ -169,23 +185,41 @@ describe('activateRound', () => {
   });
 });
 
-describe('setRoomDeckFilter', () => {
-  it('goes through the RPC — `rooms` is writable by anyone', async () => {
-    rpc.mockResolvedValue({ data: { categories: null, deck: {} }, error: null });
+describe('authenticated Rust lobby writes', () => {
+  it('persists deck changes through the Telegram-authenticated Rust route', async () => {
+    const settings = { categories: ['player'], deck: { categories: ['player'] } };
+    lobby.setAliasRoomDeckFilter.mockResolvedValue(settings);
 
-    await roomService.setRoomDeckFilter('room-1', { categories: ['player'], lang: 'ru' });
+    await expect(
+      roomService.setRoomDeckFilter('room-1', { categories: ['player'], lang: 'ru' }),
+    ).resolves.toEqual(settings);
 
+    expect(lobby.setAliasRoomDeckFilter).toHaveBeenCalledWith(
+      'room-1',
+      { categories: ['player'] },
+      'signed-init-data',
+    );
     expect(from).not.toHaveBeenCalled();
-    const [fn, args] = rpc.mock.calls[0] as [string, Record<string, unknown>];
-    expect(fn).toBe('set_room_deck_filter');
-    expect(args.p_room_id).toBe('room-1');
-    // lang is one phone's setting; a room has several. Stripped before it
-    // reaches the row, not merely ignored when read back.
-    expect(args.p_filter).toEqual({ categories: ['player'] });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('throws rather than reporting a write that did not happen', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'only the host' } });
+  it('does not hide a rejected host deck update', async () => {
+    lobby.setAliasRoomDeckFilter.mockRejectedValue(new Error('only the host'));
     await expect(roomService.setRoomDeckFilter('room-1', {})).rejects.toThrow('only the host');
+    expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('routes membership departure and team assignment through the authenticated API', async () => {
+    await roomService.leaveRoom('room-1');
+    await roomService.assignTeam('membership-1', 'team-2');
+
+    expect(lobby.leaveAliasRoom).toHaveBeenCalledWith('room-1', 'signed-init-data');
+    expect(lobby.assignAliasRoomTeam).toHaveBeenCalledWith(
+      'membership-1',
+      'team-2',
+      'signed-init-data',
+    );
+    expect(from).not.toHaveBeenCalled();
   });
 });
