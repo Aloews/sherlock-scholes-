@@ -1,3 +1,4 @@
+import { countryStorageValues, countryMatchesIntent } from "../functions/smart-deck-builder/intent.ts";
 import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults, discoverFootballPlayers } from "../functions/smart-deck-builder/discovery.ts";
 import { careerYears, selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
 Deno.test("Wikidata source discovery retries one transient network timeout", async () => {
@@ -262,13 +263,34 @@ Deno.test("historical performance intent calls the season-stat ranking RPC with 
     rpc: async (name: string, args: Record<string, unknown>) => {
       called = name === "rank_player_season_performance" &&
         args.p_from_season === 2009 && args.p_to_season === 2009 &&
-        args.p_country === "FR" && args.p_position === "forward";
+        Array.isArray(args.p_countries) && (args.p_countries as string[]).includes("FR") &&
+        args.p_position === "forward";
       return { data: rows, error: null };
     },
   }, "Лучшие нападающие Франции 2009 года");
   if (!called || result.seasonRanking?.length !== 3 ||
       result.cardIds.join(",") !== "card-a,card-b,card-c" || !result.constrained) {
     throw new Error("historical player request did not use verified season statistics");
+  }
+});
+
+Deno.test("country filters include observed storage aliases without merging nations", () => {
+  const england = countryStorageValues(["GB"]);
+  if (!england.includes("GB") || !england.includes("GB-ENG") ||
+      england.includes("GB-SCT") || england.includes("GB-WLS")) {
+    throw new Error("England aliases must include England, not other UK nations");
+  }
+  const uk = countryStorageValues(["GB", "GB-SCT", "GB-WLS"]);
+  if (!uk.includes("GB-SCT") || !uk.includes("GB-WLS")) {
+    throw new Error("UK union-country filters lost Scotland or Wales");
+  }
+  const russia = countryStorageValues(["RU"]);
+  if (!russia.includes("Россия") || !countryMatchesIntent("Россия", ["RU"])) {
+    throw new Error("legacy localized Russian country rows were not normalized");
+  }
+  const germany = countryStorageValues(["DE"]);
+  if (!germany.includes("Германия") || !countryMatchesIntent("Германия", ["DE"])) {
+    throw new Error("legacy localized German country rows were not normalized");
   }
 });
 
