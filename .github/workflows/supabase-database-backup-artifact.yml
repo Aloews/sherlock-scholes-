@@ -100,11 +100,14 @@ jobs:
           }))
           PY
           found=0
-          for index in $(seq 0 12); do
+          resolved=0
+          attempted=0
+          for index in $(seq 0 50); do
             host="aws-$index-eu-central-1.pooler.supabase.com"
             if ! getent ahostsv4 "$host" >/dev/null 2>&1; then
               continue
             fi
+            resolved=$((resolved + 1))
             candidate_url="$(python3 - "$RUNNER_TEMP/pooler-uri-template.json" "$host" <<'PY'
           import json, sys
           cfg = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -112,16 +115,21 @@ jobs:
                 "@" + sys.argv[2] + ":5432" + cfg["suffix"])
           PY
           )"
+            attempted=$((attempted + 1))
             if docker run --rm --network host -e DATABASE_URL="$candidate_url" postgres:17-alpine \
-              sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null 2>&1'; then
+              sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null 2>"$RUNNER_TEMP/pg-pooler-error"'; then
               printf 'BACKUP_DATABASE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
               echo "Authenticated through Supabase IPv4 session pooler (cluster index $index)."
               found=1
               break
+            else
+              # Show only the server's diagnostic class/message, never the URI.
+              safe_error="$(grep -Eo 'FATAL: [^[:cntrl:]]+|no such host|connection timed out|Network is unreachable|Connection refused' "$RUNNER_TEMP/pg-pooler-error" | head -1 || true)"
+              echo "Pooler candidate $index did not authenticate: ${safe_error:-no server diagnostic}."
             fi
           done
           if [ "$found" -ne 1 ]; then
-            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint was found for this project."
+            echo "::error::No authenticated IPv4 Supabase session-pooler endpoint found (DNS candidates resolved: $resolved; connection attempts: $attempted)."
             exit 1
           fi
 
