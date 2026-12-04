@@ -85,9 +85,9 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
       LOCAL_AI_MODEL: qwen2.5:3b
-      # Process up to four jobs serially; Ollama concurrency stays at one.
+      # Process up to eight jobs serially; Ollama concurrency stays at one.
       # enqueue_digest_content() adds at most two summaries and two clip titles per run.
-      LOCAL_AI_MAX_JOBS: "4"
+      LOCAL_AI_MAX_JOBS: "8"
       LOCAL_AI_TIMEOUT_SECONDS: "360"
       OLLAMA_HOST: http://127.0.0.1:11434
       OLLAMA_MODELS: /tmp/ollama-models
