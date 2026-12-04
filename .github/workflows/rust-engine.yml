@@ -5,6 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "services/football-dynasty/**"
+      - "services/sherlock-core/**"
       - "supabase/migrations/**"
       - "supabase/tests/**"
       - ".github/workflows/rust-engine.yml"
@@ -76,9 +77,20 @@ jobs:
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='football_dynasty_test' AND pid <> pg_backend_pid();"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "DROP DATABASE football_dynasty_test;"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE football_dynasty_test;"
+      - name: Check shared Rust API formatting
+        run: cargo fmt --all -- --check
       - name: Run Clippy with warnings denied
         run: cargo clippy --all-targets -- -D warnings
-      - name: Compile and test engine and API
+      - name: Compile and test shared Rust API
+        run: cargo test --all-targets
+      - name: Check Sherlock core formatting
+        working-directory: services/sherlock-core
+        run: cargo fmt --all -- --check
+      - name: Run Sherlock core Clippy
+        working-directory: services/sherlock-core
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run Sherlock core tests
+        working-directory: services/sherlock-core
         run: cargo test --all-targets
       - name: Verify owner-scoped PostgreSQL RLS policies
         run: |
@@ -95,6 +107,20 @@ jobs:
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261119150000_football_dynasty_season_year_alignment.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/football_dynasty_rls.test.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/football_dynasty_owner_rls.test.sql
+      - name: Alias lifecycle PostgreSQL and authenticated Rust API tests
+        working-directory: services/football-dynasty
+        run: |
+          psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE sherlock_alias_test"
+          ALIAS_DATABASE_URL="postgres://postgres:postgres@localhost:5432/sherlock_alias_test"
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle_setup.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112170000_alias_card_decision_timestamp.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/end_round_rpc.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112160000_restrict_alias_end_round_rpc.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/pause_round_on_voice_drop.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112143000_fix_alias_pause_resume_column_ambiguity.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle.test.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.end_round(UUID)"
+          DATABASE_URL="$ALIAS_DATABASE_URL" cargo test --test alias_round_plan_api -- --ignored
       - name: Compile release binary
         run: cargo build --release
 
