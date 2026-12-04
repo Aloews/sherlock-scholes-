@@ -12,6 +12,7 @@ import local_content_ai_worker as worker  # noqa: E402
 
 def main() -> int:
     target = 100
+    candidate_count = 200
     catalog = [
         {
             "id": f"00000000-0000-4000-8000-{index:012d}",
@@ -26,7 +27,7 @@ def main() -> int:
             },
             "fame": 1000 - index,
         }
-        for index in range(1, target + 1)
+        for index in range(1, candidate_count + 1)
     ]
     result = worker.make_deck({
         "prompt": "Собери колоду из 100 футболистов из переданного каталога",
