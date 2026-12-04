@@ -20,6 +20,7 @@ const lobby = vi.hoisted(() => ({
   leaveAliasRoom: vi.fn(),
   assignAliasRoomTeam: vi.fn(),
   setAliasRoomDeckFilter: vi.fn(),
+  reconcileAliasFinishedRoom: vi.fn(),
 }));
 
 vi.mock('@/shared/lib/supabase', () => ({
@@ -43,6 +44,7 @@ vi.mock('@/features/room/roomLifecycle', () => ({
   leaveAliasRoom: (...args: unknown[]) => lobby.leaveAliasRoom(...args),
   assignAliasRoomTeam: (...args: unknown[]) => lobby.assignAliasRoomTeam(...args),
   setAliasRoomDeckFilter: (...args: unknown[]) => lobby.setAliasRoomDeckFilter(...args),
+  reconcileAliasFinishedRoom: (...args: unknown[]) => lobby.reconcileAliasFinishedRoom(...args),
 }));
 vi.mock('@/shared/lib/telegram', () => ({
   getRawInitData: () => 'signed-init-data',
@@ -186,6 +188,17 @@ describe('activateRound', () => {
 });
 
 describe('authenticated Rust lobby writes', () => {
+  it('reconciles a stalled final room through Rust, not browser-side SQL', async () => {
+    await roomService.reconcileFinishedRoom('room-1');
+
+    expect(lobby.reconcileAliasFinishedRoom).toHaveBeenCalledWith(
+      'room-1',
+      'signed-init-data',
+    );
+    expect(from).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it('persists deck changes through the Telegram-authenticated Rust route', async () => {
     const settings = { categories: ['player'], deck: { categories: ['player'] } };
     lobby.setAliasRoomDeckFilter.mockResolvedValue(settings);
