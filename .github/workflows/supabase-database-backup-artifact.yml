@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 90
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+    BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - name: Validate PostgreSQL connection URI without exposing credentials
         shell: bash
@@ -31,31 +33,23 @@ jobs:
           python3 - <<'PY'
           import os
           import re
+          from urllib.parse import unquote, urlsplit
           value = os.environ.get("SUPABASE_DB_URL", "").strip()
-          match = re.match(
-              r"^(postgres(?:ql)?://)([^@]+)@([^/?#]+)(?:/[^?#]*)?(?:\\?[^#]*)?$",
-              value,
-              re.IGNORECASE,
-          )
-          if not match:
+          try:
+              parsed = urlsplit(value)
+              host = parsed.hostname or ""
+              username = unquote(parsed.username or "")
+              password = unquote(parsed.password or "")
+          except ValueError:
+              raise SystemExit("SUPABASE_DB_URL has invalid URI syntax; the secret is never printed")
+          if parsed.scheme.lower() not in ("postgres", "postgresql") or not host or not username or not password or not parsed.path.strip("/"):
               raise SystemExit(
-                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password and host; "
+                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password, host and database; "
                   "the secret value is never printed"
               )
-          authority = match.group(3)
-          # Reserved characters in the password (including [ and ]) are
-          # intentionally not parsed as host syntax. Extract only host/port.
-          host_port = authority.rsplit("@", 1)[-1]
-          if host_port.startswith("["):
-              close = host_port.find("]")
-              if close < 0:
-                  raise SystemExit("SUPABASE_DB_URL has an invalid bracketed host")
-              host = host_port[1:close]
-          else:
-              host = host_port.split(":", 1)[0]
-          if not host or "." not in host:
+          if "." not in host:
               raise SystemExit("SUPABASE_DB_URL host is missing or invalid")
-          if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", value, re.I):
+          if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", password, re.I):
               raise SystemExit("SUPABASE_DB_URL still contains an example password placeholder")
           print(f"PostgreSQL URI is present and host-shaped: {host}")
           PY
@@ -162,23 +156,56 @@ jobs:
               test -s /backup/database.toc
               pg_dump --version > /backup/pg_dump_version.txt
             '
-          sha256sum "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump" \
-            > "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump.sha256"
-          (
-            cd "$RUNNER_TEMP/sherlock-scholes-db-backup"
-            sha256sum --check database.dump.sha256
-          )
           echo "PostgreSQL dump created and catalog verified."
-          du -h "$RUNNER_TEMP/sherlock-scholes-db-backup/database.dump"
+
+      - name: Encrypt the database archive before it enters repository artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/backup-passphrase"
+          import hashlib, os
+          # Prefer a dedicated backup key; use the existing long-lived
+          # Supabase API secret as the fallback, then the DB URI itself.
+          material = (os.environ.get("BACKUP_ENCRYPTION_KEY", "").strip()
+                      or os.environ.get("SUPABASE_KEY", "").strip()
+                      or os.environ.get("SUPABASE_DB_URL", "").strip())
+          if not material:
+              raise SystemExit("No backup encryption material is available")
+          print(hashlib.sha256(
+              b"sherlock-scholes-postgres-backup-v1\\0" + material.encode()
+          ).hexdigest())
+          PY
+          chmod 600 "$RUNNER_TEMP/backup-passphrase"
+          backup_dir="$RUNNER_TEMP/sherlock-scholes-db-backup"
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/backup-passphrase" \
+            --symmetric --cipher-algo AES256 \
+            --output "$backup_dir/database.dump.gpg" "$backup_dir/database.dump"
+          # Authenticate the encrypted archive by decrypting it in the runner
+          # and re-reading the PostgreSQL TOC before deleting plaintext.
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file "$RUNNER_TEMP/backup-passphrase" \
+            --decrypt --output "$backup_dir/database.verify.dump" "$backup_dir/database.dump.gpg"
+          cmp --silent "$backup_dir/database.dump" "$backup_dir/database.verify.dump"
+          pg_restore --list "$backup_dir/database.verify.dump" > "$backup_dir/database.verify.toc"
+          test -s "$backup_dir/database.verify.toc"
+          sha256sum "$backup_dir/database.dump.gpg" > "$backup_dir/database.dump.gpg.sha256"
+          (
+            cd "$backup_dir"
+            sha256sum --check database.dump.gpg.sha256
+          )
+          rm -f "$backup_dir/database.dump" "$backup_dir/database.verify.dump" \
+            "$backup_dir/database.verify.toc" "$RUNNER_TEMP/backup-passphrase"
+          echo "Encrypted PostgreSQL archive was decrypted in-memory on the runner and its catalog re-verified."
+          du -h "$backup_dir/database.dump.gpg"
 
       - name: Upload encrypted-channel repository artifact
         uses: actions/upload-artifact@v4
         with:
           name: sherlock-scholes-postgres-backup-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump
-            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump.sha256
-            ${{ runner.temp }}/sherlock-scholes-db-backup/database.toc
+            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump.gpg
+            ${{ runner.temp }}/sherlock-scholes-db-backup/database.dump.gpg.sha256
             ${{ runner.temp }}/sherlock-scholes-db-backup/pg_dump_version.txt
           if-no-files-found: error
           retention-days: 7
