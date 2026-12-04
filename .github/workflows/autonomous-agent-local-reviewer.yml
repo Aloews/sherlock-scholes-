@@ -37,6 +37,8 @@ jobs:
       OLLAMA_HOST: 127.0.0.1:11434
       OLLAMA_CONTEXT_LENGTH: "24576"
       OLLAMA_NUM_PARALLEL: "1"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.8-flash
       REVIEWER_SKIP_INTEGRATION_PREFLIGHT: "true"
 
     steps:
@@ -101,7 +103,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://ollama.com/install.sh | sh
+          echo "Installing the local Ollama runtime"
+          curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 https://ollama.com/install.sh -o "$RUNNER_TEMP/install-ollama.sh"
+          sh "$RUNNER_TEMP/install-ollama.sh"
+          ollama --version
           sudo systemctl stop ollama || true
           mkdir -p /home/runner/.ollama/models
           if ! curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
@@ -114,7 +119,8 @@ jobs:
             sleep 2
           done
           curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
-          ollama pull qwen2.5-coder:3b
+          echo "Pulling qwen2.5-coder:3b into the runner-local Ollama model store"
+          timeout 900 ollama pull qwen2.5-coder:3b
           ollama list
 
       - name: Verify actual local Qwen inference and JSON contract
