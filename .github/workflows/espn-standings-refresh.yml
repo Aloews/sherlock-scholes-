@@ -1,0 +1,42 @@
+name: espn-standings-refresh
+
+on:
+  schedule:
+    - cron: '15 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: espn-standings-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh-verified-league-tables:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: football_scraper/requirements.txt
+      - name: Install scraper dependencies
+        run: pip install -r football_scraper/requirements.txt
+      - name: Verify configured production target
+        run: |
+          test -n "$SUPABASE_URL" || { echo "::error::SUPABASE_URL is missing"; exit 1; }
+          test -n "$SUPABASE_KEY" || { echo "::error::SUPABASE_KEY is missing"; exit 1; }
+          host="$(python -c 'import os, urllib.parse; print(urllib.parse.urlparse(os.environ["SUPABASE_URL"]).hostname or "")')"
+          [ "$host" = "konoavrduynecxblqfvq.supabase.co" ] || {
+            echo "::error::SUPABASE_URL does not target the configured production project"
+            exit 1
+          }
+      - name: Fetch and atomically publish validated ESPN standings
+        working-directory: football_scraper
+        run: python3 espn_standings.py
