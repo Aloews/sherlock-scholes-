@@ -33,7 +33,7 @@ concurrency:
 jobs:
   rust:
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
