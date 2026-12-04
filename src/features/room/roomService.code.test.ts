@@ -28,6 +28,7 @@ vi.mock('@/features/room/roomLifecycle', () => ({
 
 import { createRoom, joinRoom, leaveRoom, assignTeam, setRoomDeckFilter } from './roomService';
 import type { DeckFilter } from '@/shared/types/deck';
+import type { CardCategory, RoomSettings } from '@/shared/types/database';
 
 const validRoom = {
   id: 'room-123',
@@ -65,7 +66,10 @@ describe('authenticated Rust lobby mutation contract', () => {
 
   it('creates a team room through Rust without sending a client-supplied host ID', async () => {
     mocks.createAliasRoom.mockResolvedValue(validRoom);
-    const settings = { categories: ['coach'], deck: { categories: ['coach'], card_ids: ['c1', 'c2'] } };
+    const settings: Partial<RoomSettings> = {
+      categories: ['coach'] as CardCategory[],
+      deck: { categories: ['coach'] as CardCategory[], card_ids: ['c1', 'c2'] },
+    };
 
     const room = await createRoom(settings);
 
