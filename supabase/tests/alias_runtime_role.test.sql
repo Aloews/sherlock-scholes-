@@ -46,7 +46,13 @@ BEGIN
     to_regprocedure('public.create_1v1_room(bigint, jsonb)'),
     to_regprocedure('public.create_team_room(bigint, jsonb)'),
     to_regprocedure('public.join_1v1_room(uuid, bigint)'),
-    to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)')
+    to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)'),
+    to_regprocedure('public.end_round(uuid)'),
+    to_regprocedure('public.pause_round(uuid, text)'),
+    to_regprocedure('public.resume_round(uuid, text)'),
+    to_regprocedure('public.sweep_stale_rooms(integer)'),
+    to_regprocedure('public.award_room_stats(uuid)'),
+    to_regprocedure('public.record_room_encounters(uuid)')
   ] LOOP
     IF v_function IS NOT NULL
        AND (
