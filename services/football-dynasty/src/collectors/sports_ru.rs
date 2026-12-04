@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn row_parser_keeps_zero_cells_minutes_and_match_facts() {
-        let html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", YELLOW, "90", "0", "1");
+        let html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", (YELLOW, "90", "0", "1"));
         let rows = parse_match_rows(&html);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].date.to_string(), "2026-08-16");
@@ -533,24 +533,24 @@ mod tests {
 
     #[test]
     fn undated_rows_are_dropped_and_zero_cells_do_not_shift_columns() {
-        assert!(parse_match_rows(&row("", "Кубок", "А — Б", "1 : 0", "", "90", "0", "2")).is_empty());
-        let rows = parse_match_rows(&row("23.08.2025", "Лига", "Манчестер Сити — Тоттенхэм", "0 : 2", "", "90", "0", "2"));
+        assert!(parse_match_rows(&row("", "Кубок", "А — Б", "1 : 0", ("", "90", "0", "2"))).is_empty());
+        let rows = parse_match_rows(&row("23.08.2025", "Лига", "Манчестер Сити — Тоттенхэм", "0 : 2", ("", "90", "0", "2")));
         assert_eq!((rows[0].minutes, rows[0].goals, rows[0].assists), (90, 0, 2));
     }
 
     #[test]
     fn missing_substitute_minutes_are_zero_and_em_dash_is_the_only_team_separator() {
-        let bench = parse_match_rows(&row("01.03.2026", "Кубок", "А — Б", "1 : 0", "", "", "0", "0"));
+        let bench = parse_match_rows(&row("01.03.2026", "Кубок", "А — Б", "1 : 0", ("", "", "0", "0")));
         assert_eq!(bench[0].minutes, 0);
-        let hyphen = parse_match_rows(&row("03.03.2026", "Лига 1", "Сент-Этьен — Пари Сен-Жермен", "0 : 3", "", "90", "0", "0"));
+        let hyphen = parse_match_rows(&row("03.03.2026", "Лига 1", "Сент-Этьен — Пари Сен-Жермен", "0 : 3", ("", "90", "0", "0")));
         assert_eq!(hyphen[0].home, "Сент-Этьен");
         assert_eq!(hyphen[0].away, "Пари Сен-Жермен");
     }
 
     #[test]
     fn totals_guard_detects_markup_shift_without_guessing() {
-        let rows_html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", YELLOW, "90", "0", "1")
-            + &row("23.08.2025", "Англия. Премьер-лига", "Манчестер Сити — Тоттенхэм", "0 : 2", "", "90", "0", "2");
+        let rows_html = row("16.08.2026", "США. МЛС", "Нэшвилл — Интер Майами", "4 : 1", (YELLOW, "90", "0", "1"))
+            + &row("23.08.2025", "Англия. Премьер-лига", "Манчестер Сити — Тоттенхэм", "0 : 2", ("", "90", "0", "2"));
         let sum = "<div class=\"b-tag-player-stats__table-sum\"><div class=\"b-tag-player-stats__table-sum-item\">Всего</div><div class=\"b-tag-player-stats__table-sum-item\"><span class=\"b-tag-player-stats__card m-type_yellow\">1</span><span class=\"b-tag-player-stats__card m-type_red\">0</span></div><div class=\"b-tag-player-stats__table-sum-item\">0</div><div class=\"b-tag-player-stats__table-sum-item\">3</div></div><ul>";
         let html = sum.to_owned() + &rows_html;
         let totals = parse_totals(&html).unwrap();
