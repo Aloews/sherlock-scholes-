@@ -283,16 +283,32 @@ as $function$
     left join public.club_roster_refresh_state s on s.club_key=f.club_key
    where f.kind='club'
      and (
-       s.club_key is null
-       or (s.last_success_at is not null and s.last_success_at < now()-interval '3 days')
-       or (
-         s.status in ('provider_blocked','parse_empty','write_failed')
-         and s.last_attempt_at <
-           now()-make_interval(hours => least(72,greatest(6,coalesce(s.consecutive_failures,1)*6)))
+       (
+         f.transfermarkt_id is not null
+         and (
+           s.club_key is null
+           or s.status = 'no_bridge'
+           or (s.last_success_at is not null and s.last_success_at < now()-interval '7 days')
+           or (
+             s.status in ('provider_blocked','parse_empty','write_failed')
+             and s.last_attempt_at <
+               now()-make_interval(hours => least(72,greatest(6,coalesce(s.consecutive_failures,1)*6)))
+           )
+         )
        )
-       or (s.status='no_bridge' and s.last_attempt_at < now()-interval '30 days')
+       or (
+         f.transfermarkt_id is null
+         and (
+           s.club_key is null
+           or (s.status='no_bridge' and s.last_attempt_at < now()-interval '30 days')
+           or (s.status in ('provider_blocked','parse_empty','write_failed')
+               and s.last_attempt_at <
+                 now()-make_interval(hours => least(72,greatest(6,coalesce(s.consecutive_failures,1)*6))))
+         )
+       )
      )
-   order by s.last_success_at nulls first,s.last_attempt_at nulls first,f.club_key
+   order by (f.transfermarkt_id is null),s.last_success_at nulls first,
+            s.last_attempt_at nulls first,f.club_key
    limit greatest(1,least(coalesce(p_limit,200),1000))
 $function$;
 
