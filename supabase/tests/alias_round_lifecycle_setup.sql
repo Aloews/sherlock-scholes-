@@ -18,10 +18,27 @@ BEGIN
 END;
 $roles$;
 
+CREATE TABLE public.players (
+  id BIGINT PRIMARY KEY,
+  first_name TEXT NOT NULL
+);
+
+INSERT INTO public.players (id, first_name)
+VALUES (7, 'Alias Host'), (8, 'Alias Guest'), (9, 'Alias Other');
+
+CREATE OR REPLACE FUNCTION public.generate_room_code_text()
+RETURNS TEXT
+LANGUAGE SQL
+VOLATILE
+AS $
+  SELECT upper(substr(md5(random()::text || clock_timestamp()::text), 1, 6));
+$;
+
 CREATE TABLE public.rooms (
-  id UUID PRIMARY KEY,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  code TEXT,
   host_id BIGINT,
-  status TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting',
   settings JSONB NOT NULL DEFAULT '{"total_rounds": 3}'::jsonb,
   mode TEXT NOT NULL DEFAULT 'team',
   current_round_id UUID,
@@ -30,8 +47,10 @@ CREATE TABLE public.rooms (
 );
 
 CREATE TABLE public.teams (
-  id UUID PRIMARY KEY,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   room_id UUID NOT NULL REFERENCES public.rooms(id),
+  name TEXT,
+  color TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
