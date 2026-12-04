@@ -169,6 +169,7 @@ begin
     raise exception 'standings_groups_missing';
   end if;
 
+  drop table if exists pg_temp._espn_standings_stage;
   create temporary table _espn_standings_stage (
     group_key text not null,
     group_name text not null,
