@@ -145,10 +145,10 @@ async fn alias_create_room(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let room = sqlx::query_scalar::<_, Value>("SELECT public.alias_create_room($1, $2)")
         .bind(&request.mode)
-    .bind(request.settings)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_alias_lobby_error)?;
+        .bind(request.settings)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(room))
 }
@@ -171,9 +171,9 @@ async fn alias_join_room(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let room = sqlx::query_scalar::<_, Value>("SELECT public.alias_join_room($1)")
         .bind(code)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_alias_lobby_error)?;
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(room))
 }
@@ -187,9 +187,9 @@ async fn alias_leave_room(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let left = sqlx::query_scalar::<_, bool>("SELECT public.alias_leave_room($1)")
         .bind(room_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_alias_lobby_error)?;
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(left))
 }
@@ -204,10 +204,10 @@ async fn alias_assign_room_team(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let assigned = sqlx::query_scalar::<_, bool>("SELECT public.alias_assign_room_team($1, $2)")
         .bind(room_player_id)
-    .bind(request.team_id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_alias_lobby_error)?;
+        .bind(request.team_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(assigned))
 }
@@ -226,10 +226,10 @@ async fn alias_set_room_deck_filter(
     let settings =
         sqlx::query_scalar::<_, Value>("SELECT public.alias_set_room_deck_filter($1, $2)")
             .bind(room_id)
-    .bind(request.filter)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(map_alias_lobby_error)?;
+            .bind(request.filter)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_alias_lobby_error)?;
     tx.commit().await?;
     Ok(Json(settings))
 }
