@@ -1291,6 +1291,12 @@ async fn round_activation_recovers_a_claimed_but_not_dealt_round() {
     .execute(&db)
     .await
     .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -1368,6 +1374,12 @@ async fn round_activation_recovers_an_active_round_with_no_dealt_cards() {
     .execute(&db)
     .await
     .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -1439,7 +1451,6 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     sqlx::query("INSERT INTO public.room_players (room_id, player_id, team_id) VALUES ($1, 7, $2), ($1, 8, $2)")
         .bind(room_id)
         .bind(team_id)
-        .bind(room_id)
         .execute(&db)
         .await
         .expect("members");
