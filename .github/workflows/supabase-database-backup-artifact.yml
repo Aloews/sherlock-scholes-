@@ -84,6 +84,9 @@ jobs:
           username, separator, password = userinfo.partition(":")
           if not separator or not username or not password:
               raise SystemExit("SUPABASE_DB_URL must include a database username and password")
+          # Canonicalize reserved characters before composing the URI.
+          # quote(unquote(...)) handles already-encoded and raw password bytes.
+          password = quote(unquote(password), safe="")
           # Shared pooler requires postgres.<project-ref>, unlike the direct
           # endpoint's postgres username.
           role = username.split(".", 1)[0]
