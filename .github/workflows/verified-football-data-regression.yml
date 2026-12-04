@@ -83,3 +83,6 @@ jobs:
       - name: Verify ESPN standings parser and validation
         working-directory: football_scraper
         run: python tests/test_espn_standings.py
+      - name: Validate live ESPN standings for seven major leagues (read-only)
+        working-directory: football_scraper
+        run: python espn_standings.py --source-smoke
