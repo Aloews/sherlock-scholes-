@@ -167,8 +167,9 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
 
-    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
+    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
         .bind(room_id)
+        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
@@ -229,8 +230,9 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     let round_id = Uuid::new_v4();
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
-    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
+    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
         .bind(room_id)
+        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
