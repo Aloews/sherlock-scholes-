@@ -221,8 +221,7 @@ begin
     raise exception 'standings_groups_missing';
   end if;
 
-  drop table if exists pg_temp._espn_standings_stage;
-  create temporary table _espn_standings_stage (
+  create temporary table if not exists _espn_standings_stage (
     group_key text not null,
     group_name text not null,
     team_id text not null,
@@ -242,6 +241,7 @@ begin
     unique(group_key, place),
     unique(team_id)
   ) on commit drop;
+  truncate table _espn_standings_stage;
 
   for v_group in select value from jsonb_array_elements(v_groups)
   loop
