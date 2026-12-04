@@ -88,9 +88,14 @@ jobs:
           [ "$days" -ge 1 ] && [ "$days" -le 14 ] || {
             echo "::error::DAYS must be between 1 and 14"; exit 2
           }
-          cargo run --release --bin espn_stats -- --days "$days"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manual validation is read-only: no production rows or RPC caches are changed."
+            cargo run --release --bin espn_stats -- --days "$days" --dry-run
+          else
+            cargo run --release --bin espn_stats -- --days "$days"
+          fi
       - name: Rebuild team matches and refresh dependent caches
-        if: success()
+        if: success() && github.event_name != 'workflow_dispatch'
         run: |
           response_file="$(mktemp)"
           trap 'rm -f "$response_file"' EXIT
