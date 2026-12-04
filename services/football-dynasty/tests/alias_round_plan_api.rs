@@ -438,6 +438,61 @@ async fn lobby_mutations_use_verified_telegram_identity_and_preserve_team_and_1v
             .expect("1v1 room closed after last member left");
     assert_eq!(one_room_status, "finished");
 
+    // A prepared 1v1 game has round rows that reference both teams.
+    // Leaving now must be a conflict, not a failed team DELETE / HTTP 500.
+    let (active_create_status, active_created) = call_at(
+        host_app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"1v1","settings":{"total_rounds":1,"cards_per_round":100}}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(active_create_status, StatusCode::OK, "{active_created}");
+    let active_room_id =
+        Uuid::parse_str(active_created["id"].as_str().expect("active 1v1 room id"))
+            .expect("UUID");
+    let active_code = active_created["code"].as_str().expect("active 1v1 code").to_owned();
+
+    let (active_join_status, active_joined) = call_at(
+        guest_app.clone(),
+        "/api/v1/alias/rooms/join",
+        json!({"code":active_code}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(active_join_status, StatusCode::OK, "{active_joined}");
+
+    let (start_status, started) = call_at(
+        host_app.clone(),
+        "/api/v1/alias/start",
+        json!({"room_id":active_room_id}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+
+    let (blocked_leave_status, blocked_leave) = call_at(
+        guest_app.clone(),
+        &format!("/api/v1/alias/rooms/{active_room_id}/leave"),
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(blocked_leave_status, StatusCode::CONFLICT, "{blocked_leave}");
+    assert_eq!(blocked_leave["error"], json!("room_already_started"));
+
+    let (active_member_count, active_team_count): (i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM public.room_players WHERE room_id = $1),
+           (SELECT count(*) FROM public.teams WHERE room_id = $1)",
+    )
+    .bind(active_room_id)
+    .fetch_one(&db)
+    .await
+    .expect("started 1v1 membership and teams remain intact");
+    assert_eq!(active_member_count, 2);
+    assert_eq!(active_team_count, 2);
+
     // The browser roles can still read lobby state for realtime, but cannot
     // mutate it or call either of the legacy identity-parameterized RPCs.
     let (anon_room_insert, anon_player_delete): (bool, bool) = sqlx::query_as(
