@@ -28,14 +28,12 @@ alter function public.rebuild_club_matches() set work_mem = '128MB';
 do $schedule$
 declare
   v_job_id bigint;
-  v_database text;
-  v_username text;
   step record;
 begin
   -- Retain the existing job identity and role, but make it rebuild only the
   -- directory/aliases. The remaining operations are scheduled below.
-  select jobid,database,username
-    into v_job_id,v_database,v_username
+  select jobid
+    into v_job_id
     from cron.job
    where jobname = 'rebuild-football-clubs'
    order by jobid
@@ -52,8 +50,8 @@ begin
       v_job_id,
       '25 6 * * *',
       'select public.rebuild_football_clubs()',
-      v_database,
-      v_username,
+      null,
+      null,
       true
     );
   end if;
@@ -67,8 +65,8 @@ begin
       ('apply-club-crests','37 6 * * *','select public.apply_club_crests()')
     ) as scheduled(job_name,job_schedule,job_command)
   loop
-    select jobid,database,username
-      into v_job_id,v_database,v_username
+    select jobid
+      into v_job_id
       from cron.job
      where jobname = step.job_name
      order by jobid
@@ -81,8 +79,8 @@ begin
         v_job_id,
         step.job_schedule,
         step.job_command,
-        v_database,
-        v_username,
+        null,
+        null,
         true
       );
     end if;
