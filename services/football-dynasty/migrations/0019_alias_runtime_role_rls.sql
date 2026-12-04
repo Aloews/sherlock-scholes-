@@ -467,15 +467,19 @@ BEGIN
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_set_room_deck_filter(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role';
   IF to_regprocedure('public.create_1v1_room(bigint, jsonb)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.create_1v1_room(bigint, jsonb) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_1v1_room(bigint, jsonb) TO service_role';
   END IF;
   IF to_regprocedure('public.create_team_room(bigint, jsonb)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.create_team_room(bigint, jsonb) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_team_room(bigint, jsonb) TO service_role';
   END IF;
   IF to_regprocedure('public.join_1v1_room(uuid, bigint)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.join_1v1_room(uuid, bigint) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.join_1v1_room(uuid, bigint) TO service_role';
   END IF;
   IF to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)') IS NOT NULL THEN
     EXECUTE 'REVOKE ALL ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) TO service_role';
   END IF;
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_member(uuid) TO fd_runtime';
