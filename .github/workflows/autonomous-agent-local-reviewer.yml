@@ -160,3 +160,20 @@ jobs:
       - name: Run independent PR reviewer with local Qwen
         if: steps.queue.outputs.has_candidate == 'true'
         run: python services/autonomous-agent/worker.py
+
+  watch:
+    runs-on: ubuntu-latest
+    needs: [review]
+    if: always()
+    timeout-minutes: 5
+    env:
+      REVIEW_RESULT: ${{ needs.review.result }}
+    steps:
+      - name: Fail unless the independent review job completed
+        shell: bash
+        run: |
+          echo "review = $REVIEW_RESULT"
+          [ "$REVIEW_RESULT" = "success" ] || {
+            echo "::error::Scheduled independent reviewer failed: $REVIEW_RESULT"
+            exit 1
+          }
