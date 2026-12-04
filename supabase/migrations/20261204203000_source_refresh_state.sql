@@ -288,7 +288,8 @@ as $function$
          and (
            s.club_key is null
            or (s.status = 'no_bridge' and s.last_attempt_at < now()-interval '30 days')
-           or (s.last_success_at is not null and s.last_success_at < now()-interval '7 days')
+           or (s.status='success' and s.last_success_at is not null
+               and s.last_success_at < now()-interval '7 days')
            or (
              s.status in ('provider_blocked','parse_empty','write_failed')
              and s.last_attempt_at <
