@@ -82,11 +82,11 @@ jobs:
                   continue
               print(f"Eligible PR #{number} at {sha}")
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                  output.write("has_candidate=true\\n")
+                  output.write("has_candidate=true\n")
               raise SystemExit(0)
           print("No eligible unreviewed PR; skipping local model startup.")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("has_candidate=false\\n")
+              output.write("has_candidate=false\n")
           PY
 
       - name: Restore cached local Qwen model
