@@ -42,6 +42,46 @@ BEGIN
   $function$;
 
   EXECUTE $function$
+    CREATE OR REPLACE FUNCTION public.alias_lock_room_plan(p_room_id uuid)
+    RETURNS boolean
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $body$
+    DECLARE
+      v_host_id bigint;
+    BEGIN
+      SELECT ro.host_id
+        INTO v_host_id
+        FROM public.rooms AS ro
+       WHERE ro.id = p_room_id
+         AND ro.status = 'waiting'
+       FOR UPDATE;
+
+      IF NOT FOUND OR v_host_id IS DISTINCT FROM public.alias_current_telegram_id() THEN
+        RETURN false;
+      END IF;
+
+      -- Match lobby departure order (room_players before teams) to avoid
+      -- deadlocks while a member leaves a 1v1 room during game start.
+      PERFORM 1
+        FROM public.room_players AS rp
+       WHERE rp.room_id = p_room_id
+       ORDER BY rp.joined_at NULLS FIRST, rp.player_id
+       FOR UPDATE;
+
+      PERFORM 1
+        FROM public.teams AS t
+       WHERE t.room_id = p_room_id
+       ORDER BY t.created_at, t.id
+       FOR UPDATE;
+
+      RETURN true;
+    END
+    $body$
+  $function$;
+
+  EXECUTE $function$
     CREATE OR REPLACE FUNCTION public.alias_is_room_member(
       p_room_id uuid,
       p_telegram_id bigint
@@ -82,9 +122,11 @@ BEGIN
   $function$;
 
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_current_telegram_id() FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_plan(uuid) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_member(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_host(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_plan(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_member(uuid, bigint) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_host(uuid, bigint) TO fd_runtime';
 
