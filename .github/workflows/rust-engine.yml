@@ -54,6 +54,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - name: Create Supabase roles in disposable PostgreSQL
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE fd_app NOLOGIN;"
       - name: Apply complete PostgreSQL migration chain
         run: |
           for migration in migrations/*.sql; do
