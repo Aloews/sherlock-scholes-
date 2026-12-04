@@ -1,6 +1,6 @@
-# Football Dynasty API
+# Sherlock Rust API
 
-Rust/Axum backend for the Football Dynasty mode inside Sherlock Scholes.
+Shared Rust/Axum backend for Sherlock Scholes. The existing Vercel container serves Alias game lifecycle routes and Football Dynasty campaign/simulation routes from one API process and one PostgreSQL connection pool. Alias is integrated into this service rather than deployed as a separate server.
 
 ## Local run
 
@@ -37,6 +37,20 @@ For production, apply reviewed migrations through the controlled migration path 
 - `FD_MAX_CONNECTIONS`: SQLx pool size; default 2 for horizontally scaled instances.
 - `FD_RUN_MIGRATIONS`: default false.
 
+## Alias lifecycle API
+
+All Alias mutation routes require signed Telegram Mini App `initData` in `x-tg-init-data`. The server validates Telegram identity, loads the room roster from PostgreSQL, and enforces host, room-member, and explainer permissions; the browser does not submit a trusted Telegram user ID.
+
+- `POST /api/v1/alias/round-plan` — calculate the canonical round plan from the locked room and roster.
+- `POST /api/v1/alias/start` — create all pending rounds atomically and return the first round ID.
+- `POST /api/v1/alias/rounds/{round_id}/activate` — claim the next round, deal the selected cards, and activate it in one PostgreSQL transaction.
+- `POST /api/v1/alias/cards/{round_card_id}/decision` — record the explainer's correct/skipped decision with a server timestamp.
+- `POST /api/v1/alias/rounds/{round_id}/end` — atomically close the round, persist its score, and choose the next round or game end.
+- `POST /api/v1/alias/rounds/{round_id}/pause` and `/resume` — apply the bounded explainer voice-loss pause.
+
+The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Round creation, card dealing, card decisions, round completion, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
+
+The `sherlock-core` crate owns pure game-domain rules (round planning, round lifecycle, deck filters, and clock logic). The API owns authenticated I/O and transactions; the React client is an adapter and does not duplicate production lifecycle decisions.
 ## API v1
 
 All campaign routes require:
