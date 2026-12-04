@@ -257,12 +257,10 @@ async fn alias_reconcile_finished_room(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar(
-        "SELECT public.alias_lock_room_member($1)",
-    )
-    .bind(room_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
+        .bind(room_id)
+        .fetch_one(&mut *tx)
+        .await?;
     if !member_locked {
         return Err(ApiError::not_found());
     }
