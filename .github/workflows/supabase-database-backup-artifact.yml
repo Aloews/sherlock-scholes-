@@ -33,26 +33,33 @@ jobs:
           python3 - <<'PY'
           import os
           import re
-          from urllib.parse import unquote, urlsplit
           value = os.environ.get("SUPABASE_DB_URL", "").strip()
-          try:
-              parsed = urlsplit(value)
-              host = parsed.hostname or ""
-              username = unquote(parsed.username or "")
-              password = unquote(parsed.password or "")
-          except ValueError:
-              raise SystemExit("SUPABASE_DB_URL has invalid URI syntax; the secret is never printed")
-          if parsed.scheme.lower() not in ("postgres", "postgresql") or not host or not username or not password or not parsed.path.strip("/"):
+          match = re.fullmatch(
+              r"(?P<scheme>postgres(?:ql)?://)(?P<userinfo>[^@]+)@(?P<authority>[^/?#]+)(?P<suffix>/[^#]*)?",
+              value,
+              re.IGNORECASE,
+          )
+          if not match:
               raise SystemExit(
-                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password, host and database; "
+                  "SUPABASE_DB_URL must be a PostgreSQL URI with username, password and host; "
                   "the secret value is never printed"
               )
-          if "." not in host:
+          username, separator, password = match.group("userinfo").partition(":")
+          if not separator or not username or not password:
+              raise SystemExit("SUPABASE_DB_URL must include a database username and password")
+          authority = match.group("authority")
+          if authority.startswith("["):
+              close = authority.find("]")
+              if close < 0:
+                  raise SystemExit("SUPABASE_DB_URL has an invalid bracketed host")
+              host = authority[1:close]
+          else:
+              host = authority.split(":", 1)[0]
+          if not host or "." not in host:
               raise SystemExit("SUPABASE_DB_URL host is missing or invalid")
           if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", password, re.I):
               raise SystemExit("SUPABASE_DB_URL still contains an example password placeholder")
           print(f"PostgreSQL URI is present and host-shaped: {host}")
-          PY
 
       - name: Resolve an IPv4 Supabase session-pooler endpoint and verify access
         shell: bash
