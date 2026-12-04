@@ -36,6 +36,9 @@ BEGIN
   -- score, and returns the pending next round without activating it.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000001', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000001'),
+    ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000001');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES
     ('00000000-0000-4000-8000-000000000011',
@@ -86,6 +89,8 @@ BEGIN
   -- A final round closes the room in the same transaction.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000002', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000002');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000021',
@@ -107,6 +112,8 @@ BEGIN
   -- Pause is authenticated by signed initData, explainer-only, and idempotent.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000003', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000003');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000031',
@@ -166,6 +173,8 @@ BEGIN
   -- is clamped when resumed after its remaining allowance has elapsed.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000004', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000401', '00000000-0000-4000-8000-000000000004');
   INSERT INTO public.rounds (
     id, room_id, team_id, round_number, status, explainer_id, paused_ms, paused_at
   ) VALUES (
@@ -186,6 +195,8 @@ BEGIN
   -- Inactive rounds are not paused, and resuming an unpaused round is harmless.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000005', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000501', '00000000-0000-4000-8000-000000000005');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000051',
