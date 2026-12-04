@@ -92,6 +92,16 @@ async fn load_alias_round_plan(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
+    let roster_locked: bool = sqlx::query_scalar(
+        "SELECT public.alias_lock_room_plan($1)",
+    )
+    .bind(room_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !roster_locked {
+        return Err(ApiError::not_found());
+    }
+
     let mode = match room.0.as_str() {
         "team" => GameMode::Teams,
         "1v1" => GameMode::OneVsOne,
@@ -118,8 +128,7 @@ async fn load_alias_round_plan(
         "SELECT id
            FROM public.teams
           WHERE room_id = $1
-          ORDER BY created_at ASC, id ASC
-          FOR UPDATE",
+          ORDER BY created_at ASC, id ASC",
     )
     .bind(room_id)
     .fetch_all(&mut **tx)
@@ -133,8 +142,7 @@ async fn load_alias_round_plan(
                 COALESCE(joined_at, 'epoch'::timestamptz)
            FROM public.room_players
           WHERE room_id = $1
-          ORDER BY joined_at NULLS FIRST, player_id ASC
-          FOR UPDATE",
+          ORDER BY joined_at NULLS FIRST, player_id ASC",
     )
     .bind(room_id)
     .fetch_all(&mut **tx)
