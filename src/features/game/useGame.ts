@@ -245,11 +245,9 @@ export function useGame() {
         await roomService.activateRound(next.id, freshRoom);
       } else {
         // Final round done but the runner died before closing the room.
-        await supabase
-          .from('rooms')
-          .update({ status: 'finished', ended_at: new Date().toISOString() })
-          .eq('id', roomId)
-          .eq('status', 'playing');
+        // Reconcile through the authenticated Rust API; never write rooms from
+        // the browser because its PostgREST role is read-only for lobby/game state.
+        await roomService.reconcileFinishedRoom(roomId);
       }
     }, Math.max(0, dueAt - Date.now()));
 
