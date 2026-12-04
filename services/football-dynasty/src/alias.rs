@@ -19,6 +19,26 @@ use crate::{auth::Identity, errors::ApiError, state::AppState};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/v1/alias/rooms",
+            post(alias_create_room).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/v1/alias/rooms/join",
+            post(alias_join_room).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/api/v1/alias/rooms/{room_id}/leave",
+            post(alias_leave_room),
+        )
+        .route(
+            "/api/v1/alias/rooms/{room_id}/deck-filter",
+            post(alias_set_room_deck_filter).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/api/v1/alias/room-players/{room_player_id}/team",
+            post(alias_assign_room_team),
+        )
+        .route(
             "/api/v1/alias/round-plan",
             post(alias_round_plan).layer(DefaultBodyLimit::max(64 * 1024)),
         )
@@ -58,6 +78,170 @@ async fn set_alias_database_context(
             .fetch_one(&mut **tx)
             .await?;
     Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasCreateRoomRequest {
+    mode: String,
+    #[serde(default)]
+    settings: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasJoinRoomRequest {
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasAssignRoomTeamRequest {
+    team_id: Uuid,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasSetRoomDeckFilterRequest {
+    filter: Value,
+}
+
+fn map_alias_lobby_error(error: sqlx::Error) -> ApiError {
+    let code = error
+        .as_database_error()
+        .map(|database_error| database_error.message().to_owned());
+    match code.as_deref() {
+        Some("TELEGRAM_AUTH_REQUIRED") => ApiError::unauthorized(),
+        Some("ROOM_NOT_WAITING" | "ROOM_NOT_FOUND" | "ROOM_MEMBER_NOT_FOUND") => {
+            ApiError::not_found()
+        }
+        Some("ROOM_FULL_1V1") => ApiError::conflict("ROOM_FULL_1V1"),
+        Some("ONLY_HOST_MAY_SET_DECK") => {
+            ApiError::new(StatusCode::FORBIDDEN, "only_host_may_set_deck")
+        }
+        Some("INVALID_ROOM_MODE") => ApiError::bad_request("invalid_room_mode"),
+        Some("INVALID_ROOM_CODE") => ApiError::bad_request("invalid_room_code"),
+        Some("INVALID_ROOM_TEAM") => ApiError::bad_request("invalid_room_team"),
+        Some("TELEGRAM_PLAYER_NOT_FOUND") => ApiError::new(
+            StatusCode::CONFLICT,
+            "telegram_player_not_found",
+        ),
+        _ => ApiError::from(error),
+    }
+}
+
+async fn alias_create_room(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Json(request): Json<AliasCreateRoomRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if request.mode != "team" && request.mode != "1v1" {
+        return Err(ApiError::bad_request("invalid_room_mode"));
+    }
+    if !request.settings.is_object() {
+        return Err(ApiError::bad_request("invalid_room_settings"));
+    }
+
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let room = sqlx::query_scalar::<_, Value>(
+        "SELECT public.alias_create_room($1, $2)",
+    )
+    .bind(&request.mode)
+    .bind(request.settings)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_alias_lobby_error)?;
+    tx.commit().await?;
+    Ok(Json(room))
+}
+
+async fn alias_join_room(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Json(request): Json<AliasJoinRoomRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let code = request.code.trim().to_ascii_uppercase();
+    if code.len() != 6
+        || !code
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+    {
+        return Err(ApiError::bad_request("invalid_room_code"));
+    }
+
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let room = sqlx::query_scalar::<_, Value>(
+        "SELECT public.alias_join_room($1)",
+    )
+    .bind(code)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_alias_lobby_error)?;
+    tx.commit().await?;
+    Ok(Json(room))
+}
+
+async fn alias_leave_room(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(room_id): Path<Uuid>,
+) -> Result<Json<bool>, ApiError> {
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let left = sqlx::query_scalar::<_, bool>(
+        "SELECT public.alias_leave_room($1)",
+    )
+    .bind(room_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_alias_lobby_error)?;
+    tx.commit().await?;
+    Ok(Json(left))
+}
+
+async fn alias_assign_room_team(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(room_player_id): Path<Uuid>,
+    Json(request): Json<AliasAssignRoomTeamRequest>,
+) -> Result<Json<bool>, ApiError> {
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let assigned = sqlx::query_scalar::<_, bool>(
+        "SELECT public.alias_assign_room_team($1, $2)",
+    )
+    .bind(room_player_id)
+    .bind(request.team_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_alias_lobby_error)?;
+    tx.commit().await?;
+    Ok(Json(assigned))
+}
+
+async fn alias_set_room_deck_filter(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    Path(room_id): Path<Uuid>,
+    Json(request): Json<AliasSetRoomDeckFilterRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if !request.filter.is_object() {
+        return Err(ApiError::bad_request("invalid_room_deck_filter"));
+    }
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let settings = sqlx::query_scalar::<_, Value>(
+        "SELECT public.alias_set_room_deck_filter($1, $2)",
+    )
+    .bind(room_id)
+    .bind(request.filter)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(map_alias_lobby_error)?;
+    tx.commit().await?;
+    Ok(Json(settings))
 }
 
 #[derive(Debug, Deserialize)]
