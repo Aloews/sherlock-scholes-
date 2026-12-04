@@ -37,6 +37,7 @@ pub mod competition;
 pub mod collectors;
 pub mod player_lifecycle;
 pub mod http;
+pub mod live_scores;
 pub mod simulation;
 pub mod living_world;
 pub mod state;
