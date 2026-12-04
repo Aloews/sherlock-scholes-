@@ -745,12 +745,17 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
 
-    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
         .bind(room_id)
-        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query(
         "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
          VALUES ($1, $2, $3, 1, 'active', 7), ($4, $2, $3, 2, 'pending', 8)",
@@ -762,17 +767,32 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     .execute(&db)
     .await
     .expect("rounds");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    sqlx::query("INSERT INTO public.cards (id) VALUES ($1)")
+        .bind(team_id)
+        .execute(&db)
+        .await
+        .expect("round card source");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
         .await
         .expect("room player");
-    sqlx::query("INSERT INTO public.round_cards (id, round_id, status) VALUES ($1, $2, 'correct')")
-        .bind(Uuid::new_v4())
-        .bind(round_id)
-        .execute(&db)
-        .await
-        .expect("card");
+    sqlx::query(
+        "INSERT INTO public.round_cards (id, round_id, card_id, status)
+         VALUES ($1, $2, $3, 'correct')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(round_id)
+    .bind(team_id)
+    .execute(&db)
+    .await
+    .expect("card");
 
     let uri = format!("/api/v1/alias/rounds/{round_id}/end");
     let (denied, _) = call_at(
@@ -808,12 +828,17 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     let round_id = Uuid::new_v4();
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
-    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
         .bind(room_id)
-        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query(
         "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
          VALUES ($1, $2, $3, 1, 'active', 7)",
@@ -824,6 +849,12 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -1252,11 +1283,10 @@ async fn round_activation_recovers_a_claimed_but_not_dealt_round() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id, settings)
-         VALUES ($1, 7, 'playing', 'team', $2, $3)",
+        "INSERT INTO public.rooms (id, host_id, status, mode, settings)
+         VALUES ($1, 7, 'playing', 'team', $2)",
     )
     .bind(room_id)
-    .bind(round_id)
     .bind(json!({"cards_per_round": 5, "deck": {"test_scope": "recovery"}}))
     .execute(&db)
     .await
@@ -1276,6 +1306,17 @@ async fn round_activation_recovers_a_claimed_but_not_dealt_round() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    sqlx::query("INSERT INTO public.cards (id, active) VALUES ($1, false)")
+        .bind(old_card)
+        .execute(&db)
+        .await
+        .expect("stale card source");
     sqlx::query("INSERT INTO public.round_cards (round_id, card_id, card_order, status) VALUES ($1, $2, 1, 'pending')")
         .bind(round_id)
         .bind(old_card)
@@ -1319,11 +1360,10 @@ async fn round_activation_recovers_an_active_round_with_no_dealt_cards() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id, settings)
-         VALUES ($1, 7, 'playing', 'team', $2, $3)",
+        "INSERT INTO public.rooms (id, host_id, status, mode, settings)
+         VALUES ($1, 7, 'playing', 'team', $2)",
     )
     .bind(room_id)
-    .bind(round_id)
     .bind(json!({"cards_per_round": 1, "deck": {"test_scope": "active-empty"}}))
     .execute(&db)
     .await
@@ -1343,6 +1383,12 @@ async fn round_activation_recovers_an_active_round_with_no_dealt_cards() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
     sqlx::query(
         "INSERT INTO public.cards (id, active, test_scope) VALUES ($1, true, 'active-empty')",
     )
@@ -1377,15 +1423,22 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id)
-         VALUES ($1, 7, 'playing', 'team', $2)",
+        "INSERT INTO public.rooms (id, host_id, status, mode)
+         VALUES ($1, 7, 'playing', 'team')",
     )
     .bind(room_id)
-    .bind(round_id)
     .execute(&db)
     .await
     .expect("room");
-    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7), ($1, 8)")
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id, team_id) VALUES ($1, 7, $2), ($1, 8, $2)")
+        .bind(room_id)
+        .bind(team_id)
         .bind(room_id)
         .execute(&db)
         .await
@@ -1400,6 +1453,17 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    sqlx::query("INSERT INTO public.cards (id) VALUES ($1)")
+        .bind(card_id)
+        .execute(&db)
+        .await
+        .expect("card source");
     sqlx::query(
         "INSERT INTO public.round_cards (id, round_id, card_id, card_order, status)
          VALUES ($1, $2, $3, 1, 'pending')",
