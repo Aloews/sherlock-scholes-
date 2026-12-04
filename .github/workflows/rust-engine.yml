@@ -124,7 +124,7 @@ jobs:
       - name: Compile release binary
         run: cargo build --release
       - name: Build Vercel Rust container with shared Sherlock core
-        working-directory: ../..
+        working-directory: .
         run: docker build --file services/football-dynasty/Dockerfile.vercel --tag sherlock-scholes-rust-api:ci services
 
       # Export the exact Cargo resolution exercised by Clippy/tests/release.
