@@ -53,7 +53,10 @@ export interface QuoteRow {
   price: number;
 }
 
-const SUPPORTED = new Set<SupportedMarket>(["h2h", "h2h_2_way", "spreads", "totals", "btts", "draw_no_bet", "double_chance", "correct_score"]);
+// This function feeds the provider's general /odds endpoint, which only
+// supports featured markets. Additional markets (btts, double chance, correct
+// score, etc.) must use /events/{eventId}/odds and must never be rotated here.
+const FEATURED_ODDS_ENDPOINT_MARKETS = new Set<SupportedMarket>(["h2h", "spreads", "totals"]);
 
 export function normalizeRegions(value: string): string[] {
   const regions = [...new Set(value.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean))];
@@ -68,8 +71,13 @@ export function creditCostForRequest(markets: readonly SupportedMarket[], region
 
 export function parseMarkets(value: string | undefined): SupportedMarket[] {
   const raw = (value ?? "h2h").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
-  const invalid = raw.filter((item) => !SUPPORTED.has(item as SupportedMarket));
-  if (invalid.length) throw new Error("Unsupported ODDS_MARKETS: " + invalid.join(","));
+  const invalid = raw.filter((item) => !FEATURED_ODDS_ENDPOINT_MARKETS.has(item as SupportedMarket));
+  if (invalid.length) {
+    throw new Error(
+      "Unsupported /odds endpoint market: " + invalid.join(",") +
+      ". Additional markets require the per-event /events/{eventId}/odds endpoint.",
+    );
+  }
   return [...new Set(raw as SupportedMarket[])];
 }
 
@@ -133,10 +141,10 @@ export function rowsForMarkets(
   return rows;
 }
 
-const DAILY_MARKETS: SupportedMarket[] = ["h2h", "spreads", "totals", "btts"];
+const DAILY_MARKETS: SupportedMarket[] = ["h2h", "spreads", "totals"];
 
-/** One market per league per day: four core markets rotate daily without
- * increasing the per-run credit cost. The scheduled collector must run daily. */
+/** One featured market per league per day. Additional markets such as btts
+ * cannot be requested through /odds and are intentionally excluded here. */
 export function rotatingMarketsForDate(date: Date): SupportedMarket[] {
   const utcDay = Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86400000);
   return [DAILY_MARKETS[((utcDay % DAILY_MARKETS.length) + DAILY_MARKETS.length) % DAILY_MARKETS.length]];
