@@ -311,16 +311,19 @@ BEGIN
         DELETE FROM public.teams
          WHERE id = v_team_id
            AND room_id = p_room_id;
-        SELECT count(*) INTO v_remaining
-          FROM public.room_players
-         WHERE room_id = p_room_id;
-        IF v_remaining = 0 THEN
-          UPDATE public.rooms
-             SET status = 'finished',
-                 ended_at = now()
-           WHERE id = p_room_id
-             AND status <> 'finished';
-        END IF;
+      END IF;
+
+      -- Empty rooms must close in both modes. Leaving a team lobby without
+      -- this transition leaves it indefinitely in the open-room list.
+      SELECT count(*) INTO v_remaining
+        FROM public.room_players
+       WHERE room_id = p_room_id;
+      IF v_remaining = 0 THEN
+        UPDATE public.rooms
+           SET status = 'finished',
+               ended_at = now()
+         WHERE id = p_room_id
+           AND status <> 'finished';
       END IF;
 
       RETURN true;
