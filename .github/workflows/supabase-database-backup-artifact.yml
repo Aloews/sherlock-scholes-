@@ -117,7 +117,8 @@ jobs:
           )"
             attempted=$((attempted + 1))
             if docker run --rm --network host -e DATABASE_URL="$candidate_url" postgres:17-alpine \
-              sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null 2>"$RUNNER_TEMP/pg-pooler-error"'; then
+              sh -euc 'PGCONNECT_TIMEOUT=6 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null' \
+              >/dev/null 2>"$RUNNER_TEMP/pg-pooler-error"; then
               printf 'BACKUP_DATABASE_URL=%s\n' "$candidate_url" >> "$GITHUB_ENV"
               echo "Authenticated through Supabase IPv4 session pooler (cluster index $index)."
               found=1
