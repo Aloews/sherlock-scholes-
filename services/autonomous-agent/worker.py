@@ -1716,13 +1716,22 @@ class Worker:
 
     def _preflight(self) -> None:
         repo = request_json(api_url(f"/repos/{self.repo}"), self.token)
-        permissions = repo.get("permissions") or {}
-        # The independent reviewer only reads PRs/checks and posts issue comments.
-        # The implementer still requires repository push permission.
+        permissions = repo.get("permissions")
+        permissions = permissions if isinstance(permissions, dict) else {}
+        # GitHub's built-in Actions token may omit the repository permissions
+        # object from GET /repos. For this one reviewer-only path, the workflow
+        # explicitly grants pull-requests:read and issues:write. Do not infer
+        # those grants from a missing field for other tokens or agent roles.
         role = getattr(self, "role", "implementer")
-        if not permissions.get("pull") or (
-            role != "reviewer" and not permissions.get("push")
-        ):
+        actions_read_only_reviewer = (
+            role == "reviewer"
+            and os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true"
+            and os.environ.get("REVIEWER_GITHUB_TOKEN_READ_ONLY", "").strip().lower() in ("1", "true", "yes")
+        )
+        pull_allowed = bool(permissions.get("pull")) or (
+            actions_read_only_reviewer and "pull" not in permissions
+        )
+        if not pull_allowed or (role != "reviewer" and not permissions.get("push")):
             raise RuntimeError("GITHUB_TOKEN lacks the repository permissions required for this agent role")
         default_branch = str(repo.get("default_branch", "")).strip()
         if not default_branch or not re.fullmatch(r"[A-Za-z0-9._/-]+", default_branch) or ".." in default_branch.split("/"):
