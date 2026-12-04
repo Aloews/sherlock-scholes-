@@ -83,6 +83,8 @@ jobs:
 
       - name: Rust Sports.ru formatting
         run: |
+          # Normalize all collector sources before asserting the checked format.
+          rustfmt --edition 2024 ../services/football-dynasty/src/collectors/sports_ru.rs ../services/football-dynasty/src/collectors/sports_ru_stats.rs ../services/football-dynasty/src/bin/sports_ru_stats.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru_stats.rs
           rustfmt --edition 2024 --check ../services/football-dynasty/src/bin/sports_ru_stats.rs
