@@ -379,6 +379,8 @@ create or replace function public.rank_player_season_performance(
   p_to_season integer,
   p_country text default null,
   p_position text default null,
+  p_competition_id text default null,
+  p_women boolean default false,
   p_limit integer default 50
 )
 returns table (
@@ -416,6 +418,8 @@ as $function$
      and c.active
      and c.category = 'player'
      and (p_country is null or upper(c.country) = upper(p_country))
+     and (p_competition_id is null or ps.competition_id = p_competition_id)
+     and (not p_women or c.tags @> array['women']::text[])
      and case coalesce(p_position, '')
        when '' then true
        when 'forward' then lower(coalesce(c.position_ru, '')) ~ 'напада|форвард|forward|striker|winger'
@@ -431,11 +435,11 @@ as $function$
    limit greatest(1, least(coalesce(p_limit, 50), 100))
 $function$;
 
-revoke all on function public.rank_player_season_performance(integer, integer, text, text, integer)
+revoke all on function public.rank_player_season_performance(integer, integer, text, text, text, boolean, integer)
   from public, anon, authenticated;
-grant execute on function public.rank_player_season_performance(integer, integer, text, text, integer)
+grant execute on function public.rank_player_season_performance(integer, integer, text, text, text, boolean, integer)
   to service_role;
 
-comment on function public.rank_player_season_performance(integer, integer, text, text, integer) is
+comment on function public.rank_player_season_performance(integer, integer, text, text, text, boolean, integer) is
   'Ranks active canonical player cards by aggregated Transfermarkt season goals, assists, minutes and appearances; supports country and position constraints without LLM re-ranking.';
 
