@@ -1118,7 +1118,7 @@
     "title": "Clasificación",
     "loading": "Cargando…",
     "failed": "No se pudo cargar la clasificación",
-    "empty": "Aún no hay partidos de esta temporada",
+    "empty": "Ahora no hay una tabla verificada disponible",
     "col_club": "Club",
     "col_played": "PJ",
     "col_w": "G",
@@ -1128,8 +1128,8 @@
     "col_diff": "DG",
     "col_points": "Pts",
     "col_form": "Forma",
-    "since": "Temporada desde {{date}}",
-    "source_note": "a partir de los partidos recogidos — mire la columna PJ"
+    "since": "Actualizado {{date}}",
+    "source_note": "Fuente de la clasificación: ESPN"
   },
   "transfers": {
     "title": "Fichajes",
