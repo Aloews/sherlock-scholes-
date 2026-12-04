@@ -237,12 +237,16 @@ def club_tm_id(club_key, known):
         "select": "card_id,cards!inner(transfermarkt_id)",
         "club_key": "eq." + club_key, "left_at": "is.null",
         "cards.transfermarkt_id": "not.is.null", "limit": str(VOTERS_MAX)})
+    if rows is None:
+        raise SystemExit("club_squad не ответила для %s" % club_key)
     votes = {}
     for r in rows:
         tm = ((r.get("cards") or {}) or {}).get("transfermarkt_id")
         if not tm:
             continue
         page = get(PLAYER_PAGE % tm)
+        if get.last_status in (403, 429):
+            return None, "provider blocked HTTP %s" % get.last_status, votes
         time.sleep(PAUSE)
         m = CLUB_OF_PLAYER_RE.search(page or "")
         if m:
