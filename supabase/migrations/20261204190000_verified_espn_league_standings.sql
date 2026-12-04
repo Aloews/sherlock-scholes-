@@ -4,6 +4,8 @@
 alter table public.espn_league_slug
   add column if not exists display_name_ru text,
   add column if not exists display_name_en text,
+  add column if not exists country_label_ru text,
+  add column if not exists country_label_en text,
   add column if not exists expected_teams integer,
   add column if not exists standings_visible boolean not null default true;
 
@@ -34,6 +36,56 @@ update public.espn_league_slug set
     else coalesce(display_name_ru, espn_name)
   end,
   display_name_en = espn_name,
+  country_label_ru = case sport_key
+    when 'soccer_epl' then 'Англия'
+    when 'soccer_spain_la_liga' then 'Испания'
+    when 'soccer_italy_serie_a' then 'Италия'
+    when 'soccer_germany_bundesliga' then 'Германия'
+    when 'soccer_france_ligue_one' then 'Франция'
+    when 'soccer_netherlands_eredivisie' then 'Нидерланды'
+    when 'soccer_portugal_primeira_liga' then 'Португалия'
+    when 'soccer_turkey_super_league' then 'Турция'
+    when 'soccer_russia_premier_league' then 'Россия'
+    when 'soccer_usa_mls' then 'США'
+    when 'soccer_mexico_ligamx' then 'Мексика'
+    when 'soccer_argentina_primera_division' then 'Аргентина'
+    when 'soccer_brazil_campeonato' then 'Бразилия'
+    when 'soccer_japan_j_league' then 'Япония'
+    when 'soccer_china_superleague' then 'Китай'
+    when 'soccer_uefa_champs_league' then 'УЕФА'
+    when 'soccer_uefa_europa_league' then 'УЕФА'
+    when 'soccer_uefa_europa_conference_league' then 'УЕФА'
+    when 'soccer_uefa_nations_league' then 'УЕФА'
+    when 'soccer_uefa_champs_league_qualification' then 'УЕФА'
+    when 'soccer_conmebol_copa_libertadores' then 'КОНМЕБОЛ'
+    when 'soccer_conmebol_copa_sudamericana' then 'КОНМЕБОЛ'
+    else country_label_ru
+  end,
+  country_label_en = case sport_key
+    when 'soccer_epl' then 'England'
+    when 'soccer_spain_la_liga' then 'Spain'
+    when 'soccer_italy_serie_a' then 'Italy'
+    when 'soccer_germany_bundesliga' then 'Germany'
+    when 'soccer_france_ligue_one' then 'France'
+    when 'soccer_netherlands_eredivisie' then 'Netherlands'
+    when 'soccer_portugal_primeira_liga' then 'Portugal'
+    when 'soccer_turkey_super_league' then 'Türkiye'
+    when 'soccer_russia_premier_league' then 'Russia'
+    when 'soccer_usa_mls' then 'United States'
+    when 'soccer_mexico_ligamx' then 'Mexico'
+    when 'soccer_argentina_primera_division' then 'Argentina'
+    when 'soccer_brazil_campeonato' then 'Brazil'
+    when 'soccer_japan_j_league' then 'Japan'
+    when 'soccer_china_superleague' then 'China'
+    when 'soccer_uefa_champs_league' then 'UEFA'
+    when 'soccer_uefa_europa_league' then 'UEFA'
+    when 'soccer_uefa_europa_conference_league' then 'UEFA'
+    when 'soccer_uefa_nations_league' then 'UEFA'
+    when 'soccer_uefa_champs_league_qualification' then 'UEFA'
+    when 'soccer_conmebol_copa_libertadores' then 'CONMEBOL'
+    when 'soccer_conmebol_copa_sudamericana' then 'CONMEBOL'
+    else country_label_en
+  end,
   expected_teams = case sport_key
     when 'soccer_epl' then 20
     when 'soccer_spain_la_liga' then 20
@@ -289,7 +341,7 @@ set search_path = public
 as $function$
   select case when left(coalesce(p_lang, 'ru'), 2) = 'ru'
               then l.display_name_ru else l.display_name_en end,
-         l.espn_name,
+         case when left(coalesce(p_lang, 'ru'), 2) = 'ru' then l.country_label_ru else l.country_label_en end,
          s.total_teams,
          coalesce((select floor(sum(e.played)::numeric / 2)::integer
                      from public.espn_standings_entry e
@@ -332,7 +384,7 @@ security definer
 set search_path = public
 as $function$
   with selected_league as (
-    select l.sport_key, l.espn_name
+    select l.sport_key, l.espn_name, l.country_label_ru
       from public.espn_league_slug l
      where p_tournament in (l.display_name_ru, l.display_name_en, l.espn_name, l.espn_slug)
      limit 1
@@ -361,8 +413,11 @@ as $function$
     left join lateral (
       select min(f.club_key) as club_key
         from public.football_club f
-       where lower(btrim(coalesce(f.name_en, ''))) = lower(btrim(e.team_name))
-          or lower(btrim(f.name)) = lower(btrim(e.team_name))
+        join selected_league league on league.sport_key = s.sport_key
+       where f.kind = 'club'
+         and f.country = league.country_label_ru
+         and (lower(btrim(coalesce(f.name_en, ''))) = lower(btrim(e.team_name))
+              or lower(btrim(f.name)) = lower(btrim(e.team_name)))
       having count(*) = 1
     ) local on true
    order by e.group_key, e.place, e.team_name
