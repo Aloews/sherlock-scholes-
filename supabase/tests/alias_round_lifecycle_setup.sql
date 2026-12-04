@@ -120,6 +120,44 @@ CREATE TABLE public.scores (
   UNIQUE (team_id, round_id)
 );
 
+-- Match the live Alias foreign-key graph, including the restrictive team
+-- references that make deleting a team with saved rounds/scores invalid.
+ALTER TABLE public.rooms
+  ADD CONSTRAINT rooms_host_id_fkey
+    FOREIGN KEY (host_id) REFERENCES public.players(id),
+  ADD CONSTRAINT fk_rooms_current_round
+    FOREIGN KEY (current_round_id) REFERENCES public.rounds(id);
+
+ALTER TABLE public.teams
+  ADD CONSTRAINT teams_room_id_fkey
+    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE;
+
+ALTER TABLE public.room_players
+  ADD CONSTRAINT room_players_player_id_fkey
+    FOREIGN KEY (player_id) REFERENCES public.players(id),
+  ADD CONSTRAINT room_players_room_id_fkey
+    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
+  ADD CONSTRAINT room_players_team_id_fkey
+    FOREIGN KEY (team_id) REFERENCES public.teams(id);
+
+ALTER TABLE public.rounds
+  ADD CONSTRAINT rounds_explainer_id_fkey
+    FOREIGN KEY (explainer_id) REFERENCES public.players(id),
+  ADD CONSTRAINT rounds_room_id_fkey
+    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
+  ADD CONSTRAINT rounds_team_id_fkey
+    FOREIGN KEY (team_id) REFERENCES public.teams(id);
+
+ALTER TABLE public.round_cards
+  ADD CONSTRAINT round_cards_card_id_fkey
+    FOREIGN KEY (card_id) REFERENCES public.cards(id);
+
+ALTER TABLE public.scores
+  ADD CONSTRAINT scores_room_id_fkey
+    FOREIGN KEY (room_id) REFERENCES public.rooms(id) ON DELETE CASCADE,
+  ADD CONSTRAINT scores_team_id_fkey
+    FOREIGN KEY (team_id) REFERENCES public.teams(id);
+
 -- Deterministic stand-in for Supabase's Telegram initData validator.
 -- It is deliberately limited to fixture identities and is created only in
 -- this disposable CI database; production migrations and auth are untouched.
