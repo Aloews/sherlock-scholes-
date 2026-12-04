@@ -71,6 +71,7 @@ jobs:
           # print the connection URI or credentials.
           python3 - <<'PY' > "$RUNNER_TEMP/pooler-uri-template.json"
           import json, os, re
+          from urllib.parse import quote, unquote
           value = os.environ.get("SUPABASE_DB_URL", "")
           match = re.fullmatch(
               r"(?P<scheme>postgres(?:ql)?://)(?P<userinfo>[^@]+)@(?P<authority>[^/?#]+)(?P<suffix>/[^#]*)?",
@@ -84,7 +85,7 @@ jobs:
           if not separator or not username or not password:
               raise SystemExit("SUPABASE_DB_URL must include a database username and password")
           # Shared pooler requires postgres.<project-ref>, unlike the direct
-          # endpoint's postgres username. Preserve URL-encoded password bytes.
+          # endpoint's postgres username.
           role = username.split(".", 1)[0]
           pool_user = role + ".konoavrduynecxblqfvq"
           suffix = match.group("suffix") or "/postgres"
