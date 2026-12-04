@@ -115,7 +115,7 @@ pub fn parse_squad(html: &str) -> Vec<SquadPlayer> {
     static BLOCK: OnceLock<Regex> = OnceLock::new();
     static PERSON: OnceLock<Regex> = OnceLock::new();
     let Some(block) = re(
-        r#"b-tag-team-squad__content">(.*?)(?:</section>|<div class="b-up-button)"#,
+        r#"(?s)b-tag-team-squad__content">(.*?)(?:</section>|<div class="b-up-button)"#,
         &BLOCK,
     )
     .captures(html)
@@ -163,7 +163,7 @@ pub fn parse_person_names(html: &str) -> PersonNames {
     static H1: OnceLock<Regex> = OnceLock::new();
     static ALT: OnceLock<Regex> = OnceLock::new();
     static SUFFIX: OnceLock<Regex> = OnceLock::new();
-    let mut name_ru = re(r"<h1[^>]*>(.*?)</h1>", &H1)
+    let mut name_ru = re(r"(?s)<h1[^>]*>(.*?)</h1>", &H1)
         .captures(html)
         .and_then(|capture| capture.get(1))
         .map(|m| html_text(m.as_str()));
@@ -176,7 +176,7 @@ pub fn parse_person_names(html: &str) -> PersonNames {
             name_ru = None;
         }
     }
-    let name_latin = re(r#"tag-name-alt-name[^>]*>(.*?)</"#, &ALT)
+    let name_latin = re(r#"(?s)tag-name-alt-name[^>]*>(.*?)</"#, &ALT)
         .captures(html)
         .and_then(|capture| capture.get(1))
         .map(|m| html_text(m.as_str()))
@@ -321,8 +321,8 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
     static SCORE: OnceLock<Regex> = OnceLock::new();
     static CELL: OnceLock<Regex> = OnceLock::new();
 
-    let row_regex = re(r#"<li class="b-tag-player-stats__table-list-item">(.*?)</li>"#, &ROW);
-    let details_regex = re(r#"item-details">(.*?)</div>"#, &DETAILS);
+    let row_regex = re(r#"(?s)<li class="b-tag-player-stats__table-list-item">(.*?)</li>"#, &ROW);
+    let details_regex = re(r#"(?s)item-details">(.*?)</div>"#, &DETAILS);
     let date_regex = re(r"(\d{2}\.\d{2}\.\d{4})", &DATE);
     let heading_regex = re(
         r#"item-heading">(.*?)(?:<div class="b-tag-player-stats__table-score">(.*?)</div>)?\s*</div>"#,
@@ -330,7 +330,7 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
     );
     let score_regex = re(r"(\d+)\s*:\s*(\d+)", &SCORE);
     let cell_regex = re(
-        r#"<div class="[^"]*table-list-item-stats-item[^"]*"[^>]*>(.*?)</div>"#,
+        r#"(?s)<div class="[^"]*table-list-item-stats-item[^"]*"[^>]*>(.*?)</div>"#,
         &CELL,
     );
 
@@ -391,7 +391,7 @@ pub fn parse_match_rows(html: &str) -> Vec<MatchRow> {
 }
 
 fn card_total(cell_html: &str, kind: &str) -> i64 {
-    let pattern = format!(r#"<span class="[^"]*{}[^"]*"[^>]*>(.*?)</span>"#, regex::escape(kind));
+    let pattern = format!(r#"(?s)<span class="[^"]*{}[^"]*"[^>]*>(.*?)</span>"#, regex::escape(kind));
     Regex::new(&pattern)
         .ok()
         .and_then(|regex| regex.captures(cell_html))
@@ -407,7 +407,7 @@ pub fn parse_totals(html: &str) -> Option<StatTotals> {
         .captures(html)
         .and_then(|capture| capture.get(1))?;
     let cells = re(
-        r#"<div class="[^"]*table-sum-item[^"]*"[^>]*>(.*?)</div>"#,
+        r#"(?s)<div class="[^"]*table-sum-item[^"]*"[^>]*>(.*?)</div>"#,
         &CELL,
     )
     .captures_iter(block.as_str())
