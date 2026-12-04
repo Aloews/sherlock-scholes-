@@ -59,16 +59,27 @@ jobs:
           if re.search(r"YOUR[-_ ]?PASSWORD|PASSWORD[-_ ]?HERE|<[^>]*>", password, re.I):
               raise SystemExit("SUPABASE_DB_URL still contains an example password placeholder")
           print(f"PostgreSQL URI is present and host-shaped: {host}")
+          PY
 
-      - name: Resolve an IPv4 Supabase session-pooler endpoint and verify access
+      - name: Resolve a reachable Supabase PostgreSQL endpoint and verify access
         shell: bash
         run: |
           set -euo pipefail
-          # Direct database host is IPv6-only for this project. GitHub-hosted
-          # runners need the shared Supavisor session pooler (IPv4, port 5432).
-          # Supabase pooler cluster index may vary within a region. Probe every
-          # resolvable endpoint, and test only the number of distinct password
-          # encodings actually produced. Never print the URI or credentials.
+          # Prefer the exact direct URI supplied for the project. If this
+          # GitHub runner cannot reach its IPv6 endpoint, fall back to the
+          # shared IPv4 Supavisor session pooler. Never print credentials.
+          if docker run --rm --network host -e DATABASE_URL="$SUPABASE_DB_URL" postgres:17-alpine \
+            sh -euc 'PGCONNECT_TIMEOUT=8 psql "$DATABASE_URL" -XAt -c "select 1" >/dev/null' \
+            >/dev/null 2>"$RUNNER_TEMP/pg-direct-error"; then
+            printf 'BACKUP_DATABASE_URL=%s\\n' "$SUPABASE_DB_URL" >> "$GITHUB_ENV"
+            echo "Authenticated through the project's direct PostgreSQL endpoint."
+            exit 0
+          else
+            safe_error="$(grep -Eo 'FATAL: [^[:cntrl:]]+|no such host|connection timed out|Network is unreachable|Connection refused' "$RUNNER_TEMP/pg-direct-error" | head -1 || true)"
+            echo "Direct PostgreSQL connection unavailable on this runner: ${safe_error:-no server diagnostic}; trying shared IPv4 pooler."
+          fi
+          # Shared pooler candidates vary by region and cluster index. Probe
+          # resolvable endpoints and only distinct password encodings.
           python3 - <<'PY' > "$RUNNER_TEMP/pooler-uri-template.json"
           import json, os, re
           from urllib.parse import quote, unquote
@@ -146,7 +157,7 @@ jobs:
               else
                 # Show only the server diagnostic, never the URI or password.
                 safe_error="$(grep -Eo 'FATAL: [^[:cntrl:]]+|no such host|connection timed out|Network is unreachable|Connection refused' "$RUNNER_TEMP/pg-pooler-error" | head -1 || true)"
-                echo "Pooler candidate $index variant $password_variant did not authenticate: ${safe_error:-no server diagnostic}."
+                echo "Pooler candidate $host variant $password_variant did not authenticate: ${safe_error:-no server diagnostic}."
               fi
             done
             if [ "$found" -eq 1 ]; then break; fi
