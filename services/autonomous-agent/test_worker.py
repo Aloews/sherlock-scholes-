@@ -228,7 +228,7 @@ class WorkerPolicyTests(unittest.TestCase):
         self.assertEqual(worker.default_branch, "main")
         self.assertEqual(request.call_count, 2)
 
-    def test_reviewer_preflight_still_rejects_explicitly_missing_pull_permission(self):
+    def test_reviewer_preflight_uses_explicit_actions_scope_over_actor_permissions_metadata(self):
         from worker import Worker
 
         worker = Worker.__new__(Worker)
@@ -241,6 +241,32 @@ class WorkerPolicyTests(unittest.TestCase):
             "SHERLOCK_BASE_BRANCH": "main",
             "GITHUB_ACTIONS": "true",
             "REVIEWER_GITHUB_TOKEN_READ_ONLY": "true",
+        }):
+            with patch("worker.request_json", side_effect=[
+                {
+                    "default_branch": "main",
+                    "permissions": {"pull": False, "push": False},
+                },
+                {"commit": {"sha": "d" * 40}},
+            ]) as request:
+                worker._preflight()
+
+        self.assertEqual(worker.default_branch, "main")
+        self.assertEqual(request.call_count, 2)
+
+    def test_reviewer_preflight_rejects_missing_pull_permission_without_actions_scope(self):
+        from worker import Worker
+
+        worker = Worker.__new__(Worker)
+        worker.repo = "Aloews/sherlock-scholes-"
+        worker.token = "regular-token"
+        worker.role = "reviewer"
+        with patch.dict(os.environ, {
+            "USH_EXECUTION_SCOPE": "false",
+            "SHERLOCK_EXECUTION_SCOPE": "true",
+            "SHERLOCK_BASE_BRANCH": "main",
+            "GITHUB_ACTIONS": "false",
+            "REVIEWER_GITHUB_TOKEN_READ_ONLY": "false",
         }):
             with patch("worker.request_json", return_value={
                 "default_branch": "main",
