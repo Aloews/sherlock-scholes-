@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { IconArrowLeft, IconShieldHalf } from '@tabler/icons-react';
@@ -13,20 +13,9 @@ import { longDateFormat } from '@/shared/lib/dateFormat';
 import { provenanceAttrs } from '@/shared/lib/provenance';
 
 /**
- * Турнирная таблица.
- *
- * ⚠️ ЧЕСТНОСТЬ ЗДЕСЬ ДЕРЖИТСЯ НА КОЛОНКЕ «И», И ОНА ПЕРВАЯ НЕ ИЗ ТРАДИЦИИ.
- * Матчи собраны из статистики игроков — в них попали только те, где сыграл
- * кто-то из оцифрованных. Замер по сезону 2026/27: в РПЛ у команд 5–6 матчей,
- * в АПЛ 1–2 — это настоящие числа сыгранного, потому что европейский сезон
- * только начался. Но убедиться в этом можно единственным способом: увидеть
- * «И». Строка с меньшим числом матчей должна бросаться в глаза сама, без
- * подписи, которую никто не читает.
- *
- * ⚠️ ГРАНИЦА СЕЗОНА ВЫВЕДЕНА ИЗ ДАННЫХ, а не взята из календаря — календаря у
- * нас нет. Летний перерыв виден в расписании сам: последний разрыв длиннее
- * тридцати дней и есть начало сезона. Дата стоит под таблицей, чтобы «за
- * сезон» не пришлось понимать на веру.
+ * Турнирная таблица из атомарных снимков ESPN. Позиции, очки, голы и форма
+ * уже рассчитаны/опубликованы источником; экран не пересобирает их из
+ * частичного набора матчей игроков.
  */
 // Эти турниры должны быть доступны первыми, независимо от числа матчей в
 // источнике статистики игроков. Без этого top-30 по объёму данных скрывал
@@ -61,9 +50,7 @@ export function LeagueTableScreen() {
     return () => { cancelled = true; };
   }, [lang]);
 
-  // Без выбранного турнира открываем первый из списка — он самый полный по
-  // числу матчей. Экран со списком лиг и пустотой под ним требовал бы лишнего
-  // касания, чтобы увидеть хоть что-то.
+  // Без выбранного турнира открываем первую доступную проверенную таблицу.
   const allLeagues = leagues.status === 'ok' ? leagues.data : [];
   const priority = (name: string) => {
     const index = FEATURED_LEAGUES.indexOf(name);
@@ -153,8 +140,7 @@ export function LeagueTableScreen() {
                   <tr className="text-brand-muted text-[10.5px] uppercase tracking-wide">
                     <th className="text-left font-medium pl-2 w-6">#</th>
                     <th className="text-left font-medium pr-3">{t('table.col_club')}</th>
-                    {/* «И» первая после названия: неполнота строки обязана
-                        быть видна сразу, без подписи. */}
+                    {/* Позиции и группировка приходят от провайдера без локального пересчёта. */}
                     <th className="text-right font-medium px-1.5">{t('table.col_played')}</th>
                     <th className="text-right font-medium px-1.5">{t('table.col_w')}</th>
                     <th className="text-right font-medium px-1.5">{t('table.col_d')}</th>
@@ -166,11 +152,23 @@ export function LeagueTableScreen() {
                   </tr>
                 </thead>
                 <tbody>
-                  {table.map((r) => (
+                  {table.map((r, index) => {
+                    const hasClubProfile = !r.club_key.startsWith('espn:');
+                    const startsGroup = Boolean(r.group_name) &&
+                      (index === 0 || table[index - 1].group_name !== r.group_name);
+                    return (
+                    <Fragment key={r.club_key}>
+                    {startsGroup && (
+                      <tr>
+                        <td colSpan={10} className="px-2 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-brand-muted">
+                          {r.group_name}
+                        </td>
+                      </tr>
+                    )}
                     <tr
-                      key={r.club_key}
-                      onClick={() => navigate(`/club/${encodeURIComponent(r.club_key)}`)}
-                      className="ds-panel bg-brand-surface cursor-pointer active:opacity-70 transition-opacity"
+                      onClick={hasClubProfile ? () => navigate(`/club/${encodeURIComponent(r.club_key)}`) : undefined}
+                      aria-disabled={!hasClubProfile}
+                      className={`ds-panel bg-brand-surface transition-opacity ${hasClubProfile ? 'cursor-pointer active:opacity-70' : 'cursor-default'}`}
                     >
                       <td className="pl-2 py-2 rounded-l-xl text-brand-muted tabular-nums">{r.place}</td>
                       <td className="pr-3 py-2">
@@ -210,14 +208,14 @@ export function LeagueTableScreen() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
-            {/* Откуда взялся «сезон» и почему матчей может быть мало. Без этой
-                строки таблица выдаёт себя за полную, а она собрана из
-                статистики игроков. */}
+            {/* Data freshness and provider attribution. */}
             <p className="text-brand-muted/70 text-[11px]">
               {season && t('table.since', { date: dateFmt.format(new Date(season)) })}
               {' · '}

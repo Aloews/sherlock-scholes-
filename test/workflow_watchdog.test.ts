@@ -69,6 +69,7 @@ describe('сторож у прогонов по расписанию', () => {
       .toEqual([
         'daily-enrich.yml',
         'espn-results-refresh.yml',
+        'espn-standings-refresh.yml',
         'forecast.yml',
         'local-ai-queue-worker.yml',
         'multimarket-odds-collection.yml',

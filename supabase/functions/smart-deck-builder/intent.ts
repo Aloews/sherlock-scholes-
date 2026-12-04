@@ -23,8 +23,22 @@ const COUNTRY_INTENTS: Array<{ code: string; aliases: string[] }> = [
   { code: "JP", aliases: ["япон", "japan", "japanese"] },
 ];
 
+// Actual values observed in cards.country. The source is not fully normalized:
+ // some historical rows use localized country labels and the British Isles use
+ // ISO-3166-2 subdivisions. Keep the aliases centralized for every query path.
 const COUNTRY_STORAGE_ALIASES: Record<string, string[]> = {
   RU: ["RU", "Россия", "Russia", "Russian Federation"],
+  DE: ["DE", "Германия", "Germany"],
+  ES: ["ES", "Испания", "Spain"],
+  GB: ["GB", "GB-ENG"],
+  AR: ["AR", "Аргентина"],
+  BR: ["BR", "Бразилия"],
+  TR: ["TR", "Турция"],
+  NL: ["NL", "Королевство Нидерландов"],
+  FR: ["FR", "Франция"],
+  CO: ["CO", "Колумбия"],
+  CL: ["CL", "Чили"],
+  NG: ["NG", "Нигерия"],
 };
 
 export function countryStorageValues(codes: string[]): string[] {
@@ -34,10 +48,10 @@ export function countryStorageValues(codes: string[]): string[] {
 export function countryMatchesIntent(country: string | null | undefined, codes: string[]): boolean {
   const normalized = String(country ?? "").trim().toLocaleLowerCase().replace(/ё/g, "е");
   if (!normalized) return false;
-  const code = ["ru", "россия", "russia", "russian federation"].includes(normalized)
-    ? "RU"
-    : normalized.toUpperCase();
-  return codes.includes(code);
+  const canonical = Object.entries(COUNTRY_STORAGE_ALIASES).find(([, aliases]) =>
+    aliases.some((alias) => alias.trim().toLocaleLowerCase().replace(/ё/g, "е") === normalized)
+  )?.[0] ?? normalized.toUpperCase();
+  return codes.includes(canonical);
 }
 
 export function countryIntent(prompt: string): string[] | null {

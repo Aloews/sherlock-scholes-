@@ -1118,7 +1118,7 @@
     "title": "Classificação",
     "loading": "A carregar…",
     "failed": "Não foi possível carregar a classificação",
-    "empty": "Ainda não há jogos desta época",
+    "empty": "Não há uma classificação verificada disponível agora",
     "col_club": "Clube",
     "col_played": "J",
     "col_w": "V",
@@ -1128,8 +1128,8 @@
     "col_diff": "DG",
     "col_points": "Pts",
     "col_form": "Forma",
-    "since": "Época desde {{date}}",
-    "source_note": "a partir dos jogos recolhidos — veja a coluna J"
+    "since": "Atualizado em {{date}}",
+    "source_note": "Fonte da classificação: ESPN"
   },
   "transfers": {
     "title": "Transferências",
