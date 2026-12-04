@@ -84,7 +84,8 @@ def _collect_group_nodes(node: object, path: tuple[str, ...] = ()) -> list[tuple
     standings = node.get("standings")
     if isinstance(standings, dict) and isinstance(standings.get("entries"), list):
         name = str(node.get("name") or node.get("displayName") or "Overall")
-        group_id = str(node.get("id") or name or "overall")
+        raw_group_id = node.get("id")
+        group_id = str(raw_group_id or ("overall" if not path else name))
         found.append((" / ".join(path + (group_id,)), name, standings["entries"]))
     children = node.get("children")
     if isinstance(children, list):
