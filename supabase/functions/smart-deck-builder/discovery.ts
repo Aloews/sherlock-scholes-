@@ -82,7 +82,7 @@ const CLUB_ALIASES: Array<{ pattern: RegExp; query: string }> = [
   { pattern: /лион|olympique lyonnais|lyon/i, query: "Olympique Lyonnais" },
   { pattern: /марсель|olympique de marseille|marseille/i, query: "Olympique de Marseille" },
 ];
-const PLAYER_REQUEST = /футболист|игрок|вратар|голкипер|защитник|полузащитник|нападающ|форвард|footballer|players?\b|strikers?\b|goalkeepers?\b|midfielders?\b|defenders?\b|легенд[а-яё]*|legends?\b/i;
+const PLAYER_REQUEST = /футболист|игрок|вратар|голкипер|защитник|полузащитник|нападающ|форвард|footballer|players?\b|forwards?\b|strikers?\b|goalkeepers?\b|midfielders?\b|defenders?\b|легенд[а-яё]*|legends?\b/i;
 const HISTORICAL_CLUB_REQUEST = /легенд[а-яё]*|легендарн[а-яё]*|бывш[а-яё]*|former|ex[- ]players?|all[- ]time|greatest|history of/i;
 const WOMEN_REQUEST = /футболистк|женщин[а-яё]*\s+футбол|женск[а-яё]*\s+футбол|women\x27?s football|female (?:footballers?|players?)|women (?:footballers?|players?)/i;
 
@@ -98,14 +98,14 @@ export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
     : /защитник|защитники|defender/i.test(prompt) ? "defender"
     : /полузащитник|опорник|midfielder/i.test(prompt) ? "midfielder"
     : /нападающ|форвард|striker|forward/i.test(prompt) ? "forward" : null;
-  const decade = prompt.match(/(?:^|[^\\p{L}\\p{N}])(19|20)(\\d)0\\s*[-–—]?\\s*(?:s|х|е)(?=$|[^\\p{L}\\p{N}])/iu);
-  const explicitRange = prompt.match(/\\b((?:19|20)\\d{2})\\s*[-–—]\\s*((?:19|20)?\\d{2})\\b/u);
-  const seasonNotation = prompt.match(/\\b((?:19|20)\\d{2})\\s*\\/\\s*\\d{2}\\b/u);
-  const birthYearContext = /родил[а-яё]*|born(?:\\s+in)?|birth\\s+year/i.test(prompt);
-  const singleYear = !birthYearContext ? prompt.match(/(?<!\\d)((?:19|20)\\d{2})(?!\\d)/u) : null;
+  const decade = prompt.match(/(?:^|[^\p{L}\p{N}])(19|20)(\d)0\s*[-–—]?\s*(?:s|х|е)(?=$|[^\p{L}\p{N}])/iu);
+  const explicitRange = prompt.match(/\b((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)?\d{2})\b/u);
+  const seasonNotation = prompt.match(/\b((?:19|20)\d{2})\s*\/\s*\d{2}\b/u);
+  const birthYearContext = /родил[а-яё]*|born(?:\s+in)?|birth\s+year/i.test(prompt);
+  const singleYear = !birthYearContext ? prompt.match(/(?<!\d)((?:19|20)\d{2})(?!\d)/u) : null;
   let era: { start: number; end: number } | null = null;
   if (decade) {
-    const start = Number(`${decade[1]}${decade[2]}0`);
+    const start = Number(decade[1] + decade[2] + "0");
     era = { start, end: start + 9 };
   } else if (explicitRange) {
     const start = Number(explicitRange[1]);
