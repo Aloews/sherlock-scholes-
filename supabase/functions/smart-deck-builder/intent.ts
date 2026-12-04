@@ -48,10 +48,10 @@ export function countryStorageValues(codes: string[]): string[] {
 export function countryMatchesIntent(country: string | null | undefined, codes: string[]): boolean {
   const normalized = String(country ?? "").trim().toLocaleLowerCase().replace(/ё/g, "е");
   if (!normalized) return false;
-  const code = ["ru", "россия", "russia", "russian federation"].includes(normalized)
-    ? "RU"
-    : normalized.toUpperCase();
-  return codes.includes(code);
+  const canonical = Object.entries(COUNTRY_STORAGE_ALIASES).find(([, aliases]) =>
+    aliases.some((alias) => alias.trim().toLocaleLowerCase().replace(/ё/g, "е") === normalized)
+  )?.[0] ?? normalized.toUpperCase();
+  return codes.includes(canonical);
 }
 
 export function countryIntent(prompt: string): string[] | null {
