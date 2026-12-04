@@ -1,7 +1,7 @@
 export type DiscoveryIntent = {
   age: number | null;
   women: boolean;
-  country: { label: string; qid: string } | null;
+  country: { label: string; qid: string; code: string } | null;
   clubQuery: string | null;
   historicalClubMembership: boolean;
   position: "goalkeeper" | "defender" | "midfielder" | "forward" | null;
@@ -16,39 +16,39 @@ export type DiscoveredPlayer = {
   women: boolean; sourceUrl: string;
 };
 const COUNTRIES: Array<{ pattern: RegExp; label: string; qid: string }> = [
-  { pattern: /росси|russia|russian/i, label: "Россия", qid: "Q159" },
-  { pattern: /испан|spain|spanish/i, label: "Испания", qid: "Q29" },
-  { pattern: /англи|england|english/i, label: "Англия", qid: "Q21" },
-  { pattern: /франц|france|french/i, label: "Франция", qid: "Q142" },
-  { pattern: /бразил|brazil/i, label: "Бразилия", qid: "Q155" },
-  { pattern: /аргентин|argentina/i, label: "Аргентина", qid: "Q414" },
-  { pattern: /герман|germany|german/i, label: "Германия", qid: "Q183" },
-  { pattern: /американ|usa|united states|\bunited states of america\b/i, label: "США", qid: "Q30" },
-  { pattern: /португал|portugal|portuguese/i, label: "Португалия", qid: "Q45" },
-  { pattern: /нидерланд|голланд|netherlands|dutch/i, label: "Нидерланды", qid: "Q55" },
-  { pattern: /бельги|belgium|belgian/i, label: "Бельгия", qid: "Q31" },
-  { pattern: /хорват|croatia|croatian/i, label: "Хорватия", qid: "Q224" },
-  { pattern: /уругва|uruguay|uruguayan/i, label: "Уругвай", qid: "Q77" },
-  { pattern: /мексик|mexico|mexican/i, label: "Мексика", qid: "Q96" },
-  { pattern: /япон|japan|japanese/i, label: "Япония", qid: "Q17" },
-  { pattern: /южн(?:ая|ой) коре|south korea|south korean/i, label: "Южная Корея", qid: "Q884" },
-  { pattern: /нигери|nigeria|nigerian/i, label: "Нигерия", qid: "Q1033" },
-  { pattern: /швед|sweden|swedish/i, label: "Швеция", qid: "Q34" },
-  { pattern: /норвег|norway|norwegian/i, label: "Норвегия", qid: "Q20" },
-  { pattern: /датчан|дания|denmark|danish/i, label: "Дания", qid: "Q35" },
-  { pattern: /польш|poland|polish/i, label: "Польша", qid: "Q36" },
-  { pattern: /украин|ukraine|ukrainian/i, label: "Украина", qid: "Q212" },
-  { pattern: /марокк|morocco|moroccan/i, label: "Марокко", qid: "Q1028" },
-  { pattern: /египет|egypt|egyptian/i, label: "Египет", qid: "Q79" },
-  { pattern: /сенегал|senegalese/i, label: "Сенегал", qid: "Q1041" },
-  { pattern: /кот-д.?иву|ivory coast|ivorian|côte d.?ivoire/i, label: "Кот-д’Ивуар", qid: "Q1008" },
-  { pattern: /ган[ае]|ghana|ghanaian/i, label: "Гана", qid: "Q117" },
-  { pattern: /камерун|cameroon|cameroonian/i, label: "Камерун", qid: "Q1009" },
-  { pattern: /колумби|colombia|colombian/i, label: "Колумбия", qid: "Q739" },
-  { pattern: /чили|chile|chilean/i, label: "Чили", qid: "Q298" },
-  { pattern: /турци|турция|turkey|turkish/i, label: "Турция", qid: "Q43" },
-  { pattern: /швейцар|switzerland|swiss/i, label: "Швейцария", qid: "Q39" },
-  { pattern: /австри|austria|austrian/i, label: "Австрия", qid: "Q40" },
+  { pattern: /росси|russia|russian/i, label: "Россия", qid: "Q159", code: "RU" },
+  { pattern: /испан|spain|spanish/i, label: "Испания", qid: "Q29", code: "ES" },
+  { pattern: /англи|england|english/i, label: "Англия", qid: "Q21", code: "GB" },
+  { pattern: /франц|france|french/i, label: "Франция", qid: "Q142", code: "FR" },
+  { pattern: /бразил|brazil/i, label: "Бразилия", qid: "Q155", code: "BR" },
+  { pattern: /аргентин|argentina/i, label: "Аргентина", qid: "Q414", code: "AR" },
+  { pattern: /герман|germany|german/i, label: "Германия", qid: "Q183", code: "DE" },
+  { pattern: /американ|usa|united states|\bunited states of america\b/i, label: "США", qid: "Q30", code: "US" },
+  { pattern: /португал|portugal|portuguese/i, label: "Португалия", qid: "Q45", code: "PT" },
+  { pattern: /нидерланд|голланд|netherlands|dutch/i, label: "Нидерланды", qid: "Q55", code: "NL" },
+  { pattern: /бельги|belgium|belgian/i, label: "Бельгия", qid: "Q31", code: "BE" },
+  { pattern: /хорват|croatia|croatian/i, label: "Хорватия", qid: "Q224", code: "HR" },
+  { pattern: /уругва|uruguay|uruguayan/i, label: "Уругвай", qid: "Q77", code: "UY" },
+  { pattern: /мексик|mexico|mexican/i, label: "Мексика", qid: "Q96", code: "MX" },
+  { pattern: /япон|japan|japanese/i, label: "Япония", qid: "Q17", code: "JP" },
+  { pattern: /южн(?:ая|ой) коре|south korea|south korean/i, label: "Южная Корея", qid: "Q884", code: "KR" },
+  { pattern: /нигери|nigeria|nigerian/i, label: "Нигерия", qid: "Q1033", code: "NG" },
+  { pattern: /швед|sweden|swedish/i, label: "Швеция", qid: "Q34", code: "SE" },
+  { pattern: /норвег|norway|norwegian/i, label: "Норвегия", qid: "Q20", code: "NO" },
+  { pattern: /датчан|дания|denmark|danish/i, label: "Дания", qid: "Q35", code: "DK" },
+  { pattern: /польш|poland|polish/i, label: "Польша", qid: "Q36", code: "PL" },
+  { pattern: /украин|ukraine|ukrainian/i, label: "Украина", qid: "Q212", code: "UA" },
+  { pattern: /марокк|morocco|moroccan/i, label: "Марокко", qid: "Q1028", code: "MA" },
+  { pattern: /египет|egypt|egyptian/i, label: "Египет", qid: "Q79", code: "EG" },
+  { pattern: /сенегал|senegalese/i, label: "Сенегал", qid: "Q1041", code: "SN" },
+  { pattern: /кот-д.?иву|ivory coast|ivorian|côte d.?ivoire/i, label: "Кот-д’Ивуар", qid: "Q1008", code: "CI" },
+  { pattern: /ган[ае]|ghana|ghanaian/i, label: "Гана", qid: "Q117", code: "GH" },
+  { pattern: /камерун|cameroon|cameroonian/i, label: "Камерун", qid: "Q1009", code: "CM" },
+  { pattern: /колумби|colombia|colombian/i, label: "Колумбия", qid: "Q739", code: "CO" },
+  { pattern: /чили|chile|chilean/i, label: "Чили", qid: "Q298", code: "CL" },
+  { pattern: /турци|турция|turkey|turkish/i, label: "Турция", qid: "Q43", code: "TR" },
+  { pattern: /швейцар|switzerland|swiss/i, label: "Швейцария", qid: "Q39", code: "CH" },
+  { pattern: /австри|austria|austrian/i, label: "Австрия", qid: "Q40", code: "AT" },
 ];
 const CLUB_ALIASES: Array<{ pattern: RegExp; query: string }> = [
   { pattern: /рубин(а|у|ом)?|rubin kazan/i, query: "FC Rubin Kazan" },
@@ -98,8 +98,26 @@ export function parseDiscoveryIntent(prompt: string): DiscoveryIntent | null {
     : /защитник|защитники|defender/i.test(prompt) ? "defender"
     : /полузащитник|опорник|midfielder/i.test(prompt) ? "midfielder"
     : /нападающ|форвард|striker|forward/i.test(prompt) ? "forward" : null;
-  const decade = prompt.match(/(?:^|[^\p{L}\p{N}])(19|20)(\d)0\s*[-–—]?\s*(?:s|х|е)(?=$|[^\p{L}\p{N}])/iu);
-  const era = decade ? { start: Number(`${decade[1]}${decade[2]}0`), end: Number(`${decade[1]}${decade[2]}9`) } : null;
+  const decade = prompt.match(/(?:^|[^\\p{L}\\p{N}])(19|20)(\\d)0\\s*[-–—]?\\s*(?:s|х|е)(?=$|[^\\p{L}\\p{N}])/iu);
+  const explicitRange = prompt.match(/\\b((?:19|20)\\d{2})\\s*[-–—]\\s*((?:19|20)?\\d{2})\\b/u);
+  const seasonNotation = prompt.match(/\\b((?:19|20)\\d{2})\\s*\\/\\s*\\d{2}\\b/u);
+  const birthYearContext = /родил[а-яё]*|born(?:\\s+in)?|birth\\s+year/i.test(prompt);
+  const singleYear = !birthYearContext ? prompt.match(/(?<!\\d)((?:19|20)\\d{2})(?!\\d)/u) : null;
+  let era: { start: number; end: number } | null = null;
+  if (decade) {
+    const start = Number(`${decade[1]}${decade[2]}0`);
+    era = { start, end: start + 9 };
+  } else if (explicitRange) {
+    const start = Number(explicitRange[1]);
+    const rawEnd = explicitRange[2];
+    const end = rawEnd.length === 2 ? Math.floor(start / 100) * 100 + Number(rawEnd) : Number(rawEnd);
+    if (end >= start && end <= start + 19) era = { start, end };
+  } else if (seasonNotation) {
+    era = { start: Number(seasonNotation[1]), end: Number(seasonNotation[1]) };
+  } else if (singleYear) {
+    const year = Number(singleYear[1]);
+    if (year >= 1888 && year <= new Date().getUTCFullYear() + 1) era = { start: year, end: year };
+  }
   const goalMatch = prompt.match(/\b(?:more than|over|greater than|at least)\s+(\d{1,4})\s+goals?\b|(?:более(?:\s+чем)?|свыше|больше(?:\s+чем)?|не менее)\s*(\d{1,4})\s*гол(?:а|ов|ами)?/i);
   const goalValue = goalMatch ? Number(goalMatch[1] ?? goalMatch[2]) : null;
   const goalThreshold = goalValue !== null && Number.isFinite(goalValue)
@@ -386,11 +404,71 @@ export async function fetchWikidataJson(
 
   throw lastError instanceof Error ? lastError : new Error("wikidata_unavailable");
 }
-export async function discoverFootballPlayers(supabase: any, prompt: string): Promise<{ discovered: number; created: number; matched: number; cardIds: string[]; constrained: boolean }> {
+export type SeasonPerformanceRow = {
+  card_id: string;
+  name: string;
+  name_en: string | null;
+  photo_url: string | null;
+  country: string | null;
+  position_ru: string | null;
+  goals: number;
+  assists: number;
+  apps: number;
+  minutes: number;
+};
+
+export type FootballPlayerDiscovery = {
+  discovered: number;
+  created: number;
+  matched: number;
+  cardIds: string[];
+  constrained: boolean;
+  seasonRanking?: SeasonPerformanceRow[];
+};
+
+async function discoverBySeasonPerformance(
+  supabase: any,
+  intent: DiscoveryIntent,
+): Promise<FootballPlayerDiscovery> {
+  const { data, error } = await supabase.rpc("rank_player_season_performance", {
+    p_from_season: intent.era!.start,
+    p_to_season: intent.era!.end,
+    p_country: intent.country?.code ?? null,
+    p_position: intent.position,
+    p_competition_id: intent.competitionId,
+    p_women: intent.women,
+    p_limit: 100,
+  });
+  if (error) throw new Error("player_season_performance_unavailable");
+  const rows = Array.isArray(data) ? data as SeasonPerformanceRow[] : [];
+  const verified = rows.filter((row) =>
+    typeof row.card_id === "string" && row.card_id.length > 0 &&
+    typeof row.name === "string" && row.name.length > 0 &&
+    Number.isFinite(Number(row.goals)) && Number(row.goals) >= 0 &&
+    Number.isFinite(Number(row.apps)) && Number(row.apps) > 0
+  );
+  return {
+    discovered: verified.length,
+    created: 0,
+    matched: verified.length,
+    cardIds: verified.map((row) => row.card_id),
+    constrained: true,
+    seasonRanking: verified,
+  };
+}
+
+export async function discoverFootballPlayers(supabase: any, prompt: string): Promise<FootballPlayerDiscovery> {
   const intent = parseDiscoveryIntent(prompt);
   if (!intent) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: false };
   const constrained = intent.age !== null || intent.women || intent.country !== null || intent.clubQuery !== null || intent.position !== null || intent.era !== null || intent.goalThreshold !== null || intent.competitionId !== null || intent.teammateName !== null;
   if (!constrained) return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: false };
+  // Explicit historic years are performance questions, not current-player
+  // discovery questions. Rank canonical season rows directly and do not let
+  // the local model reorder the result by present-day fame.
+  if (intent.era && !intent.clubQuery && intent.age === null &&
+      (intent.country !== null || intent.position !== null || intent.competitionId !== null)) {
+    return discoverBySeasonPerformance(supabase, intent);
+  }
   if (intent.goalThreshold && !intent.competitionId) {
     return { discovered: 0, created: 0, matched: 0, cardIds: [], constrained: true };
   }
