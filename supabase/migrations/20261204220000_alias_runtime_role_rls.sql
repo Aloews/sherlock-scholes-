@@ -42,6 +42,32 @@ BEGIN
   $function$;
 
   EXECUTE $function$
+    CREATE OR REPLACE FUNCTION public.alias_lock_room_member(p_room_id uuid)
+    RETURNS boolean
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = pg_catalog, public, pg_temp
+    AS $body$
+    DECLARE
+      v_telegram_id bigint;
+    BEGIN
+      v_telegram_id := public.alias_current_telegram_id();
+      IF v_telegram_id IS NULL THEN
+        RETURN false;
+      END IF;
+
+      PERFORM 1
+        FROM public.room_players AS rp
+       WHERE rp.room_id = p_room_id
+         AND rp.player_id = v_telegram_id
+       FOR KEY SHARE;
+
+      RETURN FOUND;
+    END
+    $body$
+  $function$;
+
+  EXECUTE $function$
     CREATE OR REPLACE FUNCTION public.alias_lock_room_plan(p_room_id uuid)
     RETURNS boolean
     LANGUAGE plpgsql
@@ -122,10 +148,12 @@ BEGIN
   $function$;
 
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_current_telegram_id() FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_member(uuid) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_plan(uuid) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_member(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_host(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_member(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_plan(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_member(uuid, bigint) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_host(uuid, bigint) TO fd_runtime';
