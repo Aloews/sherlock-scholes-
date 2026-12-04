@@ -113,7 +113,7 @@ fn map_alias_lobby_error(error: sqlx::Error) -> ApiError {
     match code.as_deref() {
         Some("TELEGRAM_AUTH_REQUIRED") => ApiError::unauthorized(),
         Some("ROOM_NOT_WAITING" | "ROOM_NOT_FOUND" | "ROOM_MEMBER_NOT_FOUND") => {
-            ApiError::not_found()
+            ApiError::new(StatusCode::NOT_FOUND, "ROOM_NOT_FOUND_OR_STARTED")
         }
         Some("ROOM_FULL_1V1") => ApiError::conflict("ROOM_FULL_1V1"),
         Some("ONLY_HOST_MAY_SET_DECK") => {
