@@ -48,7 +48,10 @@ supported nationality and position enums.
 
 The service-role RPC `rank_player_season_performance` groups rows by canonical
 card ID and sums goals, assists, appearances, and minutes across the requested
-season range. It filters by canonical ISO nationality codes plus every observed storage alias
+season range for senior club competitions. National-team rows are excluded by
+the source `tm_club.is_national_team` flag and youth competitions by
+`tm_competition.type_id <> 7`; this prevents U17/U21 goals from being counted
+as senior club production. It filters by canonical ISO nationality codes plus every observed storage alias
 (such as `GB-ENG` or localized legacy labels such as `Россия` and `Германия`),
 canonical position tags
 (with localized-position fallback), optional competition ID, and the existing
