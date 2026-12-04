@@ -47,6 +47,26 @@ create table public.cards (
   fame smallint
 );
 
+create table public.tm_club (
+  id text primary key,
+  name text,
+  country_id integer,
+  is_national_team boolean not null default false
+);
+create table public.tm_competition (
+  id text primary key,
+  name text,
+  short_name text,
+  country_id integer,
+  type_id integer,
+  logo_url text,
+  updated_at timestamptz not null default now()
+);
+insert into public.tm_club(id,name,is_national_team) values
+ ('a','Club A',false),('b','Club B',false),('c','Club C',false),
+ ('d','Club D',false),('e','Club E',false),('national-u17','France U17',true);
+insert into public.tm_competition(id,name,type_id) values
+ ('FR1','French Ligue 1',1),('YTH','Youth competition',7);
 create table public.player_season_stat (
   tm_player_id text not null,
   season_id smallint not null,
