@@ -28,22 +28,22 @@ select t.tm_player_id,max(t.fetched_at),max(t.fetched_at),'success',count(*)::in
  group by t.tm_player_id
 on conflict(tm_player_id) do update
   set last_checked_at = greatest(
-        coalesce(public.player_transfer_refresh_state.last_checked_at,'epoch'::timestamptz),
+        coalesce(player_transfer_refresh_state.last_checked_at,'epoch'::timestamptz),
         excluded.last_checked_at
       ),
       last_attempt_at = greatest(
-        public.player_transfer_refresh_state.last_attempt_at,
+        player_transfer_refresh_state.last_attempt_at,
         excluded.last_attempt_at
       ),
       status = case
-        when public.player_transfer_refresh_state.status in ('failed','blocked')
-          then public.player_transfer_refresh_state.status
+        when player_transfer_refresh_state.status in ('failed','blocked')
+          then player_transfer_refresh_state.status
         else 'success'
       end,
       transfer_count = excluded.transfer_count,
       consecutive_failures = case
-        when public.player_transfer_refresh_state.status in ('failed','blocked')
-          then public.player_transfer_refresh_state.consecutive_failures
+        when player_transfer_refresh_state.status in ('failed','blocked')
+          then player_transfer_refresh_state.consecutive_failures
         else 0
       end;
 
@@ -192,22 +192,22 @@ select r.club_key,max(r.fetched_at),max(r.fetched_at),'success',count(*)::intege
  group by r.club_key
 on conflict(club_key) do update
   set last_success_at = greatest(
-        coalesce(public.club_roster_refresh_state.last_success_at,'epoch'::timestamptz),
+        coalesce(club_roster_refresh_state.last_success_at,'epoch'::timestamptz),
         excluded.last_success_at
       ),
       last_attempt_at = greatest(
-        public.club_roster_refresh_state.last_attempt_at,
+        club_roster_refresh_state.last_attempt_at,
         excluded.last_attempt_at
       ),
       status = case
-        when public.club_roster_refresh_state.status in ('provider_blocked','parse_empty','write_failed')
-          then public.club_roster_refresh_state.status
+        when club_roster_refresh_state.status in ('provider_blocked','parse_empty','write_failed')
+          then club_roster_refresh_state.status
         else 'success'
       end,
       roster_count = excluded.roster_count,
       consecutive_failures = case
-        when public.club_roster_refresh_state.status in ('provider_blocked','parse_empty','write_failed')
-          then public.club_roster_refresh_state.consecutive_failures
+        when club_roster_refresh_state.status in ('provider_blocked','parse_empty','write_failed')
+          then club_roster_refresh_state.consecutive_failures
         else 0
       end;
 
