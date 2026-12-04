@@ -418,10 +418,11 @@ class LocalContentAiWorkerTests(unittest.TestCase):
         def fake_ollama_chat(system, user, **kwargs):
             observed["num_predict"] = kwargs.get("num_predict")
             observed["num_ctx"] = kwargs.get("num_ctx")
+            observed["user"] = user
             return json.dumps({
                 "title": "Players",
                 "message": "Ready",
-                "card_ids": [f"valid-{n}" for n in range(1, 101)],
+                "selected_indices": list(range(100)),
             })
 
         try:
@@ -438,8 +439,9 @@ class LocalContentAiWorkerTests(unittest.TestCase):
             self.assertEqual(len(result["card_ids"]), 100)
             self.assertEqual(result["card_ids"][0], "valid-1")
             self.assertEqual(result["card_ids"][-1], "valid-100")
-            self.assertEqual(observed["num_predict"], 2400)
-            self.assertEqual(observed["num_ctx"], 8192)
+            self.assertEqual(observed["num_predict"], 1000)
+            self.assertEqual(observed["num_ctx"], 16384)
+            self.assertEqual(len(json.loads(observed["user"])["catalog"]), 100)
         finally:
             worker.ollama_chat = original
 
