@@ -22,6 +22,14 @@ BEGIN
     EXECUTE 'CREATE ROLE fd_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS';
   END IF;
 
+  -- The Vercel pool connects as fd_app; it may switch into the non-login
+  -- restricted runtime role only after the Rust Telegram verifier accepts
+  -- the request. This membership is absent on preview projects that do not
+  -- define fd_app and is therefore deliberately conditional.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fd_app') THEN
+    EXECUTE 'GRANT fd_runtime TO fd_app';
+  END IF;
+
   EXECUTE $function$
     CREATE OR REPLACE FUNCTION public.alias_current_telegram_id()
     RETURNS bigint
