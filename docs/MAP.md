@@ -948,3 +948,35 @@ Required information architecture:
 - Deno regression run [47189654277](https://github.com/Aloews/sherlock-scholes-/actions/runs/47189654277) passed. Every recovery source/test blob in that run was verified equal to current main before deploying version 20.
 - **Not yet verified:** a fresh authenticated Telegram poll of either of the two failed jobs (no initData credential available in the execution environment); a real Qwen 100-card smoke that completes with `selection_mode=local_qwen`; and a new queue-drain run writing a queued job result in production. Do not mark the 100-card model path or live recovery USER_JOURNEY_VERIFIED until these proofs exist.
 - Specialized Postgres/Deno regression workflows now use path filters while retaining `workflow_dispatch`; the Smart Deck Deno path still runs intent, discovery and failed-job recovery tests. PR #475 (local Qwen trigger/smoke candidate) and PR #476 (regression workflow path filters) were superseded by equivalent main commits and closed.
+
+
+## Football Dynasty release and production acceptance — 2026-12-04
+
+### Mainline transaction-recovery hardening
+
+- Superseded FD-UI-01/02 Draft work was not merged from its stale 57-commit branch. Its missing PostgreSQL transaction guarantees were selectively ported in PR #484 and merged to `main` as `4a8fba6daf458fd71e58c39dd9343f9fe522daa6`.
+- PR #484 adds test-only coverage for lineup and training idempotency conflicts, injected late-write failures, full transaction rollback, retry after rollback, concurrent full-XI/bench saves, concurrent team training writes, calendar rollback, and recovery through a new Axum router plus a separate PostgreSQL pool.
+- Exact PR-head SHA `f6ed657e05f2aead57121fd55605354bb903b847` passed Rust Engine run [#47354124295](https://github.com/Aloews/sherlock-scholes-/actions/runs/47354124295) and CI run [#47354124300](https://github.com/Aloews/sherlock-scholes-/actions/runs/47354124300). The merge commit has the identical Git tree SHA `a96b7869a571a84c43cab22e1bc0b20403f88cd4`.
+- Exact `main` merge-commit CI is also green: Rust Engine [#47355350793](https://github.com/Aloews/sherlock-scholes-/actions/runs/47355350793) and full CI [#47355350782](https://github.com/Aloews/sherlock-scholes-/actions/runs/47355350782). The main CI run includes real Chromium → Rust API → disposable PostgreSQL → fresh browser context, mutation testing, frontend build/typecheck/tests, Python tests, Edge Functions, and Qwen policy tests. Voice check is skipped because no live voice endpoint is configured.
+- The stale Draft PR #456 was closed without merging. Its lineup-slot replacement behavior is already in main through `toggleLineupPlayer` and frontend regression tests; its missing transaction tests were carried in #484. The remaining preview-only Telegram HMAC mode was intentionally not carried: production remains on the existing Vault-backed PostgreSQL verifier.
+
+### Production deployment and live smoke
+
+- Vercel Production deployment `dpl_6uTmyjnggqXGnEzMWQroeUq6c9cJ` is **READY** on `main` SHA `4a8fba6daf458fd71e58c39dd9343f9fe522daa6`; the production alias `https://sherlock-scholes.vercel.app` points to it. The prior deployment `dpl_9vxpuRM3jTbkm2gEFEZXL4XqhU5A` remains a rollback candidate.
+- Direct live smoke on the production alias returned: homepage HTTP 200; `/health/live` HTTP 200; `/health/ready` HTTP 200 with `database=ok`; unauthenticated `/api/v1/campaigns` returned the expected HTTP 401 `telegram_auth_required`.
+- Production and Preview settings are separated: `FD_DATABASE_URL` and `FD_AUTH_MODE=telegram_hmac` are Preview-only; `POSTGRES_URL` is Production-only. Production does not set `FD_AUTH_MODE`, so the Rust service uses its default `PostgresIdentityVerifier`. `FD_RUN_MIGRATIONS=false`; production migrations remain controlled, not boot-time mutations.
+
+### Production database and verifier checks
+
+- Supabase project `konoavrduynecxblqfvq` is `ACTIVE_HEALTHY`.
+- Live catalog check: all 28 Football Dynasty tables have RLS enabled and 28 FD policies are present. Role `fd_runtime` exists. `public.tg_validate_init_data(text)` is SECURITY DEFINER with a pinned search path; EXECUTE is denied to `anon` and `authenticated` and granted to `fd_runtime`.
+- A non-mutating verifier smoke was run inside PostgreSQL using the Vault secret without returning the bot token: under `SET LOCAL ROLE fd_runtime`, a synthetic valid Telegram signature was accepted, an expired signature was rejected, and a tampered hash was rejected. No application rows were written.
+- Production Football Dynasty data snapshot at this audit: 2 campaigns, 24 scheduled fixtures, 0 played fixtures, 0 match events, 0 spatial events, 0 heatmap rows, 19 saved training plans, and 0 training-log rows. No campaign clock was advanced and no player/campaign records were seeded or modified.
+- The browser acceptance proof for match telemetry remains isolated to disposable CI PostgreSQL: a played match produced 58 match events, 1,058 spatial events (998 movement, 58 passes, 2 tackles), 28 heatmap rows with 998 total samples, and persisted player stats. These are not production rows.
+
+### Remaining exact acceptance boundary
+
+- **Code, migration parity, browser journey, transaction rollback/concurrency tests, and production health/readiness are VERIFIED.**
+- **Real Telegram Mini App authenticated campaign read/save/reload in production is NOT VERIFIED.** The production database signature verifier itself has been cryptographically smoke-tested as `fd_runtime`, and the HTTP middleware correctly rejects requests without initData, but no real user's Telegram `initData` was available to exercise an authenticated production session. Do not claim a complete production user journey until that path is tested.
+- Production remains without a played match or stored spatial report. Do not fabricate match data or advance a user's campaign for a smoke test. A heatmap appears only after a real in-game match has been played and the persisted report is reloaded.
+- FD-UI-03 remains deferred until the authenticated production campaign reload and real match-report journey are verified. Preserve the deterministic spatial-engine limitation recorded above; the current movement/receiver/interception layer is not yet a full ball-trajectory or dynamic-possession simulation.
