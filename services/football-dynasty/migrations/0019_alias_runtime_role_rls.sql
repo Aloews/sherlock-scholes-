@@ -216,154 +216,7 @@ BEGIN
       END IF;
 
       v_code := upper(btrim(COALESCE(p_code, '')));
-      IF v_code !~ '^[A-Z0-9]{6}      p_room_id uuid,
-      p_telegram_id bigint
-    )
-    RETURNS boolean
-    LANGUAGE sql
-    STABLE
-    SECURITY DEFINER
-    SET search_path = pg_catalog, public, pg_temp
-    AS $body$
-      SELECT p_telegram_id IS NOT NULL AND EXISTS (
-        SELECT 1
-          FROM public.rooms AS ro
-         WHERE ro.id = p_room_id
-           AND ro.host_id = p_telegram_id
-      )
-    $body$
-  $function$;
-
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_current_telegram_id() FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_member(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_plan(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_member(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_host(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_create_room(text, jsonb) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_join_room(text) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_leave_room(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_assign_room_team(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role';
-  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_set_room_deck_filter(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role';
-  IF to_regprocedure('public.create_1v1_room(bigint, jsonb)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.create_1v1_room(bigint, jsonb) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.create_team_room(bigint, jsonb)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.create_team_room(bigint, jsonb) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.join_1v1_room(uuid, bigint)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.join_1v1_room(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_member(uuid) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_plan(uuid) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_member(uuid, bigint) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_host(uuid, bigint) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_create_room(text, jsonb) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_join_room(text) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_leave_room(uuid) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_assign_room_team(uuid, uuid) TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_set_room_deck_filter(uuid, jsonb) TO fd_runtime';
-
-  EXECUTE 'GRANT USAGE ON SCHEMA public TO fd_runtime';
-  EXECUTE 'GRANT SELECT ON public.rooms, public.teams, public.room_players, public.rounds, public.round_cards, public.scores, public.cards TO fd_runtime';
-  EXECUTE 'GRANT INSERT ON public.rounds, public.round_cards, public.scores TO fd_runtime';
-  EXECUTE 'GRANT UPDATE ON public.rooms, public.rounds, public.round_cards, public.scores TO fd_runtime';
-  EXECUTE 'GRANT DELETE ON public.round_cards TO fd_runtime';
-  EXECUTE 'GRANT EXECUTE ON FUNCTION public.pick_random_cards(jsonb, integer, text) TO fd_runtime';
-  IF to_regprocedure('public.cards_matching(jsonb)') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.cards_matching(jsonb) TO fd_runtime';
-  END IF;
-
-  EXECUTE 'ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.teams ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.room_players ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.rounds ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.round_cards ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.scores ENABLE ROW LEVEL SECURITY';
-  EXECUTE 'ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY';
-
-  -- Public clients may read lobby state and subscribe to realtime, but every
-  -- lobby mutation now enters through an authenticated Rust route.
-  EXECUTE 'DROP POLICY IF EXISTS rooms_public_insert ON public.rooms';
-  EXECUTE 'DROP POLICY IF EXISTS rooms_public_update ON public.rooms';
-  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.rooms FROM anon, authenticated';
-
-  EXECUTE 'DROP POLICY IF EXISTS teams_public_insert ON public.teams';
-  EXECUTE 'DROP POLICY IF EXISTS teams_public_delete ON public.teams';
-  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.teams FROM anon, authenticated';
-
-  EXECUTE 'DROP POLICY IF EXISTS room_players_public_insert ON public.room_players';
-  EXECUTE 'DROP POLICY IF EXISTS room_players_public_update ON public.room_players';
-  EXECUTE 'DROP POLICY IF EXISTS room_players_public_delete ON public.room_players';
-  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.room_players FROM anon, authenticated';
-
-  -- Retire parameterized legacy RPCs that trusted a player ID supplied by
-  -- the browser. The service-role remains revoked; postgres owns them.
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rooms_select ON public.rooms';
-  EXECUTE 'CREATE POLICY alias_runtime_rooms_select ON public.rooms FOR SELECT TO fd_runtime USING (host_id = public.alias_current_telegram_id() OR public.alias_is_room_member(id, public.alias_current_telegram_id()))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rooms_update ON public.rooms';
-  EXECUTE 'CREATE POLICY alias_runtime_rooms_update ON public.rooms FOR UPDATE TO fd_runtime USING (public.alias_is_room_member(id, public.alias_current_telegram_id())) WITH CHECK (public.alias_is_room_member(id, public.alias_current_telegram_id()))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_teams_select ON public.teams';
-  EXECUTE 'CREATE POLICY alias_runtime_teams_select ON public.teams FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_room_players_select ON public.room_players';
-  EXECUTE 'CREATE POLICY alias_runtime_room_players_select ON public.room_players FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rounds_select ON public.rounds';
-  EXECUTE 'CREATE POLICY alias_runtime_rounds_select ON public.rounds FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rounds_insert ON public.rounds';
-  EXECUTE 'CREATE POLICY alias_runtime_rounds_insert ON public.rounds FOR INSERT TO fd_runtime WITH CHECK (public.alias_is_room_host(room_id, public.alias_current_telegram_id()))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rounds_update ON public.rounds';
-  EXECUTE 'CREATE POLICY alias_runtime_rounds_update ON public.rounds FOR UPDATE TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id())) WITH CHECK (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_round_cards_select ON public.round_cards';
-  EXECUTE 'CREATE POLICY alias_runtime_round_cards_select ON public.round_cards FOR SELECT TO fd_runtime USING (EXISTS (SELECT 1 FROM public.rounds r WHERE r.id = round_id AND public.alias_is_room_member(r.room_id, public.alias_current_telegram_id())))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_round_cards_insert ON public.round_cards';
-  EXECUTE 'CREATE POLICY alias_runtime_round_cards_insert ON public.round_cards FOR INSERT TO fd_runtime WITH CHECK (EXISTS (SELECT 1 FROM public.rounds r WHERE r.id = round_id AND public.alias_is_room_member(r.room_id, public.alias_current_telegram_id())))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_round_cards_update ON public.round_cards';
-  EXECUTE 'CREATE POLICY alias_runtime_round_cards_update ON public.round_cards FOR UPDATE TO fd_runtime USING (EXISTS (SELECT 1 FROM public.rounds r WHERE r.id = round_id AND public.alias_is_room_member(r.room_id, public.alias_current_telegram_id()))) WITH CHECK (EXISTS (SELECT 1 FROM public.rounds r WHERE r.id = round_id AND public.alias_is_room_member(r.room_id, public.alias_current_telegram_id())))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_round_cards_delete ON public.round_cards';
-  EXECUTE 'CREATE POLICY alias_runtime_round_cards_delete ON public.round_cards FOR DELETE TO fd_runtime USING (EXISTS (SELECT 1 FROM public.rounds r WHERE r.id = round_id AND public.alias_is_room_member(r.room_id, public.alias_current_telegram_id())))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_scores_select ON public.scores';
-  EXECUTE 'CREATE POLICY alias_runtime_scores_select ON public.scores FOR SELECT TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_scores_insert ON public.scores';
-  EXECUTE 'CREATE POLICY alias_runtime_scores_insert ON public.scores FOR INSERT TO fd_runtime WITH CHECK (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_scores_update ON public.scores';
-  EXECUTE 'CREATE POLICY alias_runtime_scores_update ON public.scores FOR UPDATE TO fd_runtime USING (public.alias_is_room_member(room_id, public.alias_current_telegram_id())) WITH CHECK (public.alias_is_room_member(room_id, public.alias_current_telegram_id()))';
-
-  EXECUTE 'DROP POLICY IF EXISTS alias_runtime_cards_select ON public.cards';
-  EXECUTE 'CREATE POLICY alias_runtime_cards_select ON public.cards FOR SELECT TO fd_runtime USING (active = true)';
-
-  IF to_regclass('public.card_current_club') IS NOT NULL THEN
-    EXECUTE 'GRANT SELECT ON public.card_current_club TO fd_runtime';
-    EXECUTE 'ALTER TABLE public.card_current_club ENABLE ROW LEVEL SECURITY';
-    EXECUTE 'DROP POLICY IF EXISTS alias_runtime_card_current_club_select ON public.card_current_club';
-    EXECUTE 'CREATE POLICY alias_runtime_card_current_club_select ON public.card_current_club FOR SELECT TO fd_runtime USING (true)';
-  END IF;
-
-  IF to_regprocedure('public.deck_sanitize_filter(jsonb, text)') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.deck_sanitize_filter(jsonb, text) TO fd_runtime';
-  END IF;
-  IF to_regprocedure('public.tg_is_pro(text)') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.tg_is_pro(text) TO fd_runtime';
-  END IF;
-  IF to_regprocedure('public.pro_only_tags()') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.pro_only_tags() TO fd_runtime';
-  END IF;
-  IF to_regprocedure('public.collection_views(bigint, jsonb, text)') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.collection_views(bigint, jsonb, text) TO fd_runtime';
-  END IF;
-  IF to_regprocedure('public.tg_validate_init_data(text)') IS NOT NULL THEN
-    EXECUTE 'GRANT EXECUTE ON FUNCTION public.tg_validate_init_data(text) TO fd_runtime';
-  END IF;
-END;
-$alias_runtime$;
- THEN
+      IF v_code !~ '^[A-Z0-9]{6}$' THEN
         RAISE EXCEPTION 'INVALID_ROOM_CODE' USING ERRCODE = '22023';
       END IF;
 
@@ -415,7 +268,6 @@ $alias_runtime$;
     END
     $body$
   $function$;
-
   EXECUTE $function$
     CREATE OR REPLACE FUNCTION public.alias_leave_room(p_room_id uuid)
     RETURNS boolean
@@ -603,17 +455,38 @@ $alias_runtime$;
       )
     $body$
   $function$;
-
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_current_telegram_id() FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_member(uuid) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_lock_room_plan(uuid) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_member(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
   EXECUTE 'REVOKE ALL ON FUNCTION public.alias_is_room_host(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_create_room(text, jsonb) FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_join_room(text) FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_leave_room(uuid) FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_assign_room_team(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.alias_set_room_deck_filter(uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role';
+  IF to_regprocedure('public.create_1v1_room(bigint, jsonb)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.create_1v1_room(bigint, jsonb) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+  IF to_regprocedure('public.create_team_room(bigint, jsonb)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.create_team_room(bigint, jsonb) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+  IF to_regprocedure('public.join_1v1_room(uuid, bigint)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.join_1v1_room(uuid, bigint) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
+  IF to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) FROM PUBLIC, anon, authenticated, service_role';
+  END IF;
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_member(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_plan(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_member(uuid, bigint) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_is_room_host(uuid, bigint) TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_create_room(text, jsonb) TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_join_room(text) TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_leave_room(uuid) TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_assign_room_team(uuid, uuid) TO fd_runtime';
+  EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_set_room_deck_filter(uuid, jsonb) TO fd_runtime';
 
   EXECUTE 'GRANT USAGE ON SCHEMA public TO fd_runtime';
   EXECUTE 'GRANT SELECT ON public.rooms, public.teams, public.room_players, public.rounds, public.round_cards, public.scores, public.cards TO fd_runtime';
@@ -633,6 +506,23 @@ $alias_runtime$;
   EXECUTE 'ALTER TABLE public.scores ENABLE ROW LEVEL SECURITY';
   EXECUTE 'ALTER TABLE public.cards ENABLE ROW LEVEL SECURITY';
 
+  -- Public clients may read lobby state and subscribe to realtime, but every
+  -- lobby mutation now enters through an authenticated Rust route.
+  EXECUTE 'DROP POLICY IF EXISTS rooms_public_insert ON public.rooms';
+  EXECUTE 'DROP POLICY IF EXISTS rooms_public_update ON public.rooms';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.rooms FROM anon, authenticated';
+
+  EXECUTE 'DROP POLICY IF EXISTS teams_public_insert ON public.teams';
+  EXECUTE 'DROP POLICY IF EXISTS teams_public_delete ON public.teams';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.teams FROM anon, authenticated';
+
+  EXECUTE 'DROP POLICY IF EXISTS room_players_public_insert ON public.room_players';
+  EXECUTE 'DROP POLICY IF EXISTS room_players_public_update ON public.room_players';
+  EXECUTE 'DROP POLICY IF EXISTS room_players_public_delete ON public.room_players';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.room_players FROM anon, authenticated';
+
+  -- Retire parameterized legacy RPCs that trusted a player ID supplied by
+  -- the browser. The service-role remains revoked; postgres owns them.
   EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rooms_select ON public.rooms';
   EXECUTE 'CREATE POLICY alias_runtime_rooms_select ON public.rooms FOR SELECT TO fd_runtime USING (host_id = public.alias_current_telegram_id() OR public.alias_is_room_member(id, public.alias_current_telegram_id()))';
   EXECUTE 'DROP POLICY IF EXISTS alias_runtime_rooms_update ON public.rooms';
