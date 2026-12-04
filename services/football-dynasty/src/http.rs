@@ -7,7 +7,7 @@ use axum::{
 use serde_json::json;
 use tower_http::cors::CorsLayer;
 
-use crate::{alias, api, auth, simulation, state::AppState};
+use crate::{alias, api, auth, live_scores, simulation, state::AppState};
 
 pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
     let protected =
@@ -26,12 +26,14 @@ pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
             HeaderName::from_static("content-type"),
             HeaderName::from_static("x-tg-init-data"),
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("authorization"),
         ]);
 
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .merge(protected)
+        .merge(live_scores::routes())
         .with_state(state)
         .layer(cors)
 }
