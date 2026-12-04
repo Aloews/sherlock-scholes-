@@ -130,6 +130,7 @@ jobs:
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/pause_round_on_voice_drop.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112143000_fix_alias_pause_resume_column_ambiguity.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0019_alias_runtime_role_rls.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_runtime_role.test.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle.test.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.end_round(UUID)"
           DATABASE_URL="$ALIAS_DATABASE_URL" cargo test --test alias_round_plan_api -- --ignored
