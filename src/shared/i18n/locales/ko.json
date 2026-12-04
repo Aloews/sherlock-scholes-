@@ -1087,7 +1087,7 @@
     "title": "순위표",
     "loading": "불러오는 중…",
     "failed": "순위표를 불러오지 못했습니다",
-    "empty": "이번 시즌 경기가 아직 없습니다",
+    "empty": "현재 확인된 순위표가 없습니다",
     "col_club": "클럽",
     "col_played": "경기",
     "col_w": "승",
@@ -1097,8 +1097,8 @@
     "col_diff": "득실차",
     "col_points": "승점",
     "col_form": "최근",
-    "since": "{{date}}부터의 시즌",
-    "source_note": "수집된 경기로 계산 — 「경기」 열을 보세요"
+    "since": "업데이트: {{date}}",
+    "source_note": "순위표 출처: ESPN"
   },
   "transfers": {
     "title": "이적",
