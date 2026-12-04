@@ -353,24 +353,6 @@ export async function markCard(cardId: string, status: 'correct' | 'skipped'): P
 export type EndRoundOutcome = 'next_round' | 'game_end' | 'already_ended';
 
 /**
- * Close a round: claim it, write its score, and either point at the next round
- * or finish the game — all inside ONE server transaction.
- *
- * The transaction is the whole point. This used to be four client calls in a
- * row, and the FIRST of them (rounds → 'completed') is what wakes every other
- * client through realtime. Those clients then fetched the scores — arriving in
- * the window before the third call had written them. For round 1 the answer
- * was always 0:0, reproducibly, and a player reported exactly that after
- * scoring 63. Postgres emits the realtime event at COMMIT, so with the whole
- * sequence in end_round() the score row is already there when the event lands.
- *
- * Reordering the client calls was not an option: that first write is also the
- * atomic claim that stops the explainer and the useGame watchdog from scoring
- * the same round twice. See supabase/migrations/end_round_rpc.sql.
- */
-export type EndRoundOutcome = 'next_round' | 'game_end' | 'already_ended';
-
-/**
  * End the round through the authenticated Rust API. Scoring and the state
  * transition are committed together; the client only owns the summary delay.
  */
