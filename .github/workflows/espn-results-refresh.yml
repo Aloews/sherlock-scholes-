@@ -55,6 +55,7 @@ jobs:
 
   collect:
     needs: [validate]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -115,6 +116,7 @@ jobs:
     env:
       VALIDATE_RESULT: ${{ needs.validate.result }}
       COLLECT_RESULT: ${{ needs.collect.result }}
+      COLLECT_EXPECTED: ${{ github.event_name != 'pull_request' }}
     steps:
       - name: Verify ESPN refresh completed
         run: |
@@ -123,6 +125,12 @@ jobs:
           [ "$VALIDATE_RESULT" = "success" ] || {
             echo "::error::ESPN validation: $VALIDATE_RESULT"; exit 1;
           }
-          [ "$COLLECT_RESULT" = "success" ] || {
-            echo "::error::ESPN result refresh: $COLLECT_RESULT"; exit 1;
-          }
+          if [ "$COLLECT_EXPECTED" = "true" ]; then
+            [ "$COLLECT_RESULT" = "success" ] || {
+              echo "::error::ESPN result refresh: $COLLECT_RESULT"; exit 1;
+            }
+          else
+            [ "$COLLECT_RESULT" = "skipped" ] || {
+              echo "::error::production collector should be skipped on pull requests, got $COLLECT_RESULT"; exit 1;
+            }
+          fi
