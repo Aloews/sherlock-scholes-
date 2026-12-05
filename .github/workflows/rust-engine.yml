@@ -76,6 +76,8 @@ jobs:
         run: cmp migrations/0019_alias_runtime_role_rls.sql ../../supabase/migrations/20261204220000_alias_runtime_role_rls.sql
       - name: Verify national fixtures Rust migration parity
         run: cmp migrations/0020_national_fixtures_rust_api.sql ../../supabase/migrations/20261205210000_national_fixtures_rust_api.sql
+      - name: Verify Alias invite migration parity
+        run: cmp migrations/0021_alias_invites_rust_api.sql ../../supabase/migrations/20261205220000_alias_invites_rust_api.sql
       - name: Verify service and Supabase migration parity
         run: cmp migrations/0011_match_rosters_events.sql ../../supabase/migrations/20261119160000_football_dynasty_match_engine.sql
       - name: Verify Vault-backed live-score invoker authorization
@@ -156,6 +158,7 @@ jobs:
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/pause_round_on_voice_drop.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112143000_fix_alias_pause_resume_column_ambiguity.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0019_alias_runtime_role_rls.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0021_alias_invites_rust_api.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_runtime_role.test.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle.test.sql
           psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.end_round(UUID)"
