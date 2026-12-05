@@ -1715,3 +1715,141 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     assert_eq!(persisted.0, "correct");
     assert!(persisted.1.is_some());
 }
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn room_invites_use_the_authenticated_rust_runtime_and_keep_the_existing_contract() {
+    let room_id = Uuid::new_v4();
+    let (host_app, db) = database_app(7);
+    sqlx::query(
+        "INSERT INTO public.rooms (id, code, host_id, status)
+         VALUES ($1, 'AB12CD', 7, 'waiting')",
+    )
+    .bind(room_id)
+    .execute(&db)
+    .await
+    .expect("waiting room");
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("host membership");
+
+    let invite_uri = format!("/api/v1/alias/rooms/{room_id}/invites");
+    let (missing_status, _) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        None,
+    )
+    .await;
+    assert_eq!(missing_status, StatusCode::UNAUTHORIZED);
+
+    let (status, invited) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(invited, json!(true));
+
+    // Repeating the same action is an upsert, not a second invitation.
+    let (duplicate_status, duplicate) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(duplicate_status, StatusCode::OK);
+    assert_eq!(duplicate, json!(true));
+    let invite_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.room_invites WHERE room_id = $1")
+            .bind(room_id)
+            .fetch_one(&db)
+            .await
+            .expect("count invitation rows");
+    assert_eq!(invite_count, 1);
+
+    // Self-invites and senders who are not room members are rejected without
+    // inserting a row, preserving the legacy RPC's false result.
+    let (_, self_invite) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":7}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(self_invite, json!(false));
+    let (outsider_app, _) = database_app(9);
+    let (_, outsider_invite) = call_at(
+        outsider_app,
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-nonmember-data"),
+    )
+    .await;
+    assert_eq!(outsider_invite, json!(false));
+
+    let (pending_app, _) = database_app(8);
+    let (pending_status, pending) = call_at(
+        pending_app.clone(),
+        "/api/v1/alias/invites/pending",
+        json!({}),
+        Some("valid-test-other-data"),
+    )
+    .await;
+    assert_eq!(pending_status, StatusCode::OK, "{pending}");
+    assert_eq!(pending.as_array().map(Vec::len), Some(1));
+    assert_eq!(pending[0]["room_id"], json!(room_id.to_string()));
+    assert_eq!(pending[0]["code"], json!("AB12CD"));
+    assert_eq!(pending[0]["from_id"], json!(7));
+    assert_eq!(pending[0]["first_name"], json!("Alias Host"));
+    assert_eq!(pending[0]["players"], json!(1));
+
+    let club_uri = format!("/api/v1/alias/rooms/{room_id}/club-fans");
+    let (club_status, club_fans) = call_at(
+        host_app.clone(),
+        &club_uri,
+        json!({"limit":20}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(club_status, StatusCode::OK);
+    assert_eq!(club_fans, json!([]));
+
+    let decline_uri = format!("/api/v1/alias/rooms/{room_id}/invites/decline");
+    let (decline_status, declined) = call_at(
+        pending_app,
+        &decline_uri,
+        json!({}),
+        Some("valid-test-other-data"),
+    )
+    .await;
+    assert_eq!(decline_status, StatusCode::OK);
+    assert_eq!(declined, json!(true));
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.room_invites WHERE room_id = $1")
+            .bind(room_id)
+            .fetch_one(&db)
+            .await
+            .expect("count declined invitations");
+    assert_eq!(remaining, 0);
+
+    // Invitations into a room that has started are no longer valid.
+    sqlx::query("UPDATE public.rooms SET status = 'playing' WHERE id = $1")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("start room");
+    let (_, after_start) = call_at(
+        host_app,
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(after_start, json!(false));
+}
