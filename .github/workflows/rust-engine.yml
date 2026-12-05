@@ -105,8 +105,8 @@ jobs:
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE football_dynasty_test;"
       - name: Check Sports.ru Rust formatting
         run: rustfmt --edition 2024 --check src/collectors/sports_ru.rs src/collectors/sports_ru_stats.rs src/bin/sports_ru_stats.rs
-      - name: Check new Alias Rust module formatting
-        run: rustfmt --edition 2024 --check src/alias.rs
+      - name: Check new Rust API and worker formatting
+        run: rustfmt --edition 2024 --check src/alias.rs src/bin/paper_bankroll.rs
       - name: Run Clippy with warnings denied
         run: cargo clippy --all-targets -- -D warnings
       - name: Compile and test shared Rust API
