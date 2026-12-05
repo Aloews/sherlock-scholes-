@@ -14,10 +14,7 @@ fn normalize_rpc_response(value: Value) -> Value {
 }
 
 fn rpc_endpoint(base_url: &str, function: &str) -> String {
-    format!(
-        "{}/rest/v1/rpc/{function}",
-        base_url.trim_end_matches('/')
-    )
+    format!("{}/rest/v1/rpc/{function}", base_url.trim_end_matches('/'))
 }
 
 async fn call_rpc(
@@ -46,8 +43,7 @@ async fn call_rpc(
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
-    let base_url = env::var("SUPABASE_URL")
-        .map_err(|_| "SUPABASE_URL is required")?;
+    let base_url = env::var("SUPABASE_URL").map_err(|_| "SUPABASE_URL is required")?;
     let key = env::var("SUPABASE_SERVICE_KEY")
         .or_else(|_| env::var("SUPABASE_KEY"))
         .map_err(|_| "SUPABASE_SERVICE_KEY or SUPABASE_KEY is required")?;
@@ -59,20 +55,8 @@ async fn main() -> Result<(), BoxError> {
 
     // Keep the production Python contract exactly: settle positions first,
     // then train the policy from the resulting settlement ledger.
-    let settlement = call_rpc(
-        &client,
-        &base_url,
-        &key,
-        "settle_llm_paper_bankroll",
-    )
-    .await?;
-    let policy = call_rpc(
-        &client,
-        &base_url,
-        &key,
-        "train_llm_paper_policy",
-    )
-    .await?;
+    let settlement = call_rpc(&client, &base_url, &key, "settle_llm_paper_bankroll").await?;
+    let policy = call_rpc(&client, &base_url, &key, "train_llm_paper_policy").await?;
 
     println!(
         "{}",
@@ -104,7 +88,10 @@ mod tests {
 
     #[test]
     fn preserves_non_array_rpc_responses() {
-        assert_eq!(normalize_rpc_response(json!({"ok": true})), json!({"ok": true}));
+        assert_eq!(
+            normalize_rpc_response(json!({"ok": true})),
+            json!({"ok": true})
+        );
         assert_eq!(normalize_rpc_response(json!(true)), json!(true));
     }
 
