@@ -50,6 +50,16 @@ The daily ESPN refresh workflow keeps its existing schedule and now invokes the 
 - The new service migration `0020_national_fixtures_rust_api.sql` changes only the destination inside the existing `fetch_national_fixtures(text)` cron dispatcher. The existing `fetch-national-fixtures` and `fetch-national-scores` schedules are not recreated or retimed.
 - Production remains on the existing Edge target until the Rust deployment is promoted and a dry-run reconciliation verifies event IDs, row counts, source provenance and score monotonicity.
 
+### Player honours — Rust scheduled collector (PR implementation)
+
+Entry point: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin player_honours -- --limit 800 --apply`.
+
+- The Rust worker reads active player/women cards ordered by fame, fetches the same Russian Wikipedia API wikitext source, and preserves the 1.1-second request pacing plus transient-error backoff.
+- Parsing preserves honours-section boundaries, personal/team classification, player/manager roles, count extraction, duplicate-section de-duplication, and additive aggregation across distinct clubs.
+- Structured `facts.honours` and legacy `facts.titles` are merged without dropping existing entries or external source provenance. Empty/missing source pages never clear existing data.
+- The workflow retains `20 5 * * *` (05:20 UTC), the initial fame-ordered 800-card window, and the rolling 800-card catalogue window. Both scheduled writes now invoke the Rust binary in this branch; PR validation retains the Python parser as the regression oracle and also runs Rust formatting and collector tests.
+- The worker is dry-run by default; writes require both `--apply` and `APPLY=1`. Production cron promotion is still gated on exact-head CI and a controlled source/data reconciliation; no production writes are claimed from this PR.
+
 ## Remaining production Python jobs
 
 The following scheduled jobs still need individual vertical-slice ports. Their source providers, request budgets, schema/RPC contracts, and schedule must be captured before changing execution:
