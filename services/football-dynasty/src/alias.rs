@@ -42,10 +42,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/alias/room-players/{room_player_id}/team",
             post(alias_assign_room_team),
         )
-        .route(
-            "/api/v1/alias/invites/pending",
-            post(alias_pending_invites),
-        )
+        .route("/api/v1/alias/invites/pending", post(alias_pending_invites))
         .route(
             "/api/v1/alias/rooms/{room_id}/invites",
             post(alias_invite_room_player),
@@ -1314,9 +1311,7 @@ async fn alias_invite_room_player(
     let init_data = raw_alias_init_data(&headers)?;
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let invited = sqlx::query_scalar::<_, bool>(
-        "SELECT public.invite_to_room($1, $2, $3)",
-    )
+    let invited = sqlx::query_scalar::<_, bool>("SELECT public.invite_to_room($1, $2, $3)")
     .bind(init_data)
     .bind(room_id)
     .bind(request.to_id)
@@ -1335,9 +1330,7 @@ async fn alias_decline_room_invite(
     let init_data = raw_alias_init_data(&headers)?;
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let declined = sqlx::query_scalar::<_, bool>(
-        "SELECT public.decline_room_invite($1, $2)",
-    )
+    let declined = sqlx::query_scalar::<_, bool>("SELECT public.decline_room_invite($1, $2)")
     .bind(init_data)
     .bind(room_id)
     .fetch_one(&mut *tx)
