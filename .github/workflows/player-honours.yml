@@ -102,7 +102,7 @@ jobs:
 
       - name: Refresh the rolling player-card catalogue window
         if: steps.window.outputs.count > 800
-        run: python docs/cards_honours_build.py --limit 800 --offset "${{ steps.window.outputs.offset }}" --apply
+        run: cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin player_honours -- --limit 800 --offset "${{ steps.window.outputs.offset }}" --apply
 
       - name: Report sync completion
         if: always()
