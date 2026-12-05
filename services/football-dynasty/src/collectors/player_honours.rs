@@ -263,9 +263,7 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
             if !line.trim_start().starts_with('*') {
                 continue;
             }
-            let item = line
-                .trim_start_matches(|character| character == '*' || character == ' ')
-                .trim();
+            let item = line.trim_start_matches(['*', ' ']).trim();
             if item.is_empty() {
                 continue;
             }
@@ -275,15 +273,13 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
                 None => (item.clone(), false),
             };
             let mut count = 1u64;
-            if has_colon {
-                if let Some(captures) = COUNT_RE.captures(&award_text) {
-                    let matched = captures.get(0).unwrap();
-                    count = captures
-                        .get(1)
-                        .and_then(|value| value.as_str().parse().ok())
-                        .unwrap_or(1);
-                    award_text.truncate(matched.start());
-                }
+            if has_colon && let Some(captures) = COUNT_RE.captures(&award_text) {
+                let matched = captures.get(0).unwrap();
+                count = captures
+                    .get(1)
+                    .and_then(|value| value.as_str().parse().ok())
+                    .unwrap_or(1);
+                award_text.truncate(matched.start());
             }
             let title = strip_markup(&award_text);
             if title.chars().count() < 3
@@ -690,7 +686,7 @@ async fn fetch_wikitext(client: &Client, title: &str) -> Result<Option<String>, 
                 .get("retry-after")
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<f64>().ok())
-                .map(|seconds| Duration::from_millis((seconds.max(1.0).min(60.0) * 1000.0) as u64))
+                .map(|seconds| Duration::from_millis((seconds.clamp(1.0, 60.0) * 1000.0) as u64))
                 .unwrap_or_else(|| Duration::from_secs(2u64.pow((attempt + 1) as u32).min(30)));
             sleep(delay).await;
             continue;
