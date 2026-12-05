@@ -1129,7 +1129,7 @@ mod tests {
         let honours = parse_honours(source);
         assert!(has(
             &honours,
-            "Обладательница «Золотого мяча»",
+            "Обладатель «Золотого мяча»",
             1,
             "personal",
             None
