@@ -45,6 +45,7 @@ jobs:
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}   # service_role — репо-секрет
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-python@v5
         with:
@@ -64,6 +65,9 @@ jobs:
           python3 tests/test_forecast_pipeline.py
           python3 tests/test_calibration.py
 
+      - name: Test Rust virtual-bankroll worker
+        run: cargo test --manifest-path services/football-dynasty/Cargo.toml --bin paper_bankroll
+
       # Grade outcomes, calibrate, then pick new forecasts.
       - name: Grade, calibrate, settle virtual bankroll, pick
         run: |
@@ -72,7 +76,7 @@ jobs:
           fi
           python football_scraper/forecast_pipeline.py grade
           python football_scraper/forecast_pipeline.py calibrate
-          python football_scraper/paper_bankroll.py
+          cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin paper_bankroll
           python football_scraper/forecast_pipeline.py pick
 
       # Переобучение дуэли — по понедельникам, отдельным шагом и с
