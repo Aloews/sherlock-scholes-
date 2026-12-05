@@ -47,7 +47,6 @@ fn default_mode() -> String {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct CollectRequest {
     #[serde(default = "default_mode")]
     mode: String,
@@ -375,28 +374,18 @@ async fn collect_national_fixtures(
         }
     }
 
+    // Match the former Edge contract: an empty, malformed or unknown
+    // request body means the full calendar scan; only exact "scores" selects
+    // the bounded live-window scan.
     let request = if body.is_empty() {
         CollectRequest::default()
     } else {
-        match serde_json::from_slice::<CollectRequest>(&body) {
-            Ok(request) => request,
-            Err(_) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"error":"invalid_request"})),
-                );
-            }
-        }
+        serde_json::from_slice::<CollectRequest>(&body).unwrap_or_default()
     };
-    if request.mode != "calendar" && request.mode != "scores" {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error":"invalid_mode"})),
-        );
-    }
+    let mode = if request.mode == "scores" { "scores" } else { "calendar" };
 
     let started = Instant::now();
-    let leagues = match load_leagues(&state, &request.mode).await {
+    let leagues = match load_leagues(&state, mode).await {
         Ok(leagues) => leagues,
         Err(()) => {
             return (
@@ -410,11 +399,11 @@ async fn collect_national_fixtures(
         return (
             StatusCode::OK,
             Json(json!({
-                "mode": request.mode,
+                "mode": mode,
                 "leagues": 0,
                 "asked": 0,
                 "fetched": 0,
-                "note": if request.mode == "scores" {
+                "note": if mode == "scores" {
                     "матчей сборных в окне нет"
                 } else {
                     "реестр пуст"
@@ -424,7 +413,7 @@ async fn collect_national_fixtures(
     }
 
     let now = Utc::now();
-    let months = if request.mode == "scores" {
+    let months = if mode == "scores" {
         score_months(now)
     } else {
         calendar_months(now)
@@ -463,9 +452,6 @@ async fn collect_national_fixtures(
                         *per_league.entry(league.sport_key.clone()).or_default() += 1;
                         rows.insert(row.event_id.clone(), row);
                     }
-                }
-                Err("timeout" | "request_failed") => {
-                    failures.push(format!("{}/{}:request_failed", league.espn_slug, month));
                 }
                 Err("off_season" | "client_error") => {
                     asked += 1;
@@ -521,10 +507,10 @@ async fn collect_national_fixtures(
             "fetched": rows.len(),
             "inserted": applied.inserted,
             "updated": applied.updated,
-            "per_league": per_league,
+            "perLeague": per_league,
             "failures": failures,
             "ran_out": ran_out,
-            "seconds": started.elapsed().as_secs()
+            "seconds": started.elapsed().as_secs_f64().round() as u64
         })),
     )
 }
