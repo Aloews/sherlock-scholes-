@@ -473,7 +473,7 @@ async fn collect_national_fixtures(
         return (
             StatusCode::OK,
             Json(json!({
-                "mode": request.mode,
+                "mode": mode,
                 "leagues": leagues.len(),
                 "asked": asked,
                 "fetched": 0,
@@ -491,7 +491,7 @@ async fn collect_national_fixtures(
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(json!({
                     "error":"write_failed",
-                    "mode":request.mode,
+                    "mode":mode,
                     "failures":failures
                 })),
             );
@@ -501,7 +501,7 @@ async fn collect_national_fixtures(
     (
         StatusCode::OK,
         Json(json!({
-            "mode": request.mode,
+            "mode": mode,
             "leagues": leagues.len(),
             "asked": asked,
             "fetched": rows.len(),
