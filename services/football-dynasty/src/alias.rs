@@ -948,12 +948,14 @@ async fn alias_end_round(
                   ELSE statement_timestamp() >=
                     r.started_at
                     + make_interval(secs => r.time_seconds::double precision)
-                    + GREATEST(r.paused_ms, 0)::double precision * interval '1 millisecond'
+                    + LEAST(GREATEST(r.paused_ms, 0), $2)::double precision
+                      * interval '1 millisecond'
                     + CASE
                         WHEN r.paused_at IS NULL THEN interval '0 seconds'
                         ELSE LEAST(
                           GREATEST(statement_timestamp() - r.paused_at, interval '0 seconds'),
-                          GREATEST($2 - r.paused_ms, 0)::double precision * interval '1 millisecond'
+                          GREATEST($2 - LEAST(GREATEST(r.paused_ms, 0), $2), 0)::double precision
+                            * interval '1 millisecond'
                         )
                       END
                     + ($3::double precision * interval '1 millisecond')
