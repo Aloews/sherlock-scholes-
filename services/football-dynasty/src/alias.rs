@@ -42,19 +42,6 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/alias/room-players/{room_player_id}/team",
             post(alias_assign_room_team),
         )
-        .route("/api/v1/alias/invites/pending", post(alias_pending_invites))
-        .route(
-            "/api/v1/alias/rooms/{room_id}/invites",
-            post(alias_invite_room_player),
-        )
-        .route(
-            "/api/v1/alias/rooms/{room_id}/invites/decline",
-            post(alias_decline_room_invite),
-        )
-        .route(
-            "/api/v1/alias/rooms/{room_id}/club-fans",
-            post(alias_club_fans_to_invite),
-        )
         .route(
             "/api/v1/alias/round-plan",
             post(alias_round_plan).layer(DefaultBodyLimit::max(64 * 1024)),
@@ -924,7 +911,6 @@ struct AliasRoundPauseState {
 
 #[derive(Debug, FromRow)]
 struct AliasRoundPauseContext {
-    room_id: Uuid,
     explainer_id: Option<i64>,
     round_status: String,
     paused_at: Option<DateTime<Utc>>,
@@ -933,8 +919,6 @@ struct AliasRoundPauseContext {
     current_round_id: Option<Uuid>,
 }
 
-const ALIAS_NON_EXPLAINER_END_GRACE_MS: i64 = 4_000;
-
 async fn alias_end_round(
     State(state): State<AppState>,
     Extension(identity): Extension<Identity>,
@@ -942,48 +926,18 @@ async fn alias_end_round(
 ) -> Result<Json<AliasRoundEndResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let max_pause_ms = i32::try_from(sherlock_core::MAX_ROUND_PAUSE_MS).unwrap_or(i32::MAX);
-    let (
-        room_id,
-        round_status,
-        room_status,
-        current_round_id,
-        explainer_id,
-        fallback_deadline_elapsed,
-    ) = sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>, Option<i64>, bool)>(
-        "SELECT r.room_id,
-                r.status,
-                ro.status,
-                ro.current_round_id,
-                r.explainer_id,
-                CASE
-                  WHEN r.started_at IS NULL THEN false
-                  ELSE statement_timestamp() >=
-                    r.started_at
-                    + make_interval(secs => r.time_seconds::double precision)
-                    + LEAST(GREATEST(r.paused_ms, 0), $2)::double precision
-                      * interval '1 millisecond'
-                    + CASE
-                        WHEN r.paused_at IS NULL THEN interval '0 seconds'
-                        ELSE LEAST(
-                          GREATEST(statement_timestamp() - r.paused_at, interval '0 seconds'),
-                          GREATEST($2 - LEAST(GREATEST(r.paused_ms, 0), $2), 0)::double precision
-                            * interval '1 millisecond'
-                        )
-                      END
-                    + ($3::double precision * interval '1 millisecond')
-                END AS fallback_deadline_elapsed
-           FROM public.rounds AS r
-           JOIN public.rooms AS ro ON ro.id = r.room_id
-          WHERE r.id = $1
-          FOR UPDATE OF ro, r",
-    )
-    .bind(round_id)
-    .bind(max_pause_ms)
-    .bind(ALIAS_NON_EXPLAINER_END_GRACE_MS)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(ApiError::not_found)?;
+    let (room_id, round_status, room_status, current_round_id) =
+        sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>)>(
+            "SELECT r.room_id, r.status, ro.status, ro.current_round_id
+               FROM public.rounds AS r
+               JOIN public.rooms AS ro ON ro.id = r.room_id
+              WHERE r.id = $1
+              FOR UPDATE OF ro, r",
+        )
+        .bind(round_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
 
     let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
         .bind(room_id)
@@ -1005,16 +959,6 @@ async fn alias_end_round(
     }
     if round_status != "active" || room_status != "playing" || current_round_id != Some(round_id) {
         return Err(ApiError::conflict("alias_round_not_current"));
-    }
-    // The explainer may finish the round early (for example after all cards
-    // are decided). Other room members are only the recovery runner: they may
-    // claim the round after its server-calculated deadline and the same
-    // four-second minimum grace used by the browser watchdog.
-    if explainer_id != Some(identity.telegram_id) && !fallback_deadline_elapsed {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "only_explainer_may_end_before_deadline",
-        ));
     }
 
     let claimed = sqlx::query_as::<_, AliasRoundClaim>(
@@ -1100,8 +1044,7 @@ async fn alias_pause_round(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
 
     let round = sqlx::query_as::<_, AliasRoundPauseContext>(
-        "SELECT r.room_id,
-                r.explainer_id,
+        "SELECT r.explainer_id,
                 r.status AS round_status,
                 r.paused_at,
                 r.paused_ms,
@@ -1117,13 +1060,6 @@ async fn alias_pause_round(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
-        .bind(round.room_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !member_locked {
-        return Err(ApiError::not_found());
-    }
     if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1171,8 +1107,7 @@ async fn alias_resume_round(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
 
     let round = sqlx::query_as::<_, AliasRoundPauseContext>(
-        "SELECT r.room_id,
-                r.explainer_id,
+        "SELECT r.explainer_id,
                 r.status AS round_status,
                 r.paused_at,
                 r.paused_ms,
@@ -1188,13 +1123,6 @@ async fn alias_resume_round(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
-    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
-        .bind(round.room_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !member_locked {
-        return Err(ApiError::not_found());
-    }
     if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1234,131 +1162,4 @@ async fn alias_resume_round(
     });
     tx.commit().await?;
     Ok(Json(current))
-}
-
-fn raw_alias_init_data(headers: &HeaderMap) -> Result<&str, ApiError> {
-    headers
-        .get("x-tg-init-data")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty() && value.len() <= 8192)
-        .ok_or_else(ApiError::unauthorized)
-}
-
-#[derive(Debug, Serialize, FromRow)]
-struct AliasPendingInvite {
-    room_id: Uuid,
-    code: String,
-    from_id: i64,
-    first_name: String,
-    last_name: Option<String>,
-    avatar_url: Option<String>,
-    players: i32,
-    created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AliasInviteRoomRequest {
-    to_id: i64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AliasClubFansRequest {
-    #[serde(default)]
-    limit: Option<i32>,
-}
-
-#[derive(Debug, Serialize, FromRow)]
-struct AliasClubFan {
-    club_key: String,
-    club: String,
-    player_id: i64,
-    first_name: String,
-    last_name: Option<String>,
-    avatar_url: Option<String>,
-}
-
-async fn alias_pending_invites(
-    State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<AliasPendingInvite>>, ApiError> {
-    let init_data = raw_alias_init_data(&headers)?;
-    let mut tx = state.db.begin().await?;
-    set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let invites = sqlx::query_as::<_, AliasPendingInvite>(
-        "SELECT room_id, code, from_id, first_name, last_name, avatar_url, players, created_at
-           FROM public.pending_room_invites($1)",
-    )
-    .bind(init_data)
-    .fetch_all(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Json(invites))
-}
-
-async fn alias_invite_room_player(
-    State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
-    headers: HeaderMap,
-    Path(room_id): Path<Uuid>,
-    Json(request): Json<AliasInviteRoomRequest>,
-) -> Result<Json<bool>, ApiError> {
-    if request.to_id <= 0 {
-        return Err(ApiError::bad_request("invalid_invitee"));
-    }
-    let init_data = raw_alias_init_data(&headers)?;
-    let mut tx = state.db.begin().await?;
-    set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let invited = sqlx::query_scalar::<_, bool>("SELECT public.invite_to_room($1, $2, $3)")
-        .bind(init_data)
-        .bind(room_id)
-        .bind(request.to_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(Json(invited))
-}
-
-async fn alias_decline_room_invite(
-    State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
-    headers: HeaderMap,
-    Path(room_id): Path<Uuid>,
-) -> Result<Json<bool>, ApiError> {
-    let init_data = raw_alias_init_data(&headers)?;
-    let mut tx = state.db.begin().await?;
-    set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let declined = sqlx::query_scalar::<_, bool>("SELECT public.decline_room_invite($1, $2)")
-        .bind(init_data)
-        .bind(room_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(Json(declined))
-}
-
-async fn alias_club_fans_to_invite(
-    State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
-    headers: HeaderMap,
-    Path(room_id): Path<Uuid>,
-    Json(request): Json<AliasClubFansRequest>,
-) -> Result<Json<Vec<AliasClubFan>>, ApiError> {
-    let init_data = raw_alias_init_data(&headers)?;
-    let limit = request.limit.unwrap_or(20).clamp(1, 50);
-    let mut tx = state.db.begin().await?;
-    set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let fans = sqlx::query_as::<_, AliasClubFan>(
-        "SELECT club_key, club, player_id, first_name, last_name, avatar_url
-           FROM public.club_fans_to_invite($1, $2, $3)",
-    )
-    .bind(init_data)
-    .bind(room_id)
-    .bind(limit)
-    .fetch_all(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(Json(fans))
 }

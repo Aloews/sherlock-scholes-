@@ -1,10 +1,20 @@
-// Alias room invitations over the authenticated shared Rust API.
-// The Rust middleware verifies Telegram initData; the SQL transaction then
-// preserves the existing SECURITY DEFINER RPC contract under fd_runtime.
+// Inviting a friend into a room, and finding out who invited you.
+//
+// Every call carries the raw Telegram initData rather than a player id: an
+// invite names two people, and a client allowed to claim to be either of them
+// could read who is inviting whom, or drop an invitation into a stranger's
+// list. See supabase/migrations/room_invites.sql.
+//
+// ЗАПИСИ возвращают false при отказе, и это не болезнь: вызывающий видит
+// отказ и говорит игроку. А ЧТЕНИЕ возвращает LoadState — пустой список и
+// несостоявшийся запрос не должны выглядеть одинаково даже там, где разница
+// безобидна: разбирается это по типу, а не по памяти читающего.
 
-import { failed, ok, type LoadState } from '@/shared/lib/loadState';
+import { supabase } from '@/shared/lib/supabase';
+import { fromPostgrest, ok, type LoadState } from '@/shared/lib/loadState';
 
-/** An invitation waiting for the viewer. */
+/** An invitation waiting for the viewer. Carries the code so joining reuses
+ *  the ordinary join path — no second way into a room. */
 export interface PendingInvite {
   room_id: string;
   code: string;
@@ -12,11 +22,74 @@ export interface PendingInvite {
   first_name: string;
   last_name: string | null;
   avatar_url: string | null;
+  /** How many are already in there. "Nobody yet" and "four waiting" are
+   *  different invitations, and the player deserves to know which. */
   players: number;
   created_at: string;
 }
 
-/** A fan from one of the viewer's clubs who is currently online. */
+/**
+ * Приглашения, ждущие зрителя.
+ *
+ * Отсутствие подписи — это `ok([])`, а НЕ отказ: вне Telegram приглашений
+ * действительно нет, потому что нет и того, кому их адресовать. Назвать это
+ * ошибкой значило бы показать «не загрузилось» там, где всё в порядке.
+ */
+export async function fetchPendingInvites(
+  initData: string,
+): Promise<LoadState<PendingInvite[]>> {
+  if (!initData) return ok([]);
+  const res = await supabase.rpc('pending_room_invites', { p_init_data: initData });
+  return fromPostgrest<PendingInvite[]>(res, 'pending_room_invites');
+}
+
+/**
+ * Ask somebody to come and play.
+ *
+ * False is a real answer, not only an error: the server refuses when the room
+ * has already started or the invitee is already in it. The caller should say
+ * so rather than showing a tick.
+ */
+export async function inviteToRoom(
+  initData: string,
+  roomId: string,
+  toId: number,
+): Promise<boolean> {
+  if (!initData) return false;
+  const { data, error } = await supabase.rpc('invite_to_room', {
+    p_init_data: initData,
+    p_room_id: roomId,
+    p_to_id: toId,
+  });
+  if (error) {
+    console.error('[invites] invite_to_room failed:', error.code, error.message);
+    return false;
+  }
+  return data === true;
+}
+
+export async function declineInvite(initData: string, roomId: string): Promise<boolean> {
+  if (!initData) return false;
+  const { error } = await supabase.rpc('decline_room_invite', {
+    p_init_data: initData,
+    p_room_id: roomId,
+  });
+  if (error) {
+    console.error('[invites] decline_room_invite failed:', error.code, error.message);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Свои по клубу, кого можно позвать сюда прямо сейчас.
+ *
+ * ⚠️ ЭТО НЕ «ВСЕ БОЛЕЛЬЩИКИ», а участники МОИХ фан-клубов, которые сейчас
+ * онлайн и ещё не в этой комнате. Обоснование каждого из трёх ограничений —
+ * в шапке supabase/migrations/club_fans_invite.sql; коротко: приглашение
+ * незнакомому по совпадению интереса — это спам внутри игры, а приглашение
+ * тому, кто зайдёт завтра, обесценивает все остальные.
+ */
 export interface ClubFan {
   club_key: string;
   club: string;
@@ -26,107 +99,16 @@ export interface ClubFan {
   avatar_url: string | null;
 }
 
-type ApiErrorPayload = { error?: unknown };
-
-async function postInviteApi<T>(
-  path: string,
-  initData: string,
-  body?: unknown,
-): Promise<T> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: {
-      'x-tg-init-data': initData,
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-  const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok) {
-    const error = payload && typeof payload === 'object'
-      ? (payload as ApiErrorPayload).error
-      : null;
-    throw new Error(
-      typeof error === 'string' ? error : `ALIAS_INVITE_HTTP_${response.status}`,
-    );
-  }
-  return payload as T;
-}
-
-function errorCode(error: unknown): string {
-  return error instanceof Error && error.message
-    ? error.message
-    : 'ALIAS_INVITE_REQUEST_FAILED';
-}
-
-/** No Telegram identity means there cannot be a private invite inbox. */
-export async function fetchPendingInvites(
-  initData: string,
-): Promise<LoadState<PendingInvite[]>> {
-  if (!initData) return ok([]);
-  try {
-    const invites = await postInviteApi<PendingInvite[]>(
-      '/api/v1/alias/invites/pending',
-      initData,
-    );
-    if (!Array.isArray(invites)) return failed('INVALID_PENDING_INVITES_RESPONSE');
-    return ok(invites);
-  } catch (error) {
-    console.error('[invites] pending list failed:', error);
-    return failed(errorCode(error));
-  }
-}
-
-/** False is a valid business refusal (not a transport success). */
-export async function inviteToRoom(
-  initData: string,
-  roomId: string,
-  toId: number,
-): Promise<boolean> {
-  if (!initData || !roomId || !Number.isSafeInteger(toId) || toId <= 0) return false;
-  try {
-    return await postInviteApi<boolean>(
-      `/api/v1/alias/rooms/${encodeURIComponent(roomId)}/invites`,
-      initData,
-      { to_id: toId },
-    ) === true;
-  } catch (error) {
-    console.error('[invites] invite failed:', error);
-    return false;
-  }
-}
-
-export async function declineInvite(initData: string, roomId: string): Promise<boolean> {
-  if (!initData || !roomId) return false;
-  try {
-    return await postInviteApi<boolean>(
-      `/api/v1/alias/rooms/${encodeURIComponent(roomId)}/invites/decline`,
-      initData,
-    ) === true;
-  } catch (error) {
-    console.error('[invites] decline failed:', error);
-    return false;
-  }
-}
-
-/** Empty without Telegram or without online members of the viewer's clubs. */
+/** Пусто без подписи — вне Telegram звать некого, и это не отказ. */
 export async function fetchClubFansToInvite(
   initData: string,
   roomId: string,
 ): Promise<LoadState<ClubFan[]>> {
   if (!initData) return ok([]);
-  if (!roomId) return failed('INVALID_ROOM_ID');
-  try {
-    const fans = await postInviteApi<ClubFan[]>(
-      `/api/v1/alias/rooms/${encodeURIComponent(roomId)}/club-fans`,
-      initData,
-      { limit: 20 },
-    );
-    if (!Array.isArray(fans)) return failed('INVALID_CLUB_FANS_RESPONSE');
-    return ok(fans);
-  } catch (error) {
-    console.error('[invites] club fan list failed:', error);
-    return failed(errorCode(error));
-  }
+  const res = await supabase.rpc('club_fans_to_invite', {
+    p_init_data: initData,
+    p_room_id: roomId,
+    p_limit: 20,
+  });
+  return fromPostgrest<ClubFan[]>(res, 'club_fans_to_invite');
 }

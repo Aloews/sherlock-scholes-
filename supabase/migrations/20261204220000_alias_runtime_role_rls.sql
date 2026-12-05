@@ -544,28 +544,6 @@ BEGIN
     EXECUTE 'REVOKE ALL ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) FROM PUBLIC, anon, authenticated';
     EXECUTE 'GRANT EXECUTE ON FUNCTION public.set_room_deck_filter(uuid, jsonb, text) TO service_role';
   END IF;
-
-  -- Retire the remaining browser-callable lifecycle/maintenance SECURITY
-  -- DEFINER RPCs. Rust owns round end/pause/resume; stale-room sweeping and
-  -- post-game accounting remain server/trigger operations only.
-  IF to_regprocedure('public.end_round(uuid)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.end_round(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.pause_round(uuid, text)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.pause_round(uuid, text) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.resume_round(uuid, text)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.resume_round(uuid, text) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.sweep_stale_rooms(integer)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.sweep_stale_rooms(integer) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.award_room_stats(uuid)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.award_room_stats(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
-  IF to_regprocedure('public.record_room_encounters(uuid)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL ON FUNCTION public.record_room_encounters(uuid) FROM PUBLIC, anon, authenticated, service_role';
-  END IF;
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_current_telegram_id() TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_member(uuid) TO fd_runtime';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public.alias_lock_room_plan(uuid) TO fd_runtime';

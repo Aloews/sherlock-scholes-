@@ -1,13 +1,13 @@
 /**
  * Where the round's deadline actually is, once pauses are counted.
  *
- * The browser clock mirrors sherlock-core::RoundClock: accumulated and active
- * pauses share one hard two-minute allowance. If the explainer never
- * reconnects, every client resumes its countdown after the remaining
- * allowance expires; a stale paused_at must never freeze a game forever.
+ * Pure, and shared by both halves that care: the countdown on screen and the
+ * fallback that ends the round when the explainer's device does not. Those two
+ * used to compute the deadline separately from `started_at`, which was fine
+ * while there was one formula. With a pause there are two places to forget it,
+ * and forgetting it in the fallback is the worse one — the round would end
+ * while every screen still showed time left.
  */
-
-export const MAX_ROUND_PAUSE_MS = 120_000;
 
 export interface RoundClock {
   /** When the round's clock started, from the server. */
@@ -20,27 +20,18 @@ export interface RoundClock {
   pausedAt: string | null;
 }
 
-function accumulatedPauseMs(clock: RoundClock): number {
-  return Math.min(MAX_ROUND_PAUSE_MS, Math.max(0, clock.pausedMs));
-}
-
-function activePauseMs(clock: RoundClock, now: number): number {
-  if (!clock.pausedAt) return 0;
-  const allowance = Math.max(0, MAX_ROUND_PAUSE_MS - accumulatedPauseMs(clock));
-  if (allowance === 0) return 0;
-  const pausedAt = new Date(clock.pausedAt).getTime();
-  if (!Number.isFinite(pausedAt)) return 0;
-  return Math.min(allowance, Math.max(0, now - pausedAt));
-}
-
-/** Milliseconds of the round that have actually been played by `now`. */
+/**
+ * Milliseconds of the round that have actually been played by `now`.
+ *
+ * A pause in progress is subtracted as it happens, so the number simply stops
+ * moving — which is what "the timer is on hold" has to mean for every client
+ * at once, not just the one that noticed the drop.
+ */
 export function elapsedMs(clock: RoundClock, now: number): number {
   if (!clock.startedAt) return 0;
-  const startedAt = new Date(clock.startedAt).getTime();
-  if (!Number.isFinite(startedAt)) return 0;
-  const since = now - startedAt;
-  const elapsed = since - accumulatedPauseMs(clock) - activePauseMs(clock, now);
-  return Math.max(0, elapsed);
+  const since = now - new Date(clock.startedAt).getTime();
+  const held = clock.pausedAt ? now - new Date(clock.pausedAt).getTime() : 0;
+  return Math.max(0, since - clock.pausedMs - Math.max(0, held));
 }
 
 /** Whole seconds left, floored at zero. */
@@ -49,23 +40,23 @@ export function remainingSeconds(clock: RoundClock, now: number): number {
   return Math.max(0, clock.seconds - Math.floor(elapsedMs(clock, now) / 1000));
 }
 
-/** The wall-clock moment this round runs out, including only allowed pause time. */
+/**
+ * The wall-clock moment this round runs out, given the pauses so far.
+ *
+ * For a round on hold this keeps moving into the future with every call —
+ * correctly: nobody can say when a paused round ends, and a fallback timer
+ * scheduled against it simply keeps being rescheduled until the clock runs
+ * again.
+ */
 export function deadlineAt(clock: RoundClock, now: number): number {
   if (!clock.startedAt) return now + clock.seconds * 1000;
-  const startedAt = new Date(clock.startedAt).getTime();
-  if (!Number.isFinite(startedAt)) return now + clock.seconds * 1000;
-  return startedAt
+  return new Date(clock.startedAt).getTime()
     + clock.seconds * 1000
-    + accumulatedPauseMs(clock)
-    + activePauseMs(clock, now);
+    + clock.pausedMs
+    + (clock.pausedAt ? Math.max(0, now - new Date(clock.pausedAt).getTime()) : 0);
 }
 
-/** Whether the server-recorded pause is still consuming the shared allowance. */
-export function isPaused(clock: RoundClock, now: number): boolean {
-  if (!clock.pausedAt) return false;
-  const allowance = MAX_ROUND_PAUSE_MS - accumulatedPauseMs(clock);
-  if (allowance <= 0) return false;
-  const pausedAt = new Date(clock.pausedAt).getTime();
-  if (!Number.isFinite(pausedAt)) return false;
-  return Math.max(0, now - pausedAt) < allowance;
+/** Whether the clock is being held right now. */
+export function isPaused(clock: RoundClock): boolean {
+  return clock.pausedAt !== null;
 }

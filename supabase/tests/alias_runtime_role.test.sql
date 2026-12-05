@@ -36,54 +36,6 @@ BEGIN
 END;
 $browser_roles$;
 
--- Legacy SECURITY DEFINER RPCs accepted a caller-supplied Telegram/player ID.
--- They must not remain callable by browser roles after the Rust cutover.
-DO $legacy_alias_rpc$
-DECLARE
-  v_function regprocedure;
-BEGIN
-  FOREACH v_function IN ARRAY ARRAY[
-    to_regprocedure('public.create_1v1_room(bigint, jsonb)'),
-    to_regprocedure('public.create_team_room(bigint, jsonb)'),
-    to_regprocedure('public.join_1v1_room(uuid, bigint)'),
-    to_regprocedure('public.set_room_deck_filter(uuid, jsonb, text)'),
-    to_regprocedure('public.end_round(uuid)'),
-    to_regprocedure('public.pause_round(uuid, text)'),
-    to_regprocedure('public.resume_round(uuid, text)'),
-    to_regprocedure('public.sweep_stale_rooms(integer)'),
-    to_regprocedure('public.award_room_stats(uuid)'),
-    to_regprocedure('public.record_room_encounters(uuid)')
-  ] LOOP
-    IF v_function IS NOT NULL
-       AND (
-         has_function_privilege('anon', v_function, 'EXECUTE')
-         OR has_function_privilege('authenticated', v_function, 'EXECUTE')
-       ) THEN
-      RAISE EXCEPTION 'browser role can execute legacy Alias RPC %', v_function;
-    END IF;
-  END LOOP;
-END;
-$legacy_alias_rpc$;
-
--- The Rust API is the only browser-facing execution path for invitations.
-DO $alias_invite_runtime$
-DECLARE
-  v_function regprocedure;
-BEGIN
-  FOREACH v_function IN ARRAY ARRAY[
-    to_regprocedure('public.invite_to_room(text, uuid, bigint)'),
-    to_regprocedure('public.pending_room_invites(text)'),
-    to_regprocedure('public.decline_room_invite(text, uuid)'),
-    to_regprocedure('public.club_fans_to_invite(text, uuid, integer)')
-  ] LOOP
-    IF v_function IS NOT NULL
-       AND NOT has_function_privilege('fd_runtime', v_function, 'EXECUTE') THEN
-      RAISE EXCEPTION 'fd_runtime cannot execute invitation function %', v_function;
-    END IF;
-  END LOOP;
-END;
-$alias_invite_runtime$;
-
 BEGIN;
 SET LOCAL ROLE fd_app;
 SET LOCAL ROLE fd_runtime;

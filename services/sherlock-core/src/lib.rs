@@ -86,16 +86,12 @@ pub struct RoundClock {
 }
 
 impl RoundClock {
-    fn accumulated_pause_ms(self) -> i128 {
-        i128::from(self.paused_ms.min(MAX_ROUND_PAUSE_MS))
-    }
-
     fn active_pause_ms(self, now_ms: i64) -> i128 {
         let Some(paused_at_ms) = self.paused_at_ms else {
             return 0;
         };
         let spent = (i128::from(now_ms) - i128::from(paused_at_ms)).max(0);
-        let allowance = i128::from(MAX_ROUND_PAUSE_MS) - self.accumulated_pause_ms();
+        let allowance = i128::from(MAX_ROUND_PAUSE_MS.saturating_sub(self.paused_ms));
         spent.min(allowance)
     }
 
@@ -105,7 +101,7 @@ impl RoundClock {
         };
 
         let since = i128::from(now_ms) - i128::from(started_at_ms);
-        let elapsed = (since - self.accumulated_pause_ms() - self.active_pause_ms(now_ms)).max(0);
+        let elapsed = (since - i128::from(self.paused_ms) - self.active_pause_ms(now_ms)).max(0);
         u64::try_from(elapsed).unwrap_or(u64::MAX)
     }
 
@@ -122,7 +118,7 @@ impl RoundClock {
             Some(started_at_ms) => {
                 i128::from(started_at_ms)
                     + i128::from(self.seconds) * 1_000
-                    + self.accumulated_pause_ms()
+                    + i128::from(self.paused_ms)
                     + self.active_pause_ms(now_ms)
             }
         };
@@ -130,7 +126,7 @@ impl RoundClock {
     }
 
     pub fn is_paused(self, now_ms: i64) -> bool {
-        let allowance = i128::from(MAX_ROUND_PAUSE_MS) - self.accumulated_pause_ms();
+        let allowance = i128::from(MAX_ROUND_PAUSE_MS.saturating_sub(self.paused_ms));
         self.paused_at_ms.is_some() && allowance > 0 && self.active_pause_ms(now_ms) < allowance
     }
 }
@@ -546,14 +542,6 @@ mod tests {
         let value = clock(Some(T0), 60, 20_000, Some(T0 + 30_000));
         assert_eq!(value.remaining_seconds(T0 + 30_000), 50);
         assert_eq!(value.remaining_seconds(T0 + 120_000), 50);
-    }
-
-    #[test]
-    fn persisted_pause_values_above_the_cap_are_clamped() {
-        let value = clock(Some(T0), 60, MAX_ROUND_PAUSE_MS + 30_000, Some(T0 + 10_000));
-        assert_eq!(value.remaining_seconds(T0 + 150_000), 30);
-        assert_eq!(value.deadline_at_ms(T0 + 600_000), T0 + 180_000);
-        assert!(!value.is_paused(T0 + 600_000));
     }
 
     #[test]

@@ -134,18 +134,21 @@ export function GameScreen() {
     status: voice.status,
   });
 
+  // Read from the round rather than from useTimer's own answer below: the tick
+  // callback is an argument to that call, so it cannot depend on its result.
+  const clockHeld = currentRound?.paused_at != null;
+
   const { remaining, paused } = useTimer(currentRound, {
     onExpire: useCallback(() => {
       if (isExplainer) handleRoundEnd();
     }, [isExplainer, handleRoundEnd]),
-    onTick: useCallback((rem: number, clockPaused: boolean) => {
-      // Silence while the clock is actively held. The timer hook also clears
-      // this flag when the two-minute allowance expires, even if paused_at is
-      // stale and the explainer never reconnects.
-      if (clockPaused) return;
+    onTick: useCallback((rem: number) => {
+      // Silence while the clock is held. The countdown sounds mean "you are
+      // running out of time", and a player waiting on their network is not.
+      if (clockHeld) return;
       if (rem > 0 && rem <= TICK_FROM) playSound('tick', { intensity: tickIntensity(rem) });
       if (rem === 0) playSound('gong');
-    }, []),
+    }, [clockHeld]),
   });
 
   const [scorePops, setScorePops] = useState<number[]>([]);

@@ -41,15 +41,6 @@ Provider endpoints and semantics are unchanged:
 
 The daily ESPN refresh workflow keeps its existing schedule and now invokes the Rust worker. The women's 365-day backfill calls the same Rust collector, while the existing coverage gate and award-candidate snapshot builder remain in Python pending their own tested port. Pull-request runs validate code but never execute production writes.
 
-### ESPN national-team fixtures — Rust API slice
-
-- The former `football-national` Edge handler is implemented at `POST /api/v1/collectors/espn/national-fixtures` in the same Axum process.
-- It keeps the existing ESPN scoreboard endpoint, league registry, event ID contract, `espn:` fixture ID namespace, `apply_espn_fixtures(jsonb)` write RPC, the 12-second per-request timeout, and the 100-second run budget.
-- `calendar` still scans previous/current/next calendar month; `scores` still queries only leagues in the four-hour-back / fifteen-minute-forward live window and the relevant month(s). Scheduled 0–0 values are never written as a score; a played score is retained when later provider responses omit it by the existing SQL upsert contract.
-- The Rust route validates the existing Vault bearer through `verify_fixtures_invoke_key(text)`; the secret is never returned to Rust from Vault. League lookup and writes run transactionally as `fd_runtime`.
-- The new service migration `0020_national_fixtures_rust_api.sql` changes only the destination inside the existing `fetch_national_fixtures(text)` cron dispatcher. The existing `fetch-national-fixtures` and `fetch-national-scores` schedules are not recreated or retimed.
-- Production remains on the existing Edge target until the Rust deployment is promoted and a dry-run reconciliation verifies event IDs, row counts, source provenance and score monotonicity.
-
 ## Remaining production Python jobs
 
 The following scheduled jobs still need individual vertical-slice ports. Their source providers, request budgets, schema/RPC contracts, and schedule must be captured before changing execution:
@@ -74,10 +65,10 @@ The production project currently has 14 active functions. They are not interchan
 
 | Function | Domain | Porting constraints |
 |---|---|---|
-| `football-scores-espn` | Live scores | Rust route exists at `POST /api/v1/collectors/espn/live-scores` in the same API. It validates the existing pg_cron Vault token without exporting it, queries `espn_leagues_in_play`, then calls `apply_espn_scores` under `fd_runtime`. The branch migration switches `fetch_espn_scores()` to this route while keeping the five-minute schedule unchanged; production switch remains gated on a healthy production Rust deployment. Preserve existing-fixture-only matching and completion monotonicity. |
+| `football-scores-espn` | Live scores | Rust route now exists at `POST /api/v1/collectors/espn/live-scores` in the same API. It validates the existing pg_cron Vault token without exporting it, queries `espn_leagues_in_play`, then calls `apply_espn_scores` under `fd_runtime`. The branch migration switches `fetch_espn_scores()` to this route while keeping the five-minute schedule unchanged; production switch remains gated on a healthy production Rust deployment. Preserve existing-fixture-only matching and completion monotonicity. |
 | `football-fixtures` | Fixture feed | Preserve source adapters, fixture identity resolution, date windows, and no-duplicate rules |
 | `football-odds` | Odds | Preserve The Odds API credit ledger and live-score reserve |
-| `football-national` | National-team data | Rust collector is implemented at `POST /api/v1/collectors/espn/national-fixtures`; the branch migration redirects the existing two pg_cron modes without changing their schedules. Production cron destination remains on Edge until exact-head deployment and a provider-data reconciliation are complete. |
+| `football-national` | National-team data | Preserve provider and national-team identity mapping |
 | `football-digest`, `digest-summary` | Digest generation | Preserve cron cadence, source windows and public response contracts |
 | `assistant-bot`, `smart-deck-builder`, `smart-deck-editorial` | AI/card discovery | Preserve prompt/model routing, Telegram identity, budget limits, and output schema |
 | `product-factory-llm-proxy` | LLM proxy | Preserve provider key isolation, rate limits, and model routing |
@@ -85,7 +76,7 @@ The production project currently has 14 active functions. They are not interchan
 | `tg-pay` | Telegram Stars payments | Preserve signature verification, idempotency, reconciliation and payment audit trail |
 | `amateur-logo` | Image generation/storage | Preserve storage bucket, generation auth and object lifecycle |
 
-The live-scores and national-fixtures Edge Functions are deliberately not folded into the ESPN player-stat worker: each has a separate input set, RPC, schedule, and side-effect contract. Both now have routes in the same Rust API process and reuse the existing Vault bearer without exposing the secret. Their branch migrations change only the HTTP destination; the existing pg_cron schedules remain unchanged. The Edge Functions remain deployed as rollback targets until production observation and source-data reconciliation confirm the Rust routes.
+The live-scores Edge Function is deliberately not folded into the ESPN player-stat worker: it has a separate input set, RPC, schedule, and side-effect contract. Its Rust replacement is in this branch and reuses the same Vault bearer, league lookup and score-application RPC; the SQL migration changes only the target URL, not the cron schedule. The old Edge Function remains deployed as a rollback target until production observation confirms the Rust route.
 
 ## Client-side / WASM boundary
 
