@@ -162,6 +162,8 @@ AS $$
     WHEN 'valid-explainer' THEN 7::BIGINT
     WHEN 'valid-other' THEN 8::BIGINT
     WHEN 'valid-test-init-data' THEN 7::BIGINT
+    WHEN 'valid-test-other-data' THEN 8::BIGINT
+    WHEN 'valid-test-nonmember-data' THEN 9::BIGINT
     ELSE NULL
   END;
 $$;
