@@ -21,7 +21,10 @@ struct FixedVerifier(i64);
 #[async_trait]
 impl IdentityVerifier for FixedVerifier {
     async fn verify(&self, init_data: &str) -> Result<i64, VerifyError> {
-        if init_data == "valid-test-init-data" {
+        if matches!(
+            init_data,
+            "valid-test-init-data" | "valid-test-other-data" | "valid-test-nonmember-data"
+        ) {
             Ok(self.0)
         } else {
             Err(VerifyError::Invalid)
