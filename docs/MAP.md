@@ -1021,3 +1021,38 @@ Required information architecture:
 
 - Latest read-only production snapshot remains: 2 campaigns, 24 season fixtures, 0 played fixtures, 0 match events, 0 spatial events, 0 heatmaps, and 19 player-training plans. The club-cache refresh and news/AI operations did not alter campaign state.
 - Exact-main browser CI proves the campaign, lineup/formation, training, match-analysis, persisted telemetry/heatmap, and fresh-context reload path against disposable PostgreSQL. It does **not** prove a real user's authenticated Telegram Mini App read/save/reload on production; no live user `initData` was available. Do not mark the complete user acceptance journey finished without that session.
+
+## Reliability observation — 2026-12-05 09:35:54 Europe/Stockholm (08:35:54 UTC)
+
+**Exact repository state:** `main` was observed at `98799b300fc8b6f40bb9564af89c67cd8c0184bd`. PR [#463](https://github.com/Aloews/sherlock-scholes-/pull/463) is already merged (merge commit `861818352469ef36007061ef184ade0b77f76ab1`; PR head `b91366dfb086fc22aa5265579bd113b4da9cff27`; base SHA recorded by GitHub at merge: `8f472ef761884d5c30872d78cee7ab2530ac771f`). No open review threads or submitted reviews were returned.
+
+### PR #463 exact-head verification (head `b91366dfb086fc22aa5265579bd113b4da9cff27`)
+
+- 11 workflow runs were returned for the PR head. All 11 workflow conclusions were `success`.
+- The full `ci` run had 6 successful jobs and 1 skipped job (`voice-check`; no live endpoint configured). The `player-profile-data` run had 2 successful jobs and 2 skipped jobs (`player-photos`, `season-stats`). Those skipped jobs are **NOT VERIFIED**, not PASS.
+- Focused `profile-backfill-queue-tests` job succeeded. Mutation job succeeded with a reported mutation score of 87.57%, above the configured 80% threshold. Vercel's PR-head status was success, but this is a Preview signal, not production runtime evidence.
+- PR #463 was already merged before this observation; no merge action was taken in this run.
+
+### Live production queue — read-only snapshot
+
+Supabase project `konoavrduynecxblqfvq` was `ACTIVE_HEALTHY`. Live schema inspection confirms `profile_backfill_jobs.id bigint`, `status text`, `attempts integer`, `max_attempts integer`, and `updated_at timestamptz`; the fields used by PR #463 exist with the expected types.
+
+At the observation, queue totals were 26,207 rows: 6,864 pending, 1 running, 15,054 succeeded, 975 failed, and 3,313 no_data. The oldest pending `updated_at` was 2026-10-22 06:51:53.921138+00. The aggregate query also reported latest succeeded `updated_at` 2026-12-05 08:36:51.665461+00; that timestamp is slightly ahead of the run's UTC wall clock (08:35:54), so treat it as database-clock skew and not as a precise completion time.
+
+Compared with the 2026-12-01 audit snapshot embedded in PR #463 (same 26,207 total rows), pending is lower by 3,274, succeeded higher by 1,946, no_data higher by 852, failed higher by 475, and running higher by 1. This is queue-state movement, not evidence of net-new player/profile rows. No production queue write or bounded manual worker batch was issued: one job was already running, and a single aggregate snapshot cannot safely identify a non-overlapping worker invocation or prove its claim/read-after-write provenance. No failed/no_data rows were reset.
+
+### Club rebuild — current production evidence supersedes the earlier 7/7 alert
+
+Read-only `cron.job_run_details` shows the seven consecutive scheduled runs from 2026-11-28 through 2026-12-04 failed at the 2-minute cron statement ceiling. The failure point varied: `rebuild_club_matches()` on most days, and `rebuild_club_squads()` on 2026-12-03. The latest scheduled run on 2026-12-05 (job 15, `rebuild-football-clubs`) **succeeded** from 06:25:00.083642 to 06:26:21.762911 UTC (about 81.7 seconds). Its configured command is still `select public.rebuild_clubs_all()`; the production schedule has not been split into independent stages. Therefore the historic 7/7 failure streak is real, but it is no longer accurate to report the latest run as failing.
+
+The live `rebuild_club_matches()` definition still has `statement_timeout='30s'` and `work_mem='64MB'`. It runs a full rolling 365-day `DISTINCT ON` over `player_match_stats`, resolves both team aliases, then upserts the full result. The current plan uses `player_match_stats_club_refresh_idx` for an index-only scan (estimated 295,923 rows), then incremental sort and Unique (estimated 33,671 output rows; total estimated cost 31,241.72). The index covers match date, tournament, team names and fetched_at, with scores included; adding another similar covering index is not supported by this plan alone. The function also updates `fetched_at` only when content differs, avoiding no-op heap rewrites.
+
+Production still has the monolithic `rebuild_clubs_all()` calling directory, merge, squad, matches, prune, crest, and resolved-name stages in one invocation. A read-only review of the proposed stage-splitting migration in management logs found it was rolled back after `cron.alter_job` failed with `must be superuser to alter username`; no migration was committed by that request. The failed proposal passed the cron job's existing username back to `cron.alter_job`, which is not an allowed privilege transition for the caller. Do not retry by raising timeouts or by replaying the failed schedule edit. Any new migration must preserve the existing job owner/role without attempting a forbidden username change, include migration/regression tests, run all stages in an isolated database, and then be released through repository rules.
+
+### Release boundaries and next action
+
+- PR #463: merged; exact-head required checks observed green, with the skipped checks above remaining **NOT VERIFIED**.
+- Production queue: no manual worker batch issued; existing running work prevents a safe overlapping batch.
+- Club rebuild: last run succeeded, but stage isolation and repeated freshness remain unproven. Continue with an isolated-db test of bounded/incremental match and squad stages; do not deploy a migration on the basis of the single latest success.
+- Main commit CI: the latest main SHA had successful `ci` and `rust-engine` runs, but the combined commit status also had a failed Vercel status. That deployment status is a separate gate and was not treated as CI failure or production verification.
+- Football Dynasty PR #456 remains frozen at its previously approved exact SHA; no Vercel deployment was attempted.
