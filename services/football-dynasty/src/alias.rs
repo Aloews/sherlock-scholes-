@@ -1312,11 +1312,11 @@ async fn alias_invite_room_player(
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let invited = sqlx::query_scalar::<_, bool>("SELECT public.invite_to_room($1, $2, $3)")
-    .bind(init_data)
-    .bind(room_id)
-    .bind(request.to_id)
-    .fetch_one(&mut *tx)
-    .await?;
+        .bind(init_data)
+        .bind(room_id)
+        .bind(request.to_id)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(Json(invited))
 }
@@ -1331,10 +1331,10 @@ async fn alias_decline_room_invite(
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
     let declined = sqlx::query_scalar::<_, bool>("SELECT public.decline_room_invite($1, $2)")
-    .bind(init_data)
-    .bind(room_id)
-    .fetch_one(&mut *tx)
-    .await?;
+        .bind(init_data)
+        .bind(room_id)
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(Json(declined))
 }
