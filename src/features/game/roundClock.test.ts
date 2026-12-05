@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { elapsedMs, remainingSeconds, deadlineAt, isPaused, type RoundClock } from './roundClock';
+import { MAX_ROUND_PAUSE_MS, elapsedMs, remainingSeconds, deadlineAt, isPaused, type RoundClock } from './roundClock';
 
 // The deadline is derived, never counted down, so that two phones agree to the
 // second. A pause has to survive that derivation — on every client at once,
 // including the one that ends the round when the explainer's device does not.
 
 const T0 = Date.parse('2026-08-09T12:00:00.000Z');
-const MAX_PAUSE = 120_000;
+const MAX_PAUSE = MAX_ROUND_PAUSE_MS;
 
 const clock = (over: Partial<RoundClock> = {}): RoundClock => ({
   startedAt: new Date(T0).toISOString(),
@@ -79,10 +79,11 @@ describe('a round that was held and released', () => {
     });
     // 30s wall, 20s of it already paused → 10s played, and it stays there.
     expect(remainingSeconds(again, T0 + 30_000)).toBe(50);
-    expect(remainingSeconds(again, T0 + 49_999)).toBe(50);
-    expect(remainingSeconds(again, T0 + 50_000)).toBe(49);
-    expect(isPaused(again, T0 + 49_999)).toBe(true);
-    expect(isPaused(again, T0 + 50_000)).toBe(false);
+    expect(remainingSeconds(again, T0 + 129_999)).toBe(50);
+    expect(remainingSeconds(again, T0 + 130_000)).toBe(50);
+    expect(remainingSeconds(again, T0 + 131_000)).toBe(49);
+    expect(isPaused(again, T0 + 129_999)).toBe(true);
+    expect(isPaused(again, T0 + 130_000)).toBe(false);
   });
 
   it('still expires once the played seconds run out', () => {
