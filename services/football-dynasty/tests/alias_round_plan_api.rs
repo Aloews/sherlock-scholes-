@@ -805,6 +805,21 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     .await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
 
+    // A room member who is not the explainer cannot force an early round end.
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 8)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("second room member");
+    let (early_status, _) = call_at(
+        database_app(8).0,
+        &uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(early_status, StatusCode::FORBIDDEN);
+
     let (status, body) = call_at(app.clone(), &uri, json!({}), Some("valid-test-init-data")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["outcome"], "next_round");
@@ -820,6 +835,65 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
         .await
         .expect("score");
     assert_eq!(points, 1);
+
+    // The fallback runner remains available after the server-side deadline
+    // and grace period when the explainer has disappeared.
+    let fallback_room_id = Uuid::new_v4();
+    let fallback_round_id = Uuid::new_v4();
+    let fallback_team_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
+        .bind(fallback_room_id)
+        .execute(&db)
+        .await
+        .expect("fallback room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(fallback_team_id)
+        .bind(fallback_room_id)
+        .execute(&db)
+        .await
+        .expect("fallback team");
+    sqlx::query(
+        "INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7), ($1, 8)",
+    )
+    .bind(fallback_room_id)
+    .execute(&db)
+    .await
+    .expect("fallback members");
+    sqlx::query(
+        "INSERT INTO public.rounds (
+           id, room_id, team_id, round_number, status, explainer_id, time_seconds, started_at
+         ) VALUES ($1, $2, $3, 1, 'active', 7, 60, now() - interval '70 seconds')",
+    )
+    .bind(fallback_round_id)
+    .bind(fallback_room_id)
+    .bind(fallback_team_id)
+    .execute(&db)
+    .await
+    .expect("expired fallback round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(fallback_room_id)
+        .bind(fallback_round_id)
+        .execute(&db)
+        .await
+        .expect("fallback current round");
+
+    let fallback_uri = format!("/api/v1/alias/rounds/{fallback_round_id}/end");
+    let (fallback_status, fallback_body) = call_at(
+        database_app(8).0,
+        &fallback_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(fallback_status, StatusCode::OK, "{fallback_body}");
+    assert_eq!(fallback_body["outcome"], "game_end");
+    let fallback_room_status: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(fallback_room_id)
+            .fetch_one(&db)
+            .await
+            .expect("fallback room status");
+    assert_eq!(fallback_room_status, "finished");
 }
 
 #[tokio::test]
