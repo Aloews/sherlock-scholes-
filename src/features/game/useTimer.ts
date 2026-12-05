@@ -25,12 +25,14 @@ interface UseTimerOptions {
 
 export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
   const [remaining, setRemaining] = useState(round?.time_seconds ?? 0);
+  const [paused, setPaused] = useState(false);
   const { onExpire, onTick } = options;
   const expiredRef = useRef(false);
 
   useEffect(() => {
     if (!round || round.status !== 'active' || !round.started_at) {
       setRemaining(round?.time_seconds ?? 0);
+      setPaused(false);
       expiredRef.current = false;
       return;
     }
@@ -39,18 +41,22 @@ export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
     let prevLeft = -1;
 
     const tick = () => {
-      const left = remainingSeconds(clockOf(round), Date.now());
+      const clock = clockOf(round);
+      const now = Date.now();
+      const left = remainingSeconds(clock, now);
+      const held = isPaused(clock, now);
       setRemaining(left);
+      setPaused(held);
 
       if (left !== prevLeft) {
         prevLeft = left;
         onTick?.(left);
       }
 
-      // A held clock never expires, even at zero. onExpire is what ends the
-      // round for everybody, so firing it during a pause would end the round
-      // the pause exists to protect.
-      if (left === 0 && !expiredRef.current && !isPaused(clockOf(round))) {
+      // A held clock never expires, even at zero. Once the shared two-minute
+      // allowance runs out, held becomes false even if paused_at is stale, so
+      // this device can finish the round without a reconnect from the explainer.
+      if (left === 0 && !expiredRef.current && !held) {
         expiredRef.current = true;
         onExpire?.();
       }
@@ -65,7 +71,6 @@ export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
   ]);
 
   const pct = round ? remaining / round.time_seconds : 0;
-  const paused = round ? isPaused(clockOf(round)) : false;
   // A held clock is not running out, however few seconds it shows. Red digits
   // and an alarm on a timer nobody can beat is the app shouting at a player
   // for their network.
