@@ -947,6 +947,30 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     .await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
 
+    // A member is still forbidden from pausing or resuming another player's
+    // round; room membership alone does not grant explainer authority.
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 8)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("second room member");
+    let (member_pause_denied, _) = call_at(
+        database_app(8).0,
+        &pause_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(member_pause_denied, StatusCode::FORBIDDEN);
+    let (member_resume_denied, _) = call_at(
+        database_app(8).0,
+        &resume_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(member_resume_denied, StatusCode::FORBIDDEN);
+
     let (status, first) = call_at(
         app.clone(),
         &pause_uri,
