@@ -65,6 +65,25 @@ BEGIN
 END;
 $legacy_alias_rpc$;
 
+-- The Rust API is the only browser-facing execution path for invitations.
+DO $alias_invite_runtime$
+DECLARE
+  v_function regprocedure;
+BEGIN
+  FOREACH v_function IN ARRAY ARRAY[
+    to_regprocedure('public.invite_to_room(text, uuid, bigint)'),
+    to_regprocedure('public.pending_room_invites(text)'),
+    to_regprocedure('public.decline_room_invite(text, uuid)'),
+    to_regprocedure('public.club_fans_to_invite(text, uuid, integer)')
+  ] LOOP
+    IF v_function IS NOT NULL
+       AND NOT has_function_privilege('fd_runtime', v_function, 'EXECUTE') THEN
+      RAISE EXCEPTION 'fd_runtime cannot execute invitation function %', v_function;
+    END IF;
+  END LOOP;
+END;
+$alias_invite_runtime$;
+
 BEGIN;
 SET LOCAL ROLE fd_app;
 SET LOCAL ROLE fd_runtime;
