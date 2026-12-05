@@ -43,6 +43,22 @@ pub fn routes() -> Router<AppState> {
             post(alias_assign_room_team),
         )
         .route(
+            "/api/v1/alias/invites/pending",
+            post(alias_pending_invites),
+        )
+        .route(
+            "/api/v1/alias/rooms/{room_id}/invites",
+            post(alias_invite_room_player),
+        )
+        .route(
+            "/api/v1/alias/rooms/{room_id}/invites/decline",
+            post(alias_decline_room_invite),
+        )
+        .route(
+            "/api/v1/alias/rooms/{room_id}/club-fans",
+            post(alias_club_fans_to_invite),
+        )
+        .route(
             "/api/v1/alias/round-plan",
             post(alias_round_plan).layer(DefaultBodyLimit::max(64 * 1024)),
         )
@@ -1221,4 +1237,135 @@ async fn alias_resume_round(
     });
     tx.commit().await?;
     Ok(Json(current))
+}
+
+fn raw_alias_init_data(headers: &HeaderMap) -> Result<&str, ApiError> {
+    headers
+        .get("x-tg-init-data")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty() && value.len() <= 8192)
+        .ok_or_else(ApiError::unauthorized)
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct AliasPendingInvite {
+    room_id: Uuid,
+    code: String,
+    from_id: i64,
+    first_name: String,
+    last_name: Option<String>,
+    avatar_url: Option<String>,
+    players: i32,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasInviteRoomRequest {
+    to_id: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasClubFansRequest {
+    #[serde(default)]
+    limit: Option<i32>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+struct AliasClubFan {
+    club_key: String,
+    club: String,
+    player_id: i64,
+    first_name: String,
+    last_name: Option<String>,
+    avatar_url: Option<String>,
+}
+
+async fn alias_pending_invites(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<AliasPendingInvite>>, ApiError> {
+    let init_data = raw_alias_init_data(&headers)?;
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let invites = sqlx::query_as::<_, AliasPendingInvite>(
+        "SELECT room_id, code, from_id, first_name, last_name, avatar_url, players, created_at
+           FROM public.pending_room_invites($1)",
+    )
+    .bind(init_data)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(invites))
+}
+
+async fn alias_invite_room_player(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    headers: HeaderMap,
+    Path(room_id): Path<Uuid>,
+    Json(request): Json<AliasInviteRoomRequest>,
+) -> Result<Json<bool>, ApiError> {
+    if request.to_id <= 0 {
+        return Err(ApiError::bad_request("invalid_invitee"));
+    }
+    let init_data = raw_alias_init_data(&headers)?;
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let invited = sqlx::query_scalar::<_, bool>(
+        "SELECT public.invite_to_room($1, $2, $3)",
+    )
+    .bind(init_data)
+    .bind(room_id)
+    .bind(request.to_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(invited))
+}
+
+async fn alias_decline_room_invite(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    headers: HeaderMap,
+    Path(room_id): Path<Uuid>,
+) -> Result<Json<bool>, ApiError> {
+    let init_data = raw_alias_init_data(&headers)?;
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let declined = sqlx::query_scalar::<_, bool>(
+        "SELECT public.decline_room_invite($1, $2)",
+    )
+    .bind(init_data)
+    .bind(room_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(declined))
+}
+
+async fn alias_club_fans_to_invite(
+    State(state): State<AppState>,
+    Extension(identity): Extension<Identity>,
+    headers: HeaderMap,
+    Path(room_id): Path<Uuid>,
+    Json(request): Json<AliasClubFansRequest>,
+) -> Result<Json<Vec<AliasClubFan>>, ApiError> {
+    let init_data = raw_alias_init_data(&headers)?;
+    let limit = request.limit.unwrap_or(20).clamp(1, 50);
+    let mut tx = state.db.begin().await?;
+    set_alias_database_context(&mut tx, identity.telegram_id).await?;
+    let fans = sqlx::query_as::<_, AliasClubFan>(
+        "SELECT club_key, club, player_id, first_name, last_name, avatar_url
+           FROM public.club_fans_to_invite($1, $2, $3)",
+    )
+    .bind(init_data)
+    .bind(room_id)
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(fans))
 }
