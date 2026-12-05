@@ -82,6 +82,8 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/espn_live_scores_rust_auth_setup.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/espn_live_scores_rust_auth.test.sql
+      - name: Verify national fixtures Rust cron dispatch contract
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/national_fixtures_rust_api.sql
       - name: Verify spatial migration parity
         run: cmp migrations/0012_match_spatial_events.sql ../../supabase/migrations/20261120170000_football_dynasty_spatial_events.sql
       - name: Verify living world migration parity
