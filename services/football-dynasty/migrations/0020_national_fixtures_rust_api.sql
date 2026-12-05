@@ -78,5 +78,19 @@ $function$;
 COMMENT ON FUNCTION public.fetch_national_fixtures(text) IS
   'Invokes the unified Rust Sherlock API with the existing Vault bearer. Existing national fixture cron cadence and modes are unchanged.';
 
-REVOKE ALL ON FUNCTION public.fetch_national_fixtures(text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fetch_national_fixtures(text) TO service_role;
+-- PUBLIC is always revoked. Supabase adds these three built-in roles,
+-- while isolated Rust/E2E PostgreSQL databases intentionally do not.
+REVOKE ALL ON FUNCTION public.fetch_national_fixtures(text) FROM PUBLIC;
+DO $national_dispatch_acl$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.fetch_national_fixtures(text) FROM anon';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.fetch_national_fixtures(text) FROM authenticated';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.fetch_national_fixtures(text) TO service_role';
+  END IF;
+END;
+$national_dispatch_acl$;
