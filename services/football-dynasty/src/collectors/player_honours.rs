@@ -59,7 +59,7 @@ static PERSONAL_AWARD_RE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static SUFFIX_COUNT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s*(?:×|x)\s*(\d+)\s*$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)\s*(?:×|x)\s*(\d+)\s*$").unwrap());
 static YEAR_SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(20\d{2})$").unwrap());
 static YEAR_END_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s20\d{2}$").unwrap());
 static LEADING_HOLDER_RE: LazyLock<Regex> =
@@ -1251,6 +1251,18 @@ mod tests {
             "team",
             None
         ));
+    }
+
+    #[test]
+    fn legacy_count_suffix_is_case_insensitive_like_python() {
+        assert_eq!(
+            legacy_title_identity("Чемпион Германии X2"),
+            ("чемпион германии".to_owned(), 2)
+        );
+        assert_eq!(
+            legacy_title_identity("Чемпион Германии x3"),
+            ("чемпион германии".to_owned(), 3)
+        );
     }
 
     #[test]
