@@ -20,7 +20,7 @@ function clockOf(round: Round): RoundClock {
 
 interface UseTimerOptions {
   onExpire?: () => void;
-  onTick?: (remaining: number) => void;
+  onTick?: (remaining: number, paused: boolean) => void;
 }
 
 export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
@@ -50,7 +50,7 @@ export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
 
       if (left !== prevLeft) {
         prevLeft = left;
-        onTick?.(left);
+        onTick?.(left, held);
       }
 
       // A held clock never expires, even at zero. Once the shared two-minute
@@ -76,7 +76,7 @@ export function useTimer(round: Round | null, options: UseTimerOptions = {}) {
   // for their network.
   const isWarning = !paused && remaining <= 10 && remaining > 0;
   const isDanger  = !paused && remaining <= 5 && remaining > 0;
-  const isExpired = remaining === 0;
+  const isExpired = remaining === 0 && !paused;
 
   return { remaining, pct, paused, isWarning, isDanger, isExpired };
 }
