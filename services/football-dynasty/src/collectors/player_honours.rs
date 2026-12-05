@@ -603,7 +603,6 @@ async fn fetch_wikitext(client: &Client, title: &str) -> Result<Option<String>, 
         ("redirects", "1"),
     ];
     let transient = [429, 500, 502, 503, 504];
-    let mut last_error: Option<BoxError> = None;
     for attempt in 0..5usize {
         let response = client.get(WIKIPEDIA_API).query(&params).send().await;
         let response = match response {
@@ -634,9 +633,6 @@ async fn fetch_wikitext(client: &Client, title: &str) -> Result<Option<String>, 
             return Ok(None);
         }
         return Ok(payload.pointer("/parse/wikitext").and_then(Value::as_str).map(str::to_owned));
-    }
-    if let Some(error) = last_error.take() {
-        return Err(error);
     }
     Ok(None)
 }
@@ -831,7 +827,7 @@ pub async fn run_cli() -> Result<(), BoxError> {
         let titles_json = serde_json::to_string(&merged_titles)?;
         sql.push(format!(
             "UPDATE cards SET facts = jsonb_set(jsonb_set(coalesce(facts, '{{}}'::jsonb), '{{honours}}', {}::jsonb, true), '{{titles}}', {}::jsonb, true) WHERE id = {}; -- {}",
-            sql_quote(&honours_json), sql_quote(&titles_json), sql_quote(&card.id.to_string()), card.name
+            sql_quote(&honours_json), sql_quote(&titles_json), sql_quote(card.id.as_str().unwrap_or(&card.id.to_string())), card.name
         ));
         if apply {
             match apply_honours(&client, &base_url, &key, card, &honours).await {
@@ -955,7 +951,7 @@ mod tests {
         assert!(has(&honours, "Обладатель «Золотого мяча»", 8, "personal", None));
         let ballons: Vec<_> = honours.iter().filter(|item| item.title.contains("Золотого мяча")).collect();
         assert_eq!(ballons.len(), 1);
-        assert_eq!(merge_legacy_titles(Some(&json!(["Золотой мяч ×4"])), &ballons.into_iter().cloned().cloned().collect::<Vec<_>>()), vec!["Золотой мяч ×8"]);
+        assert_eq!(merge_legacy_titles(Some(&json!(["Золотой мяч ×4"])), &ballons.into_iter().cloned().collect::<Vec<_>>()), vec!["Золотой мяч ×8"]);
     }
 
     #[test]

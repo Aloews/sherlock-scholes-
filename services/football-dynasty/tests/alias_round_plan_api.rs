@@ -6,7 +6,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use football_dynasty::{
-    auth::{IdentityVerifier, VerifyError},
+    auth::{IdentityVerifier, PostgresIdentityVerifier, VerifyError},
     http,
     state::AppState,
 };
@@ -21,7 +21,10 @@ struct FixedVerifier(i64);
 #[async_trait]
 impl IdentityVerifier for FixedVerifier {
     async fn verify(&self, init_data: &str) -> Result<i64, VerifyError> {
-        if init_data == "valid-test-init-data" {
+        if matches!(
+            init_data,
+            "valid-test-init-data" | "valid-test-other-data" | "valid-test-nonmember-data"
+        ) {
             Ok(self.0)
         } else {
             Err(VerifyError::Invalid)
@@ -72,6 +75,66 @@ fn database_app(identity: i64) -> (axum::Router, PgPool) {
         http::router(state, "http://localhost:5173".parse().expect("origin")),
         db,
     )
+}
+
+fn database_app_with_postgres_identity_verifier() -> (axum::Router, PgPool) {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL for ignored PostgreSQL tests");
+    let db = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_lazy(&url)
+        .expect("database URL");
+    let state = AppState {
+        verifier: Arc::new(PostgresIdentityVerifier::new(db.clone())),
+        db: db.clone(),
+    };
+    (
+        http::router(state, "http://localhost:5173".parse().expect("origin")),
+        db,
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn rust_middleware_uses_the_database_telegram_identity_verifier() {
+    // The isolated fixture substitutes a deterministic verifier function for
+    // Supabase's production initData validator. This still exercises the same
+    // PostgresIdentityVerifier transaction, fd_runtime role switch and
+    // middleware path instead of the FixedVerifier used by handler tests.
+    let (app, db) = database_app_with_postgres_identity_verifier();
+
+    let (created_status, created) = call_at(
+        app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{"total_rounds":1,"cards_per_round":5}}),
+        Some("valid-explainer"),
+    )
+    .await;
+    assert_eq!(created_status, StatusCode::OK, "{created}");
+    let room_id = Uuid::parse_str(created["id"].as_str().expect("room id")).expect("UUID");
+    let host_id: i64 = sqlx::query_scalar("SELECT host_id FROM public.rooms WHERE id = $1")
+        .bind(room_id)
+        .fetch_one(&db)
+        .await
+        .expect("room created using verified identity");
+    assert_eq!(host_id, 7);
+
+    let (invalid_status, _) = call_at(
+        app,
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{}}),
+        Some("not-valid-init-data"),
+    )
+    .await;
+    assert_eq!(invalid_status, StatusCode::UNAUTHORIZED);
+
+    let (missing_status, _) = call_at(
+        database_app_with_postgres_identity_verifier().0,
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{}}),
+        None,
+    )
+    .await;
+    assert_eq!(missing_status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -745,12 +808,17 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
 
-    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
         .bind(room_id)
-        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query(
         "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
          VALUES ($1, $2, $3, 1, 'active', 7), ($4, $2, $3, 2, 'pending', 8)",
@@ -762,17 +830,33 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     .execute(&db)
     .await
     .expect("rounds");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    let card_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO public.cards (id) VALUES ($1)")
+        .bind(card_id)
+        .execute(&db)
+        .await
+        .expect("round card source");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
         .await
         .expect("room player");
-    sqlx::query("INSERT INTO public.round_cards (id, round_id, status) VALUES ($1, $2, 'correct')")
-        .bind(Uuid::new_v4())
-        .bind(round_id)
-        .execute(&db)
-        .await
-        .expect("card");
+    sqlx::query(
+        "INSERT INTO public.round_cards (id, round_id, card_id, status)
+         VALUES ($1, $2, $3, 'correct')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(round_id)
+    .bind(card_id)
+    .execute(&db)
+    .await
+    .expect("card");
 
     let uri = format!("/api/v1/alias/rounds/{round_id}/end");
     let (denied, _) = call_at(
@@ -783,6 +867,21 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
     )
     .await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
+
+    // A room member who is not the explainer cannot force an early round end.
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 8)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("second room member");
+    let (early_status, _) = call_at(
+        database_app(8).0,
+        &uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(early_status, StatusCode::FORBIDDEN);
 
     let (status, body) = call_at(app.clone(), &uri, json!({}), Some("valid-test-init-data")).await;
     assert_eq!(status, StatusCode::OK);
@@ -799,6 +898,65 @@ async fn end_round_requires_room_membership_and_is_idempotent() {
         .await
         .expect("score");
     assert_eq!(points, 1);
+
+    // The fallback runner remains available after the server-side deadline
+    // and grace period when the explainer has disappeared.
+    let fallback_room_id = Uuid::new_v4();
+    let fallback_round_id = Uuid::new_v4();
+    let fallback_team_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
+        .bind(fallback_room_id)
+        .execute(&db)
+        .await
+        .expect("fallback room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(fallback_team_id)
+        .bind(fallback_room_id)
+        .execute(&db)
+        .await
+        .expect("fallback team");
+    sqlx::query(
+        "INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7), ($1, 8)",
+    )
+    .bind(fallback_room_id)
+    .execute(&db)
+    .await
+    .expect("fallback members");
+    sqlx::query(
+        "INSERT INTO public.rounds (
+           id, room_id, team_id, round_number, status, explainer_id, time_seconds, started_at
+         ) VALUES ($1, $2, $3, 1, 'active', 7, 60, now() - interval '70 seconds')",
+    )
+    .bind(fallback_round_id)
+    .bind(fallback_room_id)
+    .bind(fallback_team_id)
+    .execute(&db)
+    .await
+    .expect("expired fallback round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(fallback_room_id)
+        .bind(fallback_round_id)
+        .execute(&db)
+        .await
+        .expect("fallback current round");
+
+    let fallback_uri = format!("/api/v1/alias/rounds/{fallback_round_id}/end");
+    let (fallback_status, fallback_body) = call_at(
+        database_app(8).0,
+        &fallback_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(fallback_status, StatusCode::OK, "{fallback_body}");
+    assert_eq!(fallback_body["outcome"], "game_end");
+    let fallback_room_status: String =
+        sqlx::query_scalar("SELECT status FROM public.rooms WHERE id = $1")
+            .bind(fallback_room_id)
+            .fetch_one(&db)
+            .await
+            .expect("fallback room status");
+    assert_eq!(fallback_room_status, "finished");
 }
 
 #[tokio::test]
@@ -808,12 +966,17 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     let round_id = Uuid::new_v4();
     let team_id = Uuid::new_v4();
     let (app, db) = database_app(7);
-    sqlx::query("INSERT INTO public.rooms (id, status, current_round_id) VALUES ($1, 'playing', $2)")
+    sqlx::query("INSERT INTO public.rooms (id, status) VALUES ($1, 'playing')")
         .bind(room_id)
-        .bind(round_id)
         .execute(&db)
         .await
         .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query(
         "INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
          VALUES ($1, $2, $3, 1, 'active', 7)",
@@ -824,6 +987,12 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -840,6 +1009,30 @@ async fn voice_pause_and_resume_are_explainer_scoped_and_idempotent() {
     )
     .await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
+
+    // A member is still forbidden from pausing or resuming another player's
+    // round; room membership alone does not grant explainer authority.
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 8)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("second room member");
+    let (member_pause_denied, _) = call_at(
+        database_app(8).0,
+        &pause_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(member_pause_denied, StatusCode::FORBIDDEN);
+    let (member_resume_denied, _) = call_at(
+        database_app(8).0,
+        &resume_uri,
+        json!({}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(member_resume_denied, StatusCode::FORBIDDEN);
 
     let (status, first) = call_at(
         app.clone(),
@@ -1252,15 +1445,20 @@ async fn round_activation_recovers_a_claimed_but_not_dealt_round() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id, settings)
-         VALUES ($1, 7, 'playing', 'team', $2, $3)",
+        "INSERT INTO public.rooms (id, host_id, status, mode, settings)
+         VALUES ($1, 7, 'playing', 'team', $2)",
     )
     .bind(room_id)
-    .bind(round_id)
     .bind(json!({"cards_per_round": 5, "deck": {"test_scope": "recovery"}}))
     .execute(&db)
     .await
     .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -1276,6 +1474,17 @@ async fn round_activation_recovers_a_claimed_but_not_dealt_round() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    sqlx::query("INSERT INTO public.cards (id, active) VALUES ($1, false)")
+        .bind(old_card)
+        .execute(&db)
+        .await
+        .expect("stale card source");
     sqlx::query("INSERT INTO public.round_cards (round_id, card_id, card_order, status) VALUES ($1, $2, 1, 'pending')")
         .bind(round_id)
         .bind(old_card)
@@ -1319,15 +1528,20 @@ async fn round_activation_recovers_an_active_round_with_no_dealt_cards() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id, settings)
-         VALUES ($1, 7, 'playing', 'team', $2, $3)",
+        "INSERT INTO public.rooms (id, host_id, status, mode, settings)
+         VALUES ($1, 7, 'playing', 'team', $2)",
     )
     .bind(room_id)
-    .bind(round_id)
     .bind(json!({"cards_per_round": 1, "deck": {"test_scope": "active-empty"}}))
     .execute(&db)
     .await
     .expect("room");
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
     sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
         .bind(room_id)
         .execute(&db)
@@ -1343,6 +1557,12 @@ async fn round_activation_recovers_an_active_round_with_no_dealt_cards() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
     sqlx::query(
         "INSERT INTO public.cards (id, active, test_scope) VALUES ($1, true, 'active-empty')",
     )
@@ -1377,16 +1597,22 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     let (app, db) = database_app(7);
 
     sqlx::query(
-        "INSERT INTO public.rooms (id, host_id, status, mode, current_round_id)
-         VALUES ($1, 7, 'playing', 'team', $2)",
+        "INSERT INTO public.rooms (id, host_id, status, mode)
+         VALUES ($1, 7, 'playing', 'team')",
     )
     .bind(room_id)
-    .bind(round_id)
     .execute(&db)
     .await
     .expect("room");
-    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7), ($1, 8)")
+    sqlx::query("INSERT INTO public.teams (id, room_id) VALUES ($1, $2)")
+        .bind(team_id)
         .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("team");
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id, team_id) VALUES ($1, 7, $2), ($1, 8, $2)")
+        .bind(room_id)
+        .bind(team_id)
         .execute(&db)
         .await
         .expect("members");
@@ -1400,6 +1626,17 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
     .execute(&db)
     .await
     .expect("round");
+    sqlx::query("UPDATE public.rooms SET current_round_id = $2 WHERE id = $1")
+        .bind(room_id)
+        .bind(round_id)
+        .execute(&db)
+        .await
+        .expect("room current round");
+    sqlx::query("INSERT INTO public.cards (id) VALUES ($1)")
+        .bind(card_id)
+        .execute(&db)
+        .await
+        .expect("card source");
     sqlx::query(
         "INSERT INTO public.round_cards (id, round_id, card_id, card_order, status)
          VALUES ($1, $2, $3, 1, 'pending')",
@@ -1477,4 +1714,142 @@ async fn card_decision_is_explainer_scoped_and_idempotent() {
             .expect("decision");
     assert_eq!(persisted.0, "correct");
     assert!(persisted.1.is_some());
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn room_invites_use_the_authenticated_rust_runtime_and_keep_the_existing_contract() {
+    let room_id = Uuid::new_v4();
+    let (host_app, db) = database_app(7);
+    sqlx::query(
+        "INSERT INTO public.rooms (id, code, host_id, status)
+         VALUES ($1, 'AB12CD', 7, 'waiting')",
+    )
+    .bind(room_id)
+    .execute(&db)
+    .await
+    .expect("waiting room");
+    sqlx::query("INSERT INTO public.room_players (room_id, player_id) VALUES ($1, 7)")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("host membership");
+
+    let invite_uri = format!("/api/v1/alias/rooms/{room_id}/invites");
+    let (missing_status, _) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        None,
+    )
+    .await;
+    assert_eq!(missing_status, StatusCode::UNAUTHORIZED);
+
+    let (status, invited) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(invited, json!(true));
+
+    // Repeating the same action is an upsert, not a second invitation.
+    let (duplicate_status, duplicate) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(duplicate_status, StatusCode::OK);
+    assert_eq!(duplicate, json!(true));
+    let invite_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.room_invites WHERE room_id = $1")
+            .bind(room_id)
+            .fetch_one(&db)
+            .await
+            .expect("count invitation rows");
+    assert_eq!(invite_count, 1);
+
+    // Self-invites and senders who are not room members are rejected without
+    // inserting a row, preserving the legacy RPC's false result.
+    let (_, self_invite) = call_at(
+        host_app.clone(),
+        &invite_uri,
+        json!({"to_id":7}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(self_invite, json!(false));
+    let (outsider_app, _) = database_app(9);
+    let (_, outsider_invite) = call_at(
+        outsider_app,
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-nonmember-data"),
+    )
+    .await;
+    assert_eq!(outsider_invite, json!(false));
+
+    let (pending_app, _) = database_app(8);
+    let (pending_status, pending) = call_at(
+        pending_app.clone(),
+        "/api/v1/alias/invites/pending",
+        json!({}),
+        Some("valid-test-other-data"),
+    )
+    .await;
+    assert_eq!(pending_status, StatusCode::OK, "{pending}");
+    assert_eq!(pending.as_array().map(Vec::len), Some(1));
+    assert_eq!(pending[0]["room_id"], json!(room_id.to_string()));
+    assert_eq!(pending[0]["code"], json!("AB12CD"));
+    assert_eq!(pending[0]["from_id"], json!(7));
+    assert_eq!(pending[0]["first_name"], json!("Alias Host"));
+    assert_eq!(pending[0]["players"], json!(1));
+
+    let club_uri = format!("/api/v1/alias/rooms/{room_id}/club-fans");
+    let (club_status, club_fans) = call_at(
+        host_app.clone(),
+        &club_uri,
+        json!({"limit":20}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(club_status, StatusCode::OK);
+    assert_eq!(club_fans, json!([]));
+
+    let decline_uri = format!("/api/v1/alias/rooms/{room_id}/invites/decline");
+    let (decline_status, declined) = call_at(
+        pending_app,
+        &decline_uri,
+        json!({}),
+        Some("valid-test-other-data"),
+    )
+    .await;
+    assert_eq!(decline_status, StatusCode::OK);
+    assert_eq!(declined, json!(true));
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.room_invites WHERE room_id = $1")
+            .bind(room_id)
+            .fetch_one(&db)
+            .await
+            .expect("count declined invitations");
+    assert_eq!(remaining, 0);
+
+    // Invitations into a room that has started are no longer valid.
+    sqlx::query("UPDATE public.rooms SET status = 'playing' WHERE id = $1")
+        .bind(room_id)
+        .execute(&db)
+        .await
+        .expect("start room");
+    let (_, after_start) = call_at(
+        host_app,
+        &invite_uri,
+        json!({"to_id":8}),
+        Some("valid-test-init-data"),
+    )
+    .await;
+    assert_eq!(after_start, json!(false));
 }

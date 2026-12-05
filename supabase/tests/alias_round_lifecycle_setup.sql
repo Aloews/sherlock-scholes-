@@ -20,7 +20,9 @@ $roles$;
 
 CREATE TABLE public.players (
   id BIGINT PRIMARY KEY,
-  first_name TEXT NOT NULL
+  first_name TEXT NOT NULL,
+  last_name TEXT,
+  avatar_url TEXT
 );
 
 INSERT INTO public.players (id, first_name)
@@ -159,8 +161,157 @@ AS $$
   SELECT CASE p_init_data
     WHEN 'valid-explainer' THEN 7::BIGINT
     WHEN 'valid-other' THEN 8::BIGINT
+    WHEN 'valid-test-init-data' THEN 7::BIGINT
+    WHEN 'valid-test-other-data' THEN 8::BIGINT
+    WHEN 'valid-test-nonmember-data' THEN 9::BIGINT
     ELSE NULL
   END;
+$$;
+
+
+
+-- Disposable fixture for the authenticated Rust invitation endpoints. The
+-- production definitions live in room_invites.sql and club_fans_invite.sql;
+-- these equivalent SECURITY DEFINER functions keep the same response and
+-- business contracts without importing the rest of the social schema.
+CREATE TABLE public.room_invites (
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE CASCADE,
+  to_id BIGINT NOT NULL REFERENCES public.players(id) ON DELETE CASCADE,
+  from_id BIGINT NOT NULL REFERENCES public.players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (room_id, to_id),
+  CHECK (to_id <> from_id)
+);
+ALTER TABLE public.room_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.room_invites FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.room_invite_ttl()
+RETURNS INTERVAL
+LANGUAGE SQL IMMUTABLE
+AS $$ SELECT interval '2 hours' $$;
+
+CREATE OR REPLACE FUNCTION public.invite_to_room(
+  p_init_data TEXT,
+  p_room_id UUID,
+  p_to_id BIGINT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_from BIGINT := public.tg_validate_init_data(p_init_data);
+BEGIN
+  IF v_from IS NULL THEN
+    RAISE EXCEPTION 'invalid init data' USING ERRCODE = '28000';
+  END IF;
+  IF v_from = p_to_id THEN
+    RETURN false;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1
+      FROM public.room_players rp
+      JOIN public.rooms r ON r.id = rp.room_id
+     WHERE rp.room_id = p_room_id
+       AND rp.player_id = v_from
+       AND r.status = 'waiting'
+  ) THEN
+    RETURN false;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.room_players
+     WHERE room_id = p_room_id AND player_id = p_to_id
+  ) THEN
+    RETURN false;
+  END IF;
+  INSERT INTO public.room_invites (room_id, to_id, from_id)
+  VALUES (p_room_id, p_to_id, v_from)
+  ON CONFLICT (room_id, to_id) DO UPDATE
+    SET from_id = EXCLUDED.from_id, created_at = now();
+  RETURN true;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.pending_room_invites(p_init_data TEXT)
+RETURNS TABLE (
+  room_id UUID,
+  code TEXT,
+  from_id BIGINT,
+  first_name TEXT,
+  last_name TEXT,
+  avatar_url TEXT,
+  players INTEGER,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_me BIGINT := public.tg_validate_init_data(p_init_data);
+BEGIN
+  IF v_me IS NULL THEN
+    RAISE EXCEPTION 'invalid init data' USING ERRCODE = '28000';
+  END IF;
+  RETURN QUERY
+    SELECT r.id,
+           btrim(r.code)::TEXT,
+           p.id,
+           p.first_name,
+           p.last_name,
+           p.avatar_url,
+           (SELECT count(*)::INTEGER FROM public.room_players rp WHERE rp.room_id = r.id),
+           i.created_at
+      FROM public.room_invites i
+      JOIN public.rooms r ON r.id = i.room_id
+      JOIN public.players p ON p.id = i.from_id
+     WHERE i.to_id = v_me
+       AND r.status = 'waiting'
+       AND i.created_at > now() - public.room_invite_ttl()
+       AND NOT EXISTS (
+         SELECT 1 FROM public.room_players rp
+          WHERE rp.room_id = r.id AND rp.player_id = v_me
+       )
+     ORDER BY i.created_at DESC;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.decline_room_invite(
+  p_init_data TEXT,
+  p_room_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_me BIGINT := public.tg_validate_init_data(p_init_data);
+BEGIN
+  IF v_me IS NULL THEN
+    RAISE EXCEPTION 'invalid init data' USING ERRCODE = '28000';
+  END IF;
+  DELETE FROM public.room_invites WHERE room_id = p_room_id AND to_id = v_me;
+  RETURN true;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.club_fans_to_invite(
+  p_init_data TEXT,
+  p_room_id UUID,
+  p_limit INTEGER DEFAULT 20
+)
+RETURNS TABLE (
+  club_key TEXT,
+  club TEXT,
+  player_id BIGINT,
+  first_name TEXT,
+  last_name TEXT,
+  avatar_url TEXT
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_me BIGINT := public.tg_validate_init_data(p_init_data);
+BEGIN
+  IF v_me IS NULL THEN
+    RAISE EXCEPTION 'invalid init data' USING ERRCODE = '28000';
+  END IF;
+  -- The dedicated Alias lifecycle fixture has no fan-club/social tables.
+  -- Production uses the existing club_fans_invite.sql function body.
+  RETURN;
+END;
 $$;
 
 -- Mirror the permissive browser ACL/RLS that exists in Production before

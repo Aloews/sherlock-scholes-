@@ -2,6 +2,15 @@
 -- Run after the isolated setup and the two production SQL function definitions.
 BEGIN;
 
+-- Seed canonical cards referenced by the round-card rows below. The fixture
+-- mirrors the Production card_id -> cards(id) foreign key.
+INSERT INTO public.cards (id) VALUES
+  ('00000000-0000-4000-8000-000000000111'),
+  ('00000000-0000-4000-8000-000000000112'),
+  ('00000000-0000-4000-8000-000000000113'),
+  ('00000000-0000-4000-8000-000000000114'),
+  ('00000000-0000-4000-8000-000000000121');
+
 DO $test$
 DECLARE
   v_result RECORD;
@@ -21,6 +30,10 @@ BEGIN
     'authenticated clients must use the verified Rust API for round completion';
   ASSERT NOT has_function_privilege('service_role', 'public.end_round(uuid)', 'EXECUTE'),
     'the legacy round function must not be exposed through the service role';
+  ASSERT NOT has_function_privilege('service_role', 'public.pause_round(uuid, text)', 'EXECUTE'),
+    'voice pause must be available only through the authenticated Rust API';
+  ASSERT NOT has_function_privilege('service_role', 'public.resume_round(uuid, text)', 'EXECUTE'),
+    'voice resume must be available only through the authenticated Rust API';
   ASSERT has_function_privilege('postgres', 'public.end_round(uuid)', 'EXECUTE'),
     'the database owner retains permission for the server-side stale-room sweep';
   ASSERT NOT has_function_privilege('anon', 'public.sweep_stale_rooms(integer)', 'EXECUTE'),
@@ -36,6 +49,9 @@ BEGIN
   -- score, and returns the pending next round without activating it.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000001', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000001'),
+    ('00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000001');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES
     ('00000000-0000-4000-8000-000000000011',
@@ -44,11 +60,11 @@ BEGIN
     ('00000000-0000-4000-8000-000000000012',
      '00000000-0000-4000-8000-000000000001',
      '00000000-0000-4000-8000-000000000102', 2, 'pending', 8);
-  INSERT INTO public.round_cards (id, round_id, status) VALUES
-    ('00000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000011', 'correct'),
-    ('00000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000011', 'skipped'),
-    ('00000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000011', 'correct'),
-    ('00000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000011', 'pending');
+  INSERT INTO public.round_cards (id, round_id, card_id, status) VALUES
+    ('00000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000111', 'correct'),
+    ('00000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000112', 'skipped'),
+    ('00000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000113', 'correct'),
+    ('00000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000114', 'pending');
   INSERT INTO public.scores (room_id, team_id, round_id, points)
   VALUES (
     '00000000-0000-4000-8000-000000000001',
@@ -86,6 +102,8 @@ BEGIN
   -- A final round closes the room in the same transaction.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000002', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000002');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000021',
@@ -93,9 +111,10 @@ BEGIN
     '00000000-0000-4000-8000-000000000201',
     1, 'active', 7
   );
-  INSERT INTO public.round_cards (id, round_id, status)
+  INSERT INTO public.round_cards (id, round_id, card_id, status)
   VALUES ('00000000-0000-4000-8000-000000000121',
-          '00000000-0000-4000-8000-000000000021', 'correct');
+          '00000000-0000-4000-8000-000000000021',
+          '00000000-0000-4000-8000-000000000121', 'correct');
   SELECT * INTO v_result
     FROM public.end_round('00000000-0000-4000-8000-000000000021');
   ASSERT v_result.outcome = 'game_end', 'final round must return game_end';
@@ -107,6 +126,8 @@ BEGIN
   -- Pause is authenticated by signed initData, explainer-only, and idempotent.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000003', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000301', '00000000-0000-4000-8000-000000000003');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000031',
@@ -166,6 +187,8 @@ BEGIN
   -- is clamped when resumed after its remaining allowance has elapsed.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000004', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000401', '00000000-0000-4000-8000-000000000004');
   INSERT INTO public.rounds (
     id, room_id, team_id, round_number, status, explainer_id, paused_ms, paused_at
   ) VALUES (
@@ -186,6 +209,8 @@ BEGIN
   -- Inactive rounds are not paused, and resuming an unpaused round is harmless.
   INSERT INTO public.rooms (id, status) VALUES
     ('00000000-0000-4000-8000-000000000005', 'playing');
+  INSERT INTO public.teams (id, room_id) VALUES
+    ('00000000-0000-4000-8000-000000000501', '00000000-0000-4000-8000-000000000005');
   INSERT INTO public.rounds (id, room_id, team_id, round_number, status, explainer_id)
   VALUES (
     '00000000-0000-4000-8000-000000000051',
