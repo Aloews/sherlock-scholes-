@@ -188,7 +188,7 @@ REVOKE ALL ON public.room_invites FROM PUBLIC, anon, authenticated;
 CREATE OR REPLACE FUNCTION public.room_invite_ttl()
 RETURNS INTERVAL
 LANGUAGE SQL IMMUTABLE
-AS $ SELECT interval '2 hours' $;
+AS $$ SELECT interval '2 hours' $$;
 
 CREATE OR REPLACE FUNCTION public.invite_to_room(
   p_init_data TEXT,
@@ -196,7 +196,7 @@ CREATE OR REPLACE FUNCTION public.invite_to_room(
   p_to_id BIGINT
 )
 RETURNS BOOLEAN
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_from BIGINT := public.tg_validate_init_data(p_init_data);
 BEGIN
@@ -228,7 +228,7 @@ BEGIN
     SET from_id = EXCLUDED.from_id, created_at = now();
   RETURN true;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.pending_room_invites(p_init_data TEXT)
 RETURNS TABLE (
@@ -241,7 +241,7 @@ RETURNS TABLE (
   players INTEGER,
   created_at TIMESTAMPTZ
 )
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_me BIGINT := public.tg_validate_init_data(p_init_data);
 BEGIN
@@ -269,14 +269,14 @@ BEGIN
        )
      ORDER BY i.created_at DESC;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.decline_room_invite(
   p_init_data TEXT,
   p_room_id UUID
 )
 RETURNS BOOLEAN
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_me BIGINT := public.tg_validate_init_data(p_init_data);
 BEGIN
@@ -286,7 +286,7 @@ BEGIN
   DELETE FROM public.room_invites WHERE room_id = p_room_id AND to_id = v_me;
   RETURN true;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION public.club_fans_to_invite(
   p_init_data TEXT,
@@ -301,7 +301,7 @@ RETURNS TABLE (
   last_name TEXT,
   avatar_url TEXT
 )
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_me BIGINT := public.tg_validate_init_data(p_init_data);
 BEGIN
@@ -312,7 +312,7 @@ BEGIN
   -- Production uses the existing club_fans_invite.sql function body.
   RETURN;
 END;
-$;
+$$;
 
 -- Mirror the permissive browser ACL/RLS that exists in Production before
 -- the Rust cutover. The 0019 migration and alias_runtime_role.test.sql must
