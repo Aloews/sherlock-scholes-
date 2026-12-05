@@ -60,6 +60,15 @@ Entry point: `cargo run --release --manifest-path services/football-dynasty/Carg
 - The workflow retains `20 5 * * *` (05:20 UTC), the initial fame-ordered 800-card window, and the rolling 800-card catalogue window. Both scheduled writes now invoke the Rust binary in this branch; PR validation retains the Python parser as the regression oracle and also runs Rust formatting and collector tests.
 - The worker is dry-run by default; writes require both `--apply` and `APPLY=1`. Production cron promotion is still gated on exact-head CI and a controlled source/data reconciliation; no production writes are claimed from this PR.
 
+### Forecast virtual bankroll — Rust RPC worker
+
+Entry point: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin paper_bankroll`.
+
+- The worker keeps the original RPC order: `settle_llm_paper_bankroll` completes before `train_llm_paper_policy` starts.
+- It preserves the same PostgREST endpoints, service-role authentication, empty JSON request bodies, 30-second per-call timeout, and response normalization (first array row, otherwise the original value).
+- The forecast workflow keeps its `40 5 * * *` schedule and Monday-only training step. Only the virtual-bankroll invocation has moved from Python to Rust.
+- The wider NumPy forecast pipeline (training, grading, calibration, selection) and the separate forecast-duel model remain Python pending differential numerical tests; they are not represented as migrated by this worker.
+
 ## Remaining production Python jobs
 
 The following scheduled jobs still need individual vertical-slice ports. Their source providers, request budgets, schema/RPC contracts, and schedule must be captured before changing execution:
@@ -72,7 +81,7 @@ The following scheduled jobs still need individual vertical-slice ports. Their s
 | `espn-results-refresh.yml` | 04:00 | ESPN player stats | Rust collector is the first port; downstream SQL RPCs remain unchanged |
 | `women-stats-backfill.yml` | 01:00 | Women's ESPN 365-day coverage and award-candidate snapshot | Rust handles ESPN ingestion; coverage gate and candidate ranking still need porting |
 | `player-honours.yml` | 05:20 | Card honours builder | Preserve source priority, chronology and idempotent card updates |
-| `forecast.yml` | 05:40 | Forecast pipeline, paper bankroll and duels | Preserve model version, fixtures cut-off, settlement and accounting invariants |
+| `forecast.yml` | 05:40 | NumPy forecast training/grading/calibration/picking and duel retraining | Virtual-bankroll RPC worker is Rust; preserve model version, fixtures cut-off, settlement and accounting invariants while porting the model pipeline |
 | `player-market-value-refresh.yml` | 07:00 | Transfermarkt player values and young-talent refresh | Respect source rate limits and data provenance |
 | `multimarket-odds-collection.yml` | 07:20 | The Odds API collection | Preserve the credit ledger and minimum live-score reserve; never broaden market requests without budget proof |
 | `player-profile-data.yml` | 03:00, 11:00, 19:00 | Transfermarkt/Soccerwiki profile enrichment | Preserve per-provider checkpoints, retry windows and field-level provenance |
