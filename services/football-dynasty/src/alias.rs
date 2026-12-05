@@ -911,6 +911,7 @@ struct AliasRoundPauseState {
 
 #[derive(Debug, FromRow)]
 struct AliasRoundPauseContext {
+    room_id: Uuid,
     explainer_id: Option<i64>,
     round_status: String,
     paused_at: Option<DateTime<Utc>>,
@@ -1084,7 +1085,8 @@ async fn alias_pause_round(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
 
     let round = sqlx::query_as::<_, AliasRoundPauseContext>(
-        "SELECT r.explainer_id,
+        "SELECT r.room_id,
+                r.explainer_id,
                 r.status AS round_status,
                 r.paused_at,
                 r.paused_ms,
@@ -1100,6 +1102,13 @@ async fn alias_pause_round(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
+        .bind(round.room_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !member_locked {
+        return Err(ApiError::not_found());
+    }
     if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1147,7 +1156,8 @@ async fn alias_resume_round(
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
 
     let round = sqlx::query_as::<_, AliasRoundPauseContext>(
-        "SELECT r.explainer_id,
+        "SELECT r.room_id,
+                r.explainer_id,
                 r.status AS round_status,
                 r.paused_at,
                 r.paused_ms,
@@ -1163,6 +1173,13 @@ async fn alias_resume_round(
     .await?
     .ok_or_else(ApiError::not_found)?;
 
+    let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
+        .bind(round.room_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !member_locked {
+        return Err(ApiError::not_found());
+    }
     if round.explainer_id != Some(identity.telegram_id) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
