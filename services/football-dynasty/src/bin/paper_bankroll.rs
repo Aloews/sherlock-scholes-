@@ -13,16 +13,20 @@ fn normalize_rpc_response(value: Value) -> Value {
     }
 }
 
+fn rpc_endpoint(base_url: &str, function: &str) -> String {
+    format!(
+        "{}/rest/v1/rpc/{function}",
+        base_url.trim_end_matches('/')
+    )
+}
+
 async fn call_rpc(
     client: &Client,
     base_url: &str,
     key: &str,
     function: &str,
 ) -> Result<Value, BoxError> {
-    let endpoint = format!(
-        "{}/rest/v1/rpc/{function}",
-        base_url.trim_end_matches('/')
-    );
+    let endpoint = rpc_endpoint(base_url, function);
     let response = client
         .post(endpoint)
         .header("apikey", key)
@@ -83,6 +87,14 @@ async fn main() -> Result<(), BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rpc_endpoint_trims_trailing_base_url_slashes() {
+        assert_eq!(
+            rpc_endpoint("https://example.supabase.co/", "settle_llm_paper_bankroll"),
+            "https://example.supabase.co/rest/v1/rpc/settle_llm_paper_bankroll"
+        );
+    }
 
     #[test]
     fn unwraps_first_row_from_postgrest_rpc_arrays() {
