@@ -919,6 +919,8 @@ struct AliasRoundPauseContext {
     current_round_id: Option<Uuid>,
 }
 
+const ALIAS_NON_EXPLAINER_END_GRACE_MS: i64 = 4_000;
+
 async fn alias_end_round(
     State(state): State<AppState>,
     Extension(identity): Extension<Identity>,
@@ -926,18 +928,46 @@ async fn alias_end_round(
 ) -> Result<Json<AliasRoundEndResponse>, ApiError> {
     let mut tx = state.db.begin().await?;
     set_alias_database_context(&mut tx, identity.telegram_id).await?;
-    let (room_id, round_status, room_status, current_round_id) =
-        sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>)>(
-            "SELECT r.room_id, r.status, ro.status, ro.current_round_id
-               FROM public.rounds AS r
-               JOIN public.rooms AS ro ON ro.id = r.room_id
-              WHERE r.id = $1
-              FOR UPDATE OF ro, r",
-        )
-        .bind(round_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+    let max_pause_ms = i32::try_from(sherlock_core::MAX_ROUND_PAUSE_MS).unwrap_or(i32::MAX);
+    let (
+        room_id,
+        round_status,
+        room_status,
+        current_round_id,
+        explainer_id,
+        fallback_deadline_elapsed,
+    ) = sqlx::query_as::<_, (Uuid, String, String, Option<Uuid>, Option<i64>, bool)>(
+        "SELECT r.room_id,
+                r.status,
+                ro.status,
+                ro.current_round_id,
+                r.explainer_id,
+                CASE
+                  WHEN r.started_at IS NULL THEN false
+                  ELSE statement_timestamp() >=
+                    r.started_at
+                    + make_interval(secs => r.time_seconds::double precision)
+                    + GREATEST(r.paused_ms, 0)::double precision * interval '1 millisecond'
+                    + CASE
+                        WHEN r.paused_at IS NULL THEN interval '0 seconds'
+                        ELSE LEAST(
+                          GREATEST(statement_timestamp() - r.paused_at, interval '0 seconds'),
+                          GREATEST($2 - r.paused_ms, 0)::double precision * interval '1 millisecond'
+                        )
+                      END
+                    + ($3::double precision * interval '1 millisecond')
+                END AS fallback_deadline_elapsed
+           FROM public.rounds AS r
+           JOIN public.rooms AS ro ON ro.id = r.room_id
+          WHERE r.id = $1
+          FOR UPDATE OF ro, r",
+    )
+    .bind(round_id)
+    .bind(max_pause_ms)
+    .bind(ALIAS_NON_EXPLAINER_END_GRACE_MS)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
 
     let member_locked: bool = sqlx::query_scalar("SELECT public.alias_lock_room_member($1)")
         .bind(room_id)
@@ -959,6 +989,16 @@ async fn alias_end_round(
     }
     if round_status != "active" || room_status != "playing" || current_round_id != Some(round_id) {
         return Err(ApiError::conflict("alias_round_not_current"));
+    }
+    // The explainer may finish the round early (for example after all cards
+    // are decided). Other room members are only the recovery runner: they may
+    // claim the round after its server-calculated deadline and the same
+    // four-second minimum grace used by the browser watchdog.
+    if explainer_id != Some(identity.telegram_id) && !fallback_deadline_elapsed {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "only_explainer_may_end_before_deadline",
+        ));
     }
 
     let claimed = sqlx::query_as::<_, AliasRoundClaim>(
