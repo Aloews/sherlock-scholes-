@@ -13,7 +13,7 @@ from typing import Any
 import requests
 from dotenv import load_dotenv
 
-from espn_stats import WOMEN_LEAGUES, collect
+from espn_stats import WOMEN_LEAGUES
 
 ROOT = Path(__file__).resolve().parents[1]
 MIN_ROWS = 100
@@ -121,9 +121,17 @@ def main() -> int:
             "status": "backfill_started", "days": 365, "leagues": sorted(WOMEN_LEAGUES),
             "existing_rows": len(existing),
         }))
-        result = collect(365, dry_run=False, only=codes)
-        if result != 0:
-            return result
+        collector = subprocess.run(
+            [
+                "cargo", "run", "--release",
+                "--manifest-path", str(ROOT / "services" / "football-dynasty" / "Cargo.toml"),
+                "--bin", "espn_stats", "--", "--days", "365", "--leagues", codes,
+            ],
+            cwd=ROOT,
+            check=False,
+        )
+        if collector.returncode != 0:
+            return collector.returncode
 
         refreshed = read_women_stats(base, key, today)
         if needs_backfill(refreshed):

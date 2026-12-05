@@ -24,7 +24,7 @@ export function useRoom() {
       setLoading(true);
       setError(null);
       try {
-        const room = await roomService.createRoom(player.id, settings, mode);
+        const room = await roomService.createRoom(settings, mode);
         trackEvent('room_create', { mode });
         const [teams, roomPlayers] = await Promise.all([
           roomService.fetchTeams(room.id),
@@ -56,7 +56,7 @@ export function useRoom() {
       setLoading(true);
       setError(null);
       try {
-        const room = await roomService.joinRoom(code, player.id);
+        const room = await roomService.joinRoom(code);
         const [teams, roomPlayers] = await Promise.all([
           roomService.fetchTeams(room.id),
           roomService.fetchRoomPlayers(room.id),
@@ -73,7 +73,7 @@ export function useRoom() {
         const msg = err instanceof Error ? err.message : '';
         setError(
           msg === 'ROOM_FULL_1V1' ? t('lobby.room_full_1v1')
-          : msg === 'Room not found or game already started' ? t('errors.room_not_found')
+          : msg === 'ROOM_NOT_FOUND_OR_STARTED' ? t('errors.room_not_found')
           : t('errors.join_failed'),
         );
       } finally {
@@ -86,7 +86,7 @@ export function useRoom() {
   const leaveRoom = useCallback(async () => {
     const { room } = useGameStore.getState();
     if (!room || !player) return;
-    await roomService.leaveRoom(room.id, player.id);
+    await roomService.leaveRoom(room.id);
     useGameStore.getState().reset();
     navigate('/');
   }, [player, navigate]);

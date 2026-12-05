@@ -48,6 +48,10 @@ on:
   workflow_dispatch:
 
 
+concurrency:
+  group: player-stats-sql-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   sql-regression:
     runs-on: ubuntu-latest

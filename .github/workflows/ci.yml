@@ -18,6 +18,10 @@ on:
   # ask for one short of pushing an empty commit.
   workflow_dispatch: {}
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   qwen-agent-policy:
     permissions:

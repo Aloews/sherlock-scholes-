@@ -1,22 +1,34 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  rpc: vi.fn(),
   from: vi.fn(),
   pickCardIds: vi.fn(),
+  createAliasRoom: vi.fn(),
+  joinAliasRoom: vi.fn(),
+  leaveAliasRoom: vi.fn(),
+  assignAliasRoomTeam: vi.fn(),
+  setAliasRoomDeckFilter: vi.fn(),
 }));
 
 vi.mock('@/shared/lib/supabase', () => ({
-  supabase: { rpc: mocks.rpc, from: mocks.from },
+  supabase: { from: mocks.from },
 }));
 vi.mock('@/features/game/cardRandomizer', () => ({
   pickCardIds: mocks.pickCardIds,
 }));
 vi.mock('@/shared/lib/analytics', () => ({ trackEvent: vi.fn() }));
 vi.mock('@/shared/lib/telegram', () => ({ getRawInitData: () => 'signed-init-data' }));
+vi.mock('@/features/room/roomLifecycle', () => ({
+  createAliasRoom: (...args: unknown[]) => mocks.createAliasRoom(...args),
+  joinAliasRoom: (...args: unknown[]) => mocks.joinAliasRoom(...args),
+  leaveAliasRoom: (...args: unknown[]) => mocks.leaveAliasRoom(...args),
+  assignAliasRoomTeam: (...args: unknown[]) => mocks.assignAliasRoomTeam(...args),
+  setAliasRoomDeckFilter: (...args: unknown[]) => mocks.setAliasRoomDeckFilter(...args),
+}));
 
-import { createRoom, joinRoom } from './roomService';
+import { createRoom, joinRoom, leaveRoom, assignTeam, setRoomDeckFilter } from './roomService';
 import type { DeckFilter } from '@/shared/types/deck';
+import type { CardCategory, RoomSettings } from '@/shared/types/database';
 
 const validRoom = {
   id: 'room-123',
@@ -27,142 +39,118 @@ const validRoom = {
   settings: { categories: null, cards_per_round: 5, total_rounds: 3, round_seconds: 60 },
 };
 
-function queryBuilder(table: string, calls: Array<{ table: string; method: string; args: unknown[] }>, room = validRoom) {
-  let proxy: Record<string | symbol, unknown>;
-  proxy = new Proxy({}, {
-    get(_target, property) {
-      if (property === 'then') {
-        return (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => {
-          const isStatusCheck = table === 'rooms' && calls.some((call) =>
-            call.table === 'rooms' && call.method === 'select' && call.args[0] === 'status'
-          );
-          const result = table === 'rooms'
-            ? { data: isStatusCheck ? { status: 'waiting' } : room, error: null }
-            : { data: null, error: null };
-          return Promise.resolve(result).then(resolve, reject);
-        };
-      }
-      return (...args: unknown[]) => {
-        calls.push({ table, method: String(property), args });
-        return proxy;
-      };
-    },
-  });
-  return proxy;
-}
-
 beforeEach(() => {
-  mocks.rpc.mockReset();
-  mocks.from.mockReset();
-  mocks.pickCardIds.mockReset();
+  for (const mock of Object.values(mocks)) mock.mockReset();
 });
 
-afterEach(() => vi.restoreAllMocks());
+describe('authenticated Rust lobby mutation contract', () => {
+  it('refuses to join with a malformed code before making a server request', async () => {
+    await expect(joinRoom('A')).rejects.toThrow('INVALID_ROOM_CODE');
+    expect(mocks.joinAliasRoom).not.toHaveBeenCalled();
+  });
 
-describe('room code contract', () => {
-  it('refuses to join with a one-character code before querying the database', async () => {
-    await expect(joinRoom('A', 200)).rejects.toThrow('INVALID_ROOM_CODE');
+  it('normalizes the full invitation code and sends only the code plus signed initData', async () => {
+    mocks.joinAliasRoom.mockResolvedValue(validRoom);
+
+    const room = await joinRoom('ab12cd');
+
+    expect(room.code).toBe('AB12CD');
+    expect(mocks.joinAliasRoom).toHaveBeenCalledWith('AB12CD', 'signed-init-data');
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('normalizes and passes the full six-character code into the room lookup', async () => {
-    const calls: Array<{ table: string; method: string; args: unknown[] }> = [];
-    mocks.from.mockImplementation((table: string) => queryBuilder(table, calls));
-    await joinRoom('ab12cd', 200);
-    expect(calls).toContainEqual({ table: 'rooms', method: 'eq', args: ['code', 'AB12CD'] });
-    expect(calls).toContainEqual({ table: 'rooms', method: 'eq', args: ['status', 'waiting'] });
+  it('validates the room code returned by the Rust create endpoint', async () => {
+    mocks.createAliasRoom.mockResolvedValue({ ...validRoom, code: 'A' });
+    await expect(createRoom()).rejects.toThrow('INVALID_ROOM_CODE_RETURNED');
   });
 
-  it('rejects a room row whose stored code is shorter than six characters', async () => {
-    const calls: Array<{ table: string; method: string; args: unknown[] }> = [];
-    mocks.from.mockImplementation((table: string) => queryBuilder(table, calls, { ...validRoom, code: 'A' }));
+  it('creates a team room through Rust without sending a client-supplied host ID', async () => {
+    mocks.createAliasRoom.mockResolvedValue(validRoom);
+    const settings: Partial<RoomSettings> = {
+      categories: ['coach'] as CardCategory[],
+      deck: { categories: ['coach'] as CardCategory[], card_ids: ['c1', 'c2'] },
+    };
 
-    await expect(joinRoom('AB12CD', 200)).rejects.toThrow('INVALID_ROOM_CODE_RETURNED');
-    expect(mocks.rpc).not.toHaveBeenCalled();
-  });
-
-  it('rejects a 1v1 join response that does not contain the full code', async () => {
-    const calls: Array<{ table: string; method: string; args: unknown[] }> = [];
-    mocks.from.mockImplementation((table: string) => queryBuilder(table, calls, { ...validRoom, mode: '1v1' }));
-    mocks.rpc.mockResolvedValue({ data: { ...validRoom, mode: '1v1', code: 'A' }, error: null });
-
-    await expect(joinRoom('AB12CD', 200)).rejects.toThrow('INVALID_ROOM_CODE_RETURNED');
-  });
-
-  it('does not return a created room unless the generated code has six valid characters', async () => {
-    mocks.rpc.mockResolvedValue({
-      data: { ...validRoom, code: 'A' },
-      error: null,
-    });
-    await expect(createRoom(100)).rejects.toThrow('INVALID_ROOM_CODE_RETURNED');
-    expect(mocks.rpc).toHaveBeenCalledWith('create_team_room', expect.objectContaining({ p_host_id: 100 }));
-  });
-
-  it('returns the full generated code from room creation', async () => {
-    mocks.rpc.mockResolvedValue({ data: validRoom, error: null });
-    const room = await createRoom(100);
-    expect(room.code).toBe('AB12CD');
-    expect(room.code).toHaveLength(6);
-  });
-
-  it('preserves an AI-selected category and exact card IDs in team-room settings', async () => {
-    const deck: DeckFilter = { categories: ['coach'], card_ids: ['coach-1', 'coach-2', 'coach-3'] };
-    mocks.rpc.mockResolvedValue({ data: validRoom, error: null });
-
-    await createRoom(100, { categories: ['coach'], deck });
-
-    expect(mocks.rpc).toHaveBeenCalledWith('create_team_room', {
-      p_host_id: 100,
-      p_settings: expect.objectContaining({ categories: ['coach'], deck }),
-    });
-  });
-
-  it('sizes a 1v1 round to the resolved AI deck and preserves the full room code', async () => {
-    const deck: DeckFilter = { categories: ['stadium'], card_ids: ['stadium-1', 'stadium-2', 'stadium-3'] };
-    mocks.rpc.mockResolvedValue({ data: { ...validRoom, mode: '1v1' }, error: null });
-
-    const room = await createRoom(100, { total_rounds: 5, categories: ['stadium'], deck }, '1v1');
+    const room = await createRoom(settings);
 
     expect(room.code).toBe('AB12CD');
-    expect(room.code).toHaveLength(6);
-    expect(mocks.rpc).toHaveBeenCalledWith('create_1v1_room', {
-      p_host_id: 100,
-      p_settings: expect.objectContaining({
+    expect(mocks.createAliasRoom).toHaveBeenCalledWith(
+      expect.objectContaining({ ...settings, cards_per_round: 5, total_rounds: 3, round_seconds: 60 }),
+      'team',
+      'signed-init-data',
+    );
+    expect(JSON.stringify(mocks.createAliasRoom.mock.calls)).not.toContain('host_id');
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('preserves selected AI card IDs and sizes a 1v1 round to that deck', async () => {
+    mocks.createAliasRoom.mockResolvedValue({ ...validRoom, mode: '1v1' });
+    const deck: DeckFilter = {
+      categories: ['stadium'],
+      card_ids: ['stadium-1', 'stadium-2', 'stadium-3'],
+    };
+
+    await createRoom({ total_rounds: 5, categories: ['stadium'], deck }, '1v1');
+
+    expect(mocks.createAliasRoom).toHaveBeenCalledWith(
+      expect.objectContaining({
         categories: ['stadium'],
         deck,
         total_rounds: 5,
         cards_per_round: 3,
       }),
-    });
+      '1v1',
+      'signed-init-data',
+    );
   });
 
-  it('keeps 100 cards per round when the AI deck contains 100 cards', async () => {
+  it('caps a 1v1 deck at 100 cards', async () => {
+    mocks.createAliasRoom.mockResolvedValue({ ...validRoom, mode: '1v1' });
     const deck: DeckFilter = {
       categories: ['player'],
-      card_ids: Array.from({ length: 100 }, (_, index) => `player-${index}`),
+      card_ids: Array.from({ length: 120 }, (_, index) => `player-${index}`),
     };
-    mocks.rpc.mockResolvedValue({ data: { ...validRoom, mode: '1v1' }, error: null });
 
-    await createRoom(100, { categories: ['player'], deck }, '1v1');
+    await createRoom({ categories: ['player'], deck }, '1v1');
 
-    expect(mocks.rpc).toHaveBeenCalledWith('create_1v1_room', {
-      p_host_id: 100,
-      p_settings: expect.objectContaining({ cards_per_round: 100, deck }),
-    });
+    expect(mocks.createAliasRoom).toHaveBeenCalledWith(
+      expect.objectContaining({ cards_per_round: 100 }),
+      '1v1',
+      'signed-init-data',
+    );
   });
 
-  it('validates codes returned by the 1v1 room creator', async () => {
-    mocks.rpc.mockResolvedValue({ data: { ...validRoom, mode: '1v1', code: 'A' }, error: null });
-    await expect(createRoom(100, {}, '1v1')).rejects.toThrow('INVALID_ROOM_CODE_RETURNED');
-    expect(mocks.rpc).toHaveBeenCalledWith('create_1v1_room', expect.objectContaining({ p_host_id: 100 }));
+  it('sends leave through Rust and performs no browser-side deletes', async () => {
+    await leaveRoom('room-123');
+
+    expect(mocks.leaveAliasRoom).toHaveBeenCalledWith('room-123', 'signed-init-data');
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('joins a 1v1 room only with the full normalized code', async () => {
-    const calls: Array<{ table: string; method: string; args: unknown[] }> = [];
-    mocks.from.mockImplementation((table: string) => queryBuilder(table, calls, { ...validRoom, mode: '1v1' }));
-    mocks.rpc.mockResolvedValue({ data: { ...validRoom, mode: '1v1' }, error: null });
-    await joinRoom('ab12cd', 200);
-    expect(calls).toContainEqual({ table: 'rooms', method: 'eq', args: ['code', 'AB12CD'] });
-    expect(mocks.rpc).toHaveBeenCalledWith('join_1v1_room', { p_room_id: 'room-123', p_player_id: 200 });
+  it('assigns only the caller-owned membership through Rust', async () => {
+    await assignTeam('room-player-1', 'team-2');
+
+    expect(mocks.assignAliasRoomTeam).toHaveBeenCalledWith(
+      'room-player-1',
+      'team-2',
+      'signed-init-data',
+    );
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('persists deck changes through the authenticated Rust route', async () => {
+    const settings = { categories: ['player'], deck: { categories: ['player'] } };
+    mocks.setAliasRoomDeckFilter.mockResolvedValue(settings);
+
+    await expect(
+      setRoomDeckFilter('room-123', { categories: ['player'], lang: 'ru' }),
+    ).resolves.toEqual(settings);
+
+    expect(mocks.setAliasRoomDeckFilter).toHaveBeenCalledWith(
+      'room-123',
+      { categories: ['player'] },
+      'signed-init-data',
+    );
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,7 @@ macro_rules! fd_query_scalar {
     };
 }
 
+pub mod alias;
 pub mod api;
 pub mod auth;
 pub mod config;
@@ -33,8 +34,11 @@ pub mod match_engine;
 pub mod match_intelligence;
 pub mod spatial;
 pub mod competition;
+pub mod collectors;
 pub mod player_lifecycle;
 pub mod http;
+pub mod live_scores;
+pub mod national_fixtures;
 pub mod simulation;
 pub mod living_world;
 pub mod state;

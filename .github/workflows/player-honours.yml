@@ -6,6 +6,7 @@ on:
       - '.github/workflows/player-honours.yml'
       - 'docs/cards_honours_build.py'
       - 'docs/test_cards_honours_build.py'
+      - 'services/football-dynasty/**'
       - 'src/shared/lib/honours.ts'
       - 'src/shared/lib/honours.test.ts'
       - 'src/shared/types/database.ts'
@@ -23,6 +24,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-python@v5
         with:
@@ -36,6 +38,12 @@ jobs:
 
       - name: Compile honours sync
         run: python -m py_compile docs/cards_honours_build.py
+
+      - name: Check Rust honours parser formatting
+        run: rustfmt --edition 2024 --check services/football-dynasty/src/collectors/player_honours.rs services/football-dynasty/src/bin/player_honours.rs
+
+      - name: Test Rust honours parser and merge contracts
+        run: cargo test --manifest-path services/football-dynasty/Cargo.toml collectors::player_honours
 
 
   sync:
@@ -52,15 +60,7 @@ jobs:
       APPLY: '1'
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-          cache-dependency-path: football_scraper/requirements.txt
-
-      - name: Install scraper dependencies
-        run: pip install -r football_scraper/requirements.txt
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Verify production secrets are present
         shell: bash
@@ -69,8 +69,8 @@ jobs:
           test -n "$SUPABASE_URL" || { echo "::error::SUPABASE_URL is missing"; exit 1; }
           test -n "$SUPABASE_KEY" || { echo "::error::SUPABASE_KEY is missing"; exit 1; }
 
-      - name: Refresh the highest-fame player cards
-        run: python docs/cards_honours_build.py --limit 800 --apply
+      - name: Refresh the highest-fame player cards with the shared Rust collector
+        run: cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin player_honours -- --limit 800 --apply
 
       - name: Calculate rolling catalogue window
         id: window
@@ -102,7 +102,7 @@ jobs:
 
       - name: Refresh the rolling player-card catalogue window
         if: steps.window.outputs.count > 800
-        run: python docs/cards_honours_build.py --limit 800 --offset "${{ steps.window.outputs.offset }}" --apply
+        run: cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin player_honours -- --limit 800 --offset "${{ steps.window.outputs.offset }}" --apply
 
       - name: Report sync completion
         if: always()

@@ -5,6 +5,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "services/football-dynasty/**"
+      - "services/sherlock-core/**"
+      - "contracts/**"
       - "supabase/migrations/**"
       - "supabase/tests/**"
       - ".github/workflows/rust-engine.yml"
@@ -13,6 +15,8 @@ on:
     branches: [main, feat/dynasty-rust-engine-core-20261119, feat/dynasty-squad-inspection-20261127, "fix/fd-*"]
     paths:
       - "services/football-dynasty/**"
+      - "services/sherlock-core/**"
+      - "contracts/**"
       - "docs/MAP.md"
       - "supabase/tests/**"
       - ".github/workflows/rust-engine.yml"
@@ -22,8 +26,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: rust-engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   rust:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -50,6 +60,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - name: Create Supabase roles in disposable PostgreSQL
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE ROLE fd_app NOLOGIN;"
       - name: Apply complete PostgreSQL migration chain
         run: |
           for migration in migrations/*.sql; do
@@ -57,8 +70,22 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
           done
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/living_world_postgres.sql
+      - name: Verify live-score authorization migration parity
+        run: cmp migrations/0018_live_score_invoker_auth.sql ../../supabase/migrations/20261204192000_live_score_invoker_auth.sql
+      - name: Verify Alias runtime RLS migration parity
+        run: cmp migrations/0019_alias_runtime_role_rls.sql ../../supabase/migrations/20261204220000_alias_runtime_role_rls.sql
+      - name: Verify national fixtures Rust migration parity
+        run: cmp migrations/0020_national_fixtures_rust_api.sql ../../supabase/migrations/20261205210000_national_fixtures_rust_api.sql
+      - name: Verify Alias invite migration parity
+        run: cmp migrations/0021_alias_invites_rust_api.sql ../../supabase/migrations/20261205220000_alias_invites_rust_api.sql
       - name: Verify service and Supabase migration parity
         run: cmp migrations/0011_match_rosters_events.sql ../../supabase/migrations/20261119160000_football_dynasty_match_engine.sql
+      - name: Verify Vault-backed live-score invoker authorization
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/espn_live_scores_rust_auth_setup.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/espn_live_scores_rust_auth.test.sql
+      - name: Verify national fixtures Rust cron dispatch contract
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/national_fixtures_rust_api.sql
       - name: Verify spatial migration parity
         run: cmp migrations/0012_match_spatial_events.sql ../../supabase/migrations/20261120170000_football_dynasty_spatial_events.sql
       - name: Verify living world migration parity
@@ -76,15 +103,39 @@ jobs:
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='football_dynasty_test' AND pid <> pg_backend_pid();"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "DROP DATABASE football_dynasty_test;"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE football_dynasty_test;"
+      - name: Check Sports.ru Rust formatting
+        run: rustfmt --edition 2024 --check src/collectors/sports_ru.rs src/collectors/sports_ru_stats.rs src/bin/sports_ru_stats.rs
+      - name: Check new Rust API and worker formatting
+        run: rustfmt --edition 2024 --check src/alias.rs src/bin/paper_bankroll.rs
       - name: Run Clippy with warnings denied
         run: cargo clippy --all-targets -- -D warnings
-      - name: Compile and test engine and API
+      - name: Compile and test shared Rust API
+        run: cargo test --all-targets
+      - name: Check Sherlock core formatting
+        working-directory: services/sherlock-core
+        run: cargo fmt --all -- --check
+      - name: Run Sherlock core Clippy
+        working-directory: services/sherlock-core
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run Sherlock core tests
+        working-directory: services/sherlock-core
         run: cargo test --all-targets
       - name: Verify owner-scoped PostgreSQL RLS policies
         run: |
           RLS_DATABASE_URL="postgres://postgres:postgres@localhost:5432/football_dynasty_rls_test"
           psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE football_dynasty_rls_test"
-          psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN"
+          psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $roles$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+              EXECUTE 'CREATE ROLE anon NOLOGIN';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+              EXECUTE 'CREATE ROLE authenticated NOLOGIN';
+            END IF;
+          END
+          $roles$;
+          SQL
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261105203942_football_dynasty_foundation.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261105204011_football_dynasty_rls_hardening.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261110100000_football_dynasty_owner_rls.sql
@@ -95,11 +146,32 @@ jobs:
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261119150000_football_dynasty_season_year_alignment.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/football_dynasty_rls.test.sql
           psql "$RLS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/football_dynasty_owner_rls.test.sql
+      - name: Alias lifecycle PostgreSQL and authenticated Rust API tests
+        working-directory: services/football-dynasty
+        run: |
+          psql "postgres://postgres:postgres@localhost:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE sherlock_alias_test"
+          ALIAS_DATABASE_URL="postgres://postgres:postgres@localhost:5432/sherlock_alias_test"
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle_setup.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112170000_alias_card_decision_timestamp.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/end_round_rpc.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112160000_restrict_alias_end_round_rpc.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/pause_round_on_voice_drop.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/migrations/20261112143000_fix_alias_pause_resume_column_ambiguity.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0019_alias_runtime_role_rls.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/0021_alias_invites_rust_api.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_runtime_role.test.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -f ../../supabase/tests/alias_round_lifecycle.test.sql
+          psql "$ALIAS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP FUNCTION public.end_round(UUID)"
+          DATABASE_URL="$ALIAS_DATABASE_URL" cargo test --test alias_round_plan_api -- --ignored
       - name: Compile release binary
         run: cargo build --release
+      - name: Build Vercel Rust container with shared Sherlock core
+        working-directory: .
+        run: docker build --file services/football-dynasty/Dockerfile.vercel --tag sherlock-scholes-rust-api:ci services
 
       # Export the exact Cargo resolution exercised by Clippy/tests/release.
-      # The Vercel container consumes this committed lockfile with --locked.
+      # This artifact is verification evidence only: Dockerfile.vercel currently
+      # resolves its own graph because Cargo.lock is not committed in this branch.
       - name: Export resolved Football Dynasty Cargo.lock
         uses: actions/upload-artifact@v4
         with:
