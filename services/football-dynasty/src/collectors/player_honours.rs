@@ -13,15 +13,9 @@
 use chrono::Utc;
 use regex::Regex;
 use reqwest::{Client, StatusCode};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
-    collections::HashMap,
-    env,
-    error::Error,
-    fs,
-    path::PathBuf,
-    sync::LazyLock,
-    time::Duration,
+    collections::HashMap, env, error::Error, fs, path::PathBuf, sync::LazyLock, time::Duration,
 };
 use tokio::time::sleep;
 
@@ -33,23 +27,18 @@ const REQUEST_PAUSE: Duration = Duration::from_millis(1_100);
 
 static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[(?:[^\]|]*\|)?([^\]|]+)\]\]").unwrap());
-static CITATION_TAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?is)\{\{\s*(?:cite|citation|ref|web)\b.*$").unwrap()
-});
-static TEMPLATE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{\{[^{}]*\}\}").unwrap());
-static REF_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<ref[^>]*>.*?</ref>").unwrap());
+static CITATION_TAIL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)\{\{\s*(?:cite|citation|ref|web)\b.*$").unwrap());
+static TEMPLATE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{\{[^{}]*\}\}").unwrap());
+static REF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?is)<ref[^>]*>.*?</ref>").unwrap());
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<[^>]+>").unwrap());
-static WHITESPACE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s+").unwrap());
+static WHITESPACE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
 static COUNT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(\s*'{0,3}(\d+)'{0,3}\s*\)\s*$").unwrap());
 static HONOUR_HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?im)^==\s*([^=]*(?:достижени|титул|награ)[^=]*?)\s*==\s*$").unwrap()
 });
-static NEXT_SECTION_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^==[^=]").unwrap());
+static NEXT_SECTION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^==[^=]").unwrap());
 static CLUB_HEADING_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^====\s*([^=]+?)\s*====").unwrap());
 static SUBHEADING_RE: LazyLock<Regex> =
@@ -71,16 +60,13 @@ static PERSONAL_AWARD_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SUFFIX_COUNT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s*(?:×|x)\s*(\d+)\s*$").unwrap());
-static YEAR_SUFFIX_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(20\d{2})$").unwrap());
-static YEAR_END_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s20\d{2}$").unwrap());
+static YEAR_SUFFIX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(20\d{2})$").unwrap());
+static YEAR_END_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s20\d{2}$").unwrap());
 static LEADING_HOLDER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^обладатель\s+").unwrap());
 static VERSION_SUFFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\s+по версии\s+.+$").unwrap());
-static PUNCTUATION_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"[«»„“”".,:;!?]"#).unwrap());
+static PUNCTUATION_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[«»„“”".,:;!?]"#).unwrap());
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Honour {
@@ -192,9 +178,9 @@ fn canonicalize_golden_ball_variants(honours: Vec<Honour>) -> Vec<Honour> {
         } else {
             "generic"
         };
-        let index = groups.iter().position(|group| {
-            group.kind == honour.kind && group.role == honour.role
-        });
+        let index = groups
+            .iter()
+            .position(|group| group.kind == honour.kind && group.role == honour.role);
         let group = if let Some(index) = index {
             &mut groups[index]
         } else {
@@ -216,7 +202,11 @@ fn canonicalize_golden_ball_variants(honours: Vec<Honour>) -> Vec<Honour> {
     }
     for group in groups {
         let distinct_eras = group.fifa.saturating_add(group.france);
-        let count = group.generic.max(distinct_eras).max(group.fifa).max(group.france);
+        let count = group
+            .generic
+            .max(distinct_eras)
+            .max(group.fifa)
+            .max(group.france);
         result.push(Honour {
             title: "Обладатель «Золотого мяча»".to_owned(),
             count,
@@ -231,9 +221,15 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
     let mut raw = Vec::new();
     for section in HONOUR_HEADING_RE.captures_iter(wikitext) {
         let heading_match = section.get(0).unwrap();
-        let heading = section.get(1).map(|value| value.as_str().trim()).unwrap_or("");
+        let heading = section
+            .get(1)
+            .map(|value| value.as_str().trim())
+            .unwrap_or("");
         let rest = &wikitext[heading_match.end()..];
-        let body_end = NEXT_SECTION_RE.find(rest).map(|value| value.start()).unwrap_or(rest.len());
+        let body_end = NEXT_SECTION_RE
+            .find(rest)
+            .map(|value| value.start())
+            .unwrap_or(rest.len());
         let body = &rest[..body_end];
         let mut kind: Option<String> = None;
         let mut role = role_from_heading(heading);
@@ -245,7 +241,10 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
                 continue;
             }
             if let Some(subheading) = SUBHEADING_RE.captures(line) {
-                let subheading = subheading.get(1).map(|value| value.as_str().trim()).unwrap_or("");
+                let subheading = subheading
+                    .get(1)
+                    .map(|value| value.as_str().trim())
+                    .unwrap_or("");
                 let lower = subheading.to_lowercase();
                 if let Some(detected_role) = role_from_heading(subheading) {
                     role = Some(detected_role);
@@ -264,7 +263,9 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
             if !line.trim_start().starts_with('*') {
                 continue;
             }
-            let item = line.trim_start_matches(|character| character == '*' || character == ' ').trim();
+            let item = line
+                .trim_start_matches(|character| character == '*' || character == ' ')
+                .trim();
             if item.is_empty() {
                 continue;
             }
@@ -277,7 +278,10 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
             if has_colon {
                 if let Some(captures) = COUNT_RE.captures(&award_text) {
                     let matched = captures.get(0).unwrap();
-                    count = captures.get(1).and_then(|value| value.as_str().parse().ok()).unwrap_or(1);
+                    count = captures
+                        .get(1)
+                        .and_then(|value| value.as_str().parse().ok())
+                        .unwrap_or(1);
                     award_text.truncate(matched.start());
                 }
             }
@@ -294,10 +298,14 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
             let placeholder = title
                 .to_lowercase()
                 .trim_matches(|character: char| {
-                    matches!(character, ' ' | '«' | '»' | '„' | '“' | '”' | '"' | '.' | ',' | ':' | ';' | '!' | '?')
+                    matches!(
+                        character,
+                        ' ' | '«' | '»' | '„' | '“' | '”' | '"' | '.' | ',' | ':' | ';' | '!' | '?'
+                    )
                 })
                 .to_owned();
-            if matches!(placeholder.as_str(), "награда" | "награды" | "награда «»") {
+            if matches!(placeholder.as_str(), "награда" | "награды" | "награда «»")
+            {
                 continue;
             }
             if title.matches('«').count() != title.matches('»').count() {
@@ -340,7 +348,12 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
         if let Some(scope) = item.scope {
             let count = aggregate.scoped.entry(scope).or_insert(0);
             *count = (*count).max(item.value.count);
-        } else if aggregate.unscoped.as_ref().map(|old| item.value.count > old.count).unwrap_or(true) {
+        } else if aggregate
+            .unscoped
+            .as_ref()
+            .map(|old| item.value.count > old.count)
+            .unwrap_or(true)
+        {
             aggregate.unscoped = Some(item.value);
         }
     }
@@ -363,7 +376,9 @@ pub fn parse_honours(wikitext: &str) -> Vec<Honour> {
 }
 
 fn count_from_suffix(value: &str) -> Option<(usize, u64)> {
-    let captures = COUNT_RE.captures(value).or_else(|| SUFFIX_COUNT_RE.captures(value))?;
+    let captures = COUNT_RE
+        .captures(value)
+        .or_else(|| SUFFIX_COUNT_RE.captures(value))?;
     let full = captures.get(0)?;
     let count = captures.get(1)?.as_str().parse().ok()?;
     Some((full.start(), count))
@@ -380,11 +395,15 @@ fn legacy_title_identity(value: &str) -> (String, u64) {
     let normalized = strip_markup(&title).to_lowercase();
     let (award_name, year_suffix) = if let Some(captures) = YEAR_SUFFIX_RE.captures(&normalized) {
         let start = captures.get(1).unwrap().start();
-        (normalized[..start].trim().to_owned(), format!(" {}", &normalized[start..]))
+        (
+            normalized[..start].trim().to_owned(),
+            format!(" {}", &normalized[start..]),
+        )
     } else {
         (normalized, String::new())
     };
-    if award_name.contains("золотого мяча") || award_name.contains("золотой мяч") {
+    if award_name.contains("золотого мяча") || award_name.contains("золотой мяч")
+    {
         return (format!("золотой мяч{year_suffix}"), count);
     }
     if award_name.contains("трофей копа") || award_name.contains("кубок копа") {
@@ -393,7 +412,8 @@ fn legacy_title_identity(value: &str) -> (String, u64) {
     if award_name.contains("трофей яшина") || award_name.contains("яшина") {
         return (format!("трофей яшина{year_suffix}"), count);
     }
-    if award_name.contains("герда мюллера") || award_name.contains("герд мюллер") {
+    if award_name.contains("герда мюллера") || award_name.contains("герд мюллер")
+    {
         return (format!("трофей герда мюллера{year_suffix}"), count);
     }
     if award_name.contains("сократес") {
@@ -414,7 +434,8 @@ fn legacy_title_label(honour: &Honour) -> String {
         title = "Трофей Копа".to_owned();
     } else if lower.contains("трофей яшина") || lower.contains("яшина") {
         title = "Трофей Яшина".to_owned();
-    } else if lower.contains("герда мюллера") || lower.contains("герд мюллер") {
+    } else if lower.contains("герда мюллера") || lower.contains("герд мюллер")
+    {
         title = "Трофей Герда Мюллера".to_owned();
     } else if lower.contains("сократес") {
         title = "Приз Сократеса".to_owned();
@@ -424,7 +445,13 @@ fn legacy_title_label(honour: &Honour) -> String {
         let pairs = [('«', '»'), ('„', '“'), ('"', '"')];
         for (opening, closing) in pairs {
             if title.starts_with(opening) && title.ends_with(closing) && title.chars().count() > 1 {
-                title = title.chars().skip(1).take(title.chars().count() - 2).collect::<String>().trim().to_owned();
+                title = title
+                    .chars()
+                    .skip(1)
+                    .take(title.chars().count() - 2)
+                    .collect::<String>()
+                    .trim()
+                    .to_owned();
                 break;
             }
         }
@@ -458,10 +485,17 @@ pub fn merge_legacy_titles(existing: Option<&Value>, honours: &[Honour]) -> Vec<
             if item.is_empty() || malformed_title(&item) {
                 continue;
             }
-            let placeholder = item.to_lowercase().trim_matches(|character: char| {
-                matches!(character, ' ' | '«' | '»' | '„' | '“' | '”' | '"' | '.' | ',' | ':' | ';' | '!' | '?')
-            }).to_owned();
-            if matches!(placeholder.as_str(), "награда" | "награды" | "награда «»") {
+            let placeholder = item
+                .to_lowercase()
+                .trim_matches(|character: char| {
+                    matches!(
+                        character,
+                        ' ' | '«' | '»' | '„' | '“' | '”' | '"' | '.' | ',' | ':' | ';' | '!' | '?'
+                    )
+                })
+                .to_owned();
+            if matches!(placeholder.as_str(), "награда" | "награды" | "награда «»")
+            {
                 continue;
             }
             titles.push(item);
@@ -474,14 +508,17 @@ pub fn merge_legacy_titles(existing: Option<&Value>, honours: &[Honour]) -> Vec<
             continue;
         }
         let (key, count) = legacy_title_identity(&label);
-        let matches: Vec<usize> = titles.iter().enumerate()
+        let matches: Vec<usize> = titles
+            .iter()
+            .enumerate()
             .filter_map(|(index, old)| (legacy_title_identity(old).0 == key).then_some(index))
             .collect();
         if matches.is_empty() {
             titles.push(label);
             continue;
         }
-        let best_index = *matches.iter()
+        let best_index = *matches
+            .iter()
             .max_by_key(|index| legacy_title_identity(&titles[**index]).1)
             .unwrap();
         if count > legacy_title_identity(&titles[best_index]).1 {
@@ -508,9 +545,7 @@ pub fn merge_legacy_titles(existing: Option<&Value>, honours: &[Honour]) -> Vec<
     if !year_specific_bases.is_empty() {
         titles.retain(|item| {
             let (identity, count) = legacy_title_identity(item);
-            YEAR_END_RE.is_match(&identity)
-                || !year_specific_bases.contains(&identity)
-                || count > 1
+            YEAR_END_RE.is_match(&identity) || !year_specific_bases.contains(&identity) || count > 1
         });
     }
     titles
@@ -519,8 +554,14 @@ pub fn merge_legacy_titles(existing: Option<&Value>, honours: &[Honour]) -> Vec<
 fn value_is_empty(value: &Value) -> bool {
     value.is_null()
         || value.as_str().map(|item| item.is_empty()).unwrap_or(false)
-        || value.as_array().map(|items| items.is_empty()).unwrap_or(false)
-        || value.as_object().map(|items| items.is_empty()).unwrap_or(false)
+        || value
+            .as_array()
+            .map(|items| items.is_empty())
+            .unwrap_or(false)
+        || value
+            .as_object()
+            .map(|items| items.is_empty())
+            .unwrap_or(false)
 }
 
 pub fn merge_structured_honours(existing: Option<&Value>, incoming: &[Honour]) -> Vec<Value> {
@@ -530,23 +571,41 @@ pub fn merge_structured_honours(existing: Option<&Value>, incoming: &[Honour]) -
     if let Some(array) = existing.and_then(Value::as_array) {
         items.extend(array.iter().cloned());
     }
-    items.extend(incoming.iter().map(|item| serde_json::to_value(item).unwrap()));
+    items.extend(
+        incoming
+            .iter()
+            .map(|item| serde_json::to_value(item).unwrap()),
+    );
 
     for item in items {
-        let Some(object) = item.as_object() else { continue };
-        let Some(title) = object.get("title").and_then(Value::as_str).filter(|title| !title.trim().is_empty()) else {
+        let Some(object) = item.as_object() else {
+            continue;
+        };
+        let Some(title) = object
+            .get("title")
+            .and_then(Value::as_str)
+            .filter(|title| !title.trim().is_empty())
+        else {
             continue;
         };
         let fallback_kind = object.get("kind").and_then(Value::as_str).unwrap_or("team");
         let kind = kind_for_title(title, Some(fallback_kind));
-        let item_count = object.get("count").and_then(|value| {
-            value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-        }).filter(|count| *count > 0);
+        let item_count = object
+            .get("count")
+            .and_then(|value| {
+                value
+                    .as_u64()
+                    .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+            })
+            .filter(|count| *count > 0);
         let (identity, parsed_count) = legacy_title_identity(&legacy_title_label(&Honour {
             title: title.to_owned(),
             count: item_count.unwrap_or(1),
             kind: kind.clone(),
-            role: object.get("role").and_then(Value::as_str).map(str::to_owned),
+            role: object
+                .get("role")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         }));
         let count = item_count.unwrap_or(parsed_count).max(1);
         let key = (identity, kind.clone());
@@ -557,7 +616,11 @@ pub fn merge_structured_honours(existing: Option<&Value>, incoming: &[Honour]) -
 
         if let Some(index) = positions.get(&key).copied() {
             let previous = merged[index].as_object().cloned().unwrap_or_default();
-            let previous_count = previous.get("count").and_then(Value::as_u64).unwrap_or(1).max(1);
+            let previous_count = previous
+                .get("count")
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+                .max(1);
             let choose_new = count >= previous_count;
             let (mut chosen, other) = if choose_new {
                 (normalized_obj.clone(), previous)
@@ -569,7 +632,10 @@ pub fn merge_structured_honours(existing: Option<&Value>, incoming: &[Honour]) -
                     chosen.insert(field, value);
                 }
             }
-            chosen.insert("count".to_owned(), Value::Number(previous_count.max(count).into()));
+            chosen.insert(
+                "count".to_owned(),
+                Value::Number(previous_count.max(count).into()),
+            );
             merged[index] = Value::Object(chosen);
         } else {
             positions.insert(key, merged.len());
@@ -619,7 +685,9 @@ async fn fetch_wikitext(client: &Client, title: &str) -> Result<Option<String>, 
             return Ok(None);
         }
         if transient.contains(&response.status().as_u16()) && attempt < 4 {
-            let delay = response.headers().get("retry-after")
+            let delay = response
+                .headers()
+                .get("retry-after")
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|seconds| Duration::from_millis((seconds.max(1.0).min(60.0) * 1000.0) as u64))
@@ -632,7 +700,10 @@ async fn fetch_wikitext(client: &Client, title: &str) -> Result<Option<String>, 
         if payload.get("error").is_some() {
             return Ok(None);
         }
-        return Ok(payload.pointer("/parse/wikitext").and_then(Value::as_str).map(str::to_owned));
+        return Ok(payload
+            .pointer("/parse/wikitext")
+            .and_then(Value::as_str)
+            .map(str::to_owned));
     }
     Ok(None)
 }
@@ -649,12 +720,19 @@ async fn fetch_cards(
     let mut rows = Vec::new();
     let mut page_offset = offset;
     loop {
-        let page_size = if limit == 0 { 1000 } else { 1000.min(limit.saturating_sub(rows.len())) };
+        let page_size = if limit == 0 {
+            1000
+        } else {
+            1000.min(limit.saturating_sub(rows.len()))
+        };
         if page_size == 0 {
             break;
         }
         let mut params = vec![
-            ("select".to_owned(), "id,name,fame,facts,category".to_owned()),
+            (
+                "select".to_owned(),
+                "id,name,fame,facts,category".to_owned(),
+            ),
             ("category".to_owned(), "in.(player,woman)".to_owned()),
             ("active".to_owned(), "eq.true".to_owned()),
             ("order".to_owned(), "fame.desc.nullslast,id.asc".to_owned()),
@@ -664,7 +742,8 @@ async fn fetch_cards(
         if let Some(name) = only_name {
             params.push(("name".to_owned(), format!("eq.{name}")));
         }
-        let response = client.get(&endpoint)
+        let response = client
+            .get(&endpoint)
             .header("apikey", key)
             .bearer_auth(key)
             .query(&params)
@@ -674,8 +753,12 @@ async fn fetch_cards(
         let batch: Vec<Value> = response.json().await?;
         let batch_len = batch.len();
         for row in batch {
-            let Some(id) = row.get("id").cloned() else { continue };
-            let Some(name) = row.get("name").and_then(Value::as_str) else { continue };
+            let Some(id) = row.get("id").cloned() else {
+                continue;
+            };
+            let Some(name) = row.get("name").and_then(Value::as_str) else {
+                continue;
+            };
             rows.push(Card {
                 id,
                 name: name.to_owned(),
@@ -712,12 +795,23 @@ async fn apply_honours(
     }
     facts.insert("honours".to_owned(), merged_honours_value);
     facts.insert("titles".to_owned(), merged_titles_value);
-    facts.insert("honours_source".to_owned(), Value::String(wiki_source_url(&card.name)));
-    facts.insert("honours_synced_at".to_owned(), Value::String(Utc::now().to_rfc3339()));
+    facts.insert(
+        "honours_source".to_owned(),
+        Value::String(wiki_source_url(&card.name)),
+    );
+    facts.insert(
+        "honours_synced_at".to_owned(),
+        Value::String(Utc::now().to_rfc3339()),
+    );
 
     let endpoint = format!("{}/rest/v1/cards", base_url.trim_end_matches('/'));
-    let id = card.id.as_str().map(str::to_owned).unwrap_or_else(|| card.id.to_string());
-    client.patch(&endpoint)
+    let id = card
+        .id
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| card.id.to_string());
+    client
+        .patch(&endpoint)
         .header("apikey", key)
         .bearer_auth(key)
         .header("Prefer", "return=minimal")
@@ -765,8 +859,19 @@ pub async fn run_cli() -> Result<(), BoxError> {
     }
     let base_url = env::var("SUPABASE_URL").map_err(|_| "SUPABASE_URL is missing")?;
     let key = env::var("SUPABASE_KEY").map_err(|_| "SUPABASE_KEY is missing")?;
-    let client = Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(60)).build()?;
-    let cards = fetch_cards(&client, &base_url, &key, limit, offset, only_name.as_deref()).await?;
+    let client = Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(60))
+        .build()?;
+    let cards = fetch_cards(
+        &client,
+        &base_url,
+        &key,
+        limit,
+        offset,
+        only_name.as_deref(),
+    )
+    .await?;
     let mut found = 0usize;
     let mut missing = 0usize;
     let mut total_honours = 0usize;
@@ -780,7 +885,11 @@ pub async fn run_cli() -> Result<(), BoxError> {
         String::new(),
     ];
 
-    println!("Selected {} player cards; mode={}", cards.len(), if apply { "APPLY" } else { "DRY RUN" });
+    println!(
+        "Selected {} player cards; mode={}",
+        cards.len(),
+        if apply { "APPLY" } else { "DRY RUN" }
+    );
     for (index, card) in cards.iter().enumerate() {
         let result = async {
             let wikitext = fetch_wikitext(&client, &card.name).await?;
@@ -793,18 +902,30 @@ pub async fn run_cli() -> Result<(), BoxError> {
                 return Ok(None);
             }
             Ok(Some(honours))
-        }.await;
+        }
+        .await;
 
         let honours = match result {
             Ok(Some(honours)) => honours,
             Ok(None) => {
                 missing += 1;
-                println!("  {:4}/{}  {:34} source page/section unavailable; kept existing data", index + 1, cards.len(), card.name.chars().take(34).collect::<String>());
+                println!(
+                    "  {:4}/{}  {:34} source page/section unavailable; kept existing data",
+                    index + 1,
+                    cards.len(),
+                    card.name.chars().take(34).collect::<String>()
+                );
                 continue;
             }
             Err(error) => {
                 failures += 1;
-                eprintln!("  {:4}/{}  {}  ERROR: {}", index + 1, cards.len(), card.name, error);
+                eprintln!(
+                    "  {:4}/{}  {}  ERROR: {}",
+                    index + 1,
+                    cards.len(),
+                    card.name,
+                    error
+                );
                 continue;
             }
         };
@@ -813,15 +934,33 @@ pub async fn run_cli() -> Result<(), BoxError> {
         total_honours += honours.len();
         let mut top: Vec<&Honour> = honours.iter().filter(|item| item.kind == "team").collect();
         top.sort_by_key(|item| std::cmp::Reverse(item.count));
-        let preview = top.iter().take(3).map(|item| format!("{}×{}", item.title, item.count)).collect::<Vec<_>>().join(", ");
-        println!("  {:4}/{}  {:34} {:3} {}", index + 1, cards.len(), card.name.chars().take(34).collect::<String>(), honours.len(), preview);
+        let preview = top
+            .iter()
+            .take(3)
+            .map(|item| format!("{}×{}", item.title, item.count))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "  {:4}/{}  {:34} {:3} {}",
+            index + 1,
+            cards.len(),
+            card.name.chars().take(34).collect::<String>(),
+            honours.len(),
+            preview
+        );
 
         let previous_facts = card.facts.as_object().cloned().unwrap_or_default();
-        let existing_honours = previous_facts.get("honours").cloned().unwrap_or(Value::Null);
+        let existing_honours = previous_facts
+            .get("honours")
+            .cloned()
+            .unwrap_or(Value::Null);
         let existing_titles = previous_facts.get("titles").cloned().unwrap_or(Value::Null);
-        let merged_honours = Value::Array(merge_structured_honours(Some(&existing_honours), &honours));
+        let merged_honours =
+            Value::Array(merge_structured_honours(Some(&existing_honours), &honours));
         let merged_titles: Vec<Value> = merge_legacy_titles(Some(&existing_titles), &honours)
-            .into_iter().map(Value::String).collect();
+            .into_iter()
+            .map(Value::String)
+            .collect();
         let merged_titles = Value::Array(merged_titles);
         let honours_json = serde_json::to_string(&merged_honours)?;
         let titles_json = serde_json::to_string(&merged_titles)?;
@@ -835,7 +974,13 @@ pub async fn run_cli() -> Result<(), BoxError> {
                 Ok(false) => unchanged += 1,
                 Err(error) => {
                     failures += 1;
-                    eprintln!("  {:4}/{}  {}  WRITE ERROR: {}", index + 1, cards.len(), card.name, error);
+                    eprintln!(
+                        "  {:4}/{}  {}  WRITE ERROR: {}",
+                        index + 1,
+                        cards.len(),
+                        card.name,
+                        error
+                    );
                 }
             }
         }
@@ -849,14 +994,23 @@ pub async fn run_cli() -> Result<(), BoxError> {
     println!("\n{}", "=".repeat(64));
     println!("players selected      : {}", cards.len());
     println!("with parsed honours   : {}", found);
-    println!("source/no-honours     : {} (existing data preserved)", missing);
+    println!(
+        "source/no-honours     : {} (existing data preserved)",
+        missing
+    );
     println!("honours parsed        : {}", total_honours);
     println!("records changed       : {}", updated);
     println!("records unchanged     : {}", unchanged);
     println!("errors                : {}", failures);
-    println!("SQL preview           : {} (not executed)", output_path.display());
+    println!(
+        "SQL preview           : {} (not executed)",
+        output_path.display()
+    );
     if apply && failures > 0 {
-        return Err(format!("{failures} player record(s) failed; inspect the log and retry safely").into());
+        return Err(format!(
+            "{failures} player record(s) failed; inspect the log and retry safely"
+        )
+        .into());
     }
     Ok(())
 }
@@ -866,7 +1020,12 @@ mod tests {
     use super::*;
 
     fn has(honours: &[Honour], title: &str, count: u64, kind: &str, role: Option<&str>) -> bool {
-        honours.iter().any(|item| item.title == title && item.count == count && item.kind == kind && item.role.as_deref() == role)
+        honours.iter().any(|item| {
+            item.title == title
+                && item.count == count
+                && item.kind == kind
+                && item.role.as_deref() == role
+        })
     }
 
     #[test]
@@ -880,7 +1039,13 @@ mod tests {
 * [[Трофей Герда Мюллера]]: 2025/26
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Обладатель «Золотого мяча»", 1, "personal", None));
+        assert!(has(
+            &honours,
+            "Обладатель «Золотого мяча»",
+            1,
+            "personal",
+            None
+        ));
         assert!(has(&honours, "Трофей Герда Мюллера", 1, "personal", None));
         assert!(has(&honours, "Чемпион Германии", 2, "team", None));
     }
@@ -896,7 +1061,10 @@ mod tests {
 * Обладатель «Золотого мяча» (3): 2021, 2022, 2026
 "#;
         let honours = parse_honours(source);
-        let ballons: Vec<_> = honours.iter().filter(|item| item.title.contains("Золотого мяча")).collect();
+        let ballons: Vec<_> = honours
+            .iter()
+            .filter(|item| item.title.contains("Золотого мяча"))
+            .collect();
         assert_eq!(ballons.len(), 1);
         assert_eq!(ballons[0].count, 3);
     }
@@ -904,9 +1072,15 @@ mod tests {
     #[test]
     fn tournament_appearances_outside_honours_are_ignored() {
         let source = "== Карьера ==\n* Участник чемпионата мира 2026 года\n== Достижения ==\n=== Командные достижения ===\n* [[Кубок Германии]]";
-        assert_eq!(parse_honours(source), vec![Honour {
-            title: "Кубок Германии".to_owned(), count: 1, kind: "team".to_owned(), role: None
-        }]);
+        assert_eq!(
+            parse_honours(source),
+            vec![Honour {
+                title: "Кубок Германии".to_owned(),
+                count: 1,
+                kind: "team".to_owned(),
+                role: None
+            }]
+        );
     }
 
     #[test]
@@ -920,11 +1094,33 @@ mod tests {
 * Награда «Личность года» по версии Kicker
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Игрок месяца английской Премьер-лиги", 7, "personal", None));
-        assert!(has(&honours, "Награда «Личность года» по версии Kicker", 1, "personal", None));
-        assert!(has(&honours, "Узбекистон ифтихори (6 июня 2025 года)", 1, "personal", None));
+        assert!(has(
+            &honours,
+            "Игрок месяца английской Премьер-лиги",
+            7,
+            "personal",
+            None
+        ));
+        assert!(has(
+            &honours,
+            "Награда «Личность года» по версии Kicker",
+            1,
+            "personal",
+            None
+        ));
+        assert!(has(
+            &honours,
+            "Узбекистон ифтихори (6 июня 2025 года)",
+            1,
+            "personal",
+            None
+        ));
         assert!(!honours.iter().any(|item| item.title == "Награда"));
-        assert!(!honours.iter().any(|item| item.title.contains("{{") || item.title.contains("|url=")));
+        assert!(
+            !honours
+                .iter()
+                .any(|item| item.title.contains("{{") || item.title.contains("|url="))
+        );
     }
 
     #[test]
@@ -935,7 +1131,13 @@ mod tests {
 * Чемпионка Испании: 2023, 2024
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Обладательница «Золотого мяча»", 1, "personal", None));
+        assert!(has(
+            &honours,
+            "Обладательница «Золотого мяча»",
+            1,
+            "personal",
+            None
+        ));
         assert!(has(&honours, "Чемпионка Испании", 1, "team", None));
     }
 
@@ -948,10 +1150,25 @@ mod tests {
 * Обладатель «Золотого мяча ФИФА» (4): 2010, 2011, 2012, 2015
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Обладатель «Золотого мяча»", 8, "personal", None));
-        let ballons: Vec<_> = honours.iter().filter(|item| item.title.contains("Золотого мяча")).collect();
+        assert!(has(
+            &honours,
+            "Обладатель «Золотого мяча»",
+            8,
+            "personal",
+            None
+        ));
+        let ballons: Vec<_> = honours
+            .iter()
+            .filter(|item| item.title.contains("Золотого мяча"))
+            .collect();
         assert_eq!(ballons.len(), 1);
-        assert_eq!(merge_legacy_titles(Some(&json!(["Золотой мяч ×4"])), &ballons.into_iter().cloned().collect::<Vec<_>>()), vec!["Золотой мяч ×8"]);
+        assert_eq!(
+            merge_legacy_titles(
+                Some(&json!(["Золотой мяч ×4"])),
+                &ballons.into_iter().cloned().collect::<Vec<_>>()
+            ),
+            vec!["Золотой мяч ×8"]
+        );
     }
 
     #[test]
@@ -961,7 +1178,13 @@ mod tests {
 === Личные достижения ===
 * Орден «За заслуги перед Итальянской Республикой» (2022)
 "#;
-        assert!(has(&parse_honours(source), "Орден «За заслуги перед Итальянской Республикой» (2022)", 1, "personal", None));
+        assert!(has(
+            &parse_honours(source),
+            "Орден «За заслуги перед Итальянской Республикой» (2022)",
+            1,
+            "personal",
+            None
+        ));
     }
 
     #[test]
@@ -974,8 +1197,20 @@ mod tests {
 * Победитель Лиги чемпионов УЕФА (5): 2002/03, 2006/07, 2013/14, 2021/22, 2023/24
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Обладатель Кубка европейских чемпионов", 2, "team", Some("player")));
-        assert!(has(&honours, "Победитель Лиги чемпионов УЕФА", 5, "team", Some("manager")));
+        assert!(has(
+            &honours,
+            "Обладатель Кубка европейских чемпионов",
+            2,
+            "team",
+            Some("player")
+        ));
+        assert!(has(
+            &honours,
+            "Победитель Лиги чемпионов УЕФА",
+            5,
+            "team",
+            Some("manager")
+        ));
     }
 
     #[test]
@@ -993,14 +1228,33 @@ mod tests {
 * Победитель Лиги чемпионов УЕФА (2): 2002/03, 2006/07
 "#;
         let honours = parse_honours(source);
-        assert!(has(&honours, "Победитель Лиги чемпионов УЕФА", 5, "team", Some("manager")));
-        assert_eq!(honours.iter().filter(|item| item.title == "Победитель Лиги чемпионов УЕФА").count(), 1);
+        assert!(has(
+            &honours,
+            "Победитель Лиги чемпионов УЕФА",
+            5,
+            "team",
+            Some("manager")
+        ));
+        assert_eq!(
+            honours
+                .iter()
+                .filter(|item| item.title == "Победитель Лиги чемпионов УЕФА")
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn non_numeric_parentheses_are_preserved() {
-        let source = "== Достижения ==\n=== Командные достижения ===\n* Чемпион MLS (обладатель Кубка MLS)";
-        assert!(has(&parse_honours(source), "Чемпион MLS (обладатель Кубка MLS)", 1, "team", None));
+        let source =
+            "== Достижения ==\n=== Командные достижения ===\n* Чемпион MLS (обладатель Кубка MLS)";
+        assert!(has(
+            &parse_honours(source),
+            "Чемпион MLS (обладатель Кубка MLS)",
+            1,
+            "team",
+            None
+        ));
     }
 
     #[test]
@@ -1011,8 +1265,29 @@ mod tests {
             kind: "personal".to_owned(),
             role: None,
         }];
-        assert_eq!(merge_legacy_titles(Some(&json!(["Золотой мяч ×2", "Золотой мяч 2026", "Чемпион Германии ×2"])), &honours), vec!["Золотой мяч ×3", "Золотой мяч 2026", "Чемпион Германии ×2"]);
-        assert_eq!(merge_legacy_titles(Some(&json!([])), &[Honour { title: "Обладатель «Золотого мяча» по версии France Football".to_owned(), count: 1, kind: "personal".to_owned(), role: None }]), vec!["Золотой мяч"]);
+        assert_eq!(
+            merge_legacy_titles(
+                Some(&json!([
+                    "Золотой мяч ×2",
+                    "Золотой мяч 2026",
+                    "Чемпион Германии ×2"
+                ])),
+                &honours
+            ),
+            vec!["Золотой мяч ×3", "Золотой мяч 2026", "Чемпион Германии ×2"]
+        );
+        assert_eq!(
+            merge_legacy_titles(
+                Some(&json!([])),
+                &[Honour {
+                    title: "Обладатель «Золотого мяча» по версии France Football".to_owned(),
+                    count: 1,
+                    kind: "personal".to_owned(),
+                    role: None
+                }]
+            ),
+            vec!["Золотой мяч"]
+        );
     }
 
     #[test]
@@ -1026,9 +1301,15 @@ mod tests {
             "Чемпион Германии ×2"
         ]);
         assert_eq!(
-            merge_legacy_titles(Some(&titles), &[Honour {
-                title: "Обладатель «Золотого мяча»".to_owned(), count: 1, kind: "personal".to_owned(), role: None
-            }]),
+            merge_legacy_titles(
+                Some(&titles),
+                &[Honour {
+                    title: "Обладатель «Золотого мяча»".to_owned(),
+                    count: 1,
+                    kind: "personal".to_owned(),
+                    role: None
+                }]
+            ),
             vec![
                 "Золотой мяч 2026",
                 "Игрок месяца",
@@ -1084,6 +1365,9 @@ mod tests {
             kind: "personal".to_owned(),
             role: None,
         }];
-        assert_eq!(merge_legacy_titles(Some(&json!([])), &incoming), vec!["Игрок года в «Тоттенхэм Хотспур» ×3"]);
+        assert_eq!(
+            merge_legacy_titles(Some(&json!([])), &incoming),
+            vec!["Игрок года в «Тоттенхэм Хотспур» ×3"]
+        );
     }
 }
