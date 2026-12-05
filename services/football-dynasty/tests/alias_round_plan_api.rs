@@ -6,7 +6,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use football_dynasty::{
-    auth::{IdentityVerifier, VerifyError},
+    auth::{IdentityVerifier, PostgresIdentityVerifier, VerifyError},
     http,
     state::AppState,
 };
@@ -72,6 +72,66 @@ fn database_app(identity: i64) -> (axum::Router, PgPool) {
         http::router(state, "http://localhost:5173".parse().expect("origin")),
         db,
     )
+}
+
+fn database_app_with_postgres_identity_verifier() -> (axum::Router, PgPool) {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL for ignored PostgreSQL tests");
+    let db = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_lazy(&url)
+        .expect("database URL");
+    let state = AppState {
+        verifier: Arc::new(PostgresIdentityVerifier::new(db.clone())),
+        db: db.clone(),
+    };
+    (
+        http::router(state, "http://localhost:5173".parse().expect("origin")),
+        db,
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires the isolated alias lifecycle PostgreSQL fixture"]
+async fn rust_middleware_uses_the_database_telegram_identity_verifier() {
+    // The isolated fixture substitutes a deterministic verifier function for
+    // Supabase's production initData validator. This still exercises the same
+    // PostgresIdentityVerifier transaction, fd_runtime role switch and
+    // middleware path instead of the FixedVerifier used by handler tests.
+    let (app, db) = database_app_with_postgres_identity_verifier();
+
+    let (created_status, created) = call_at(
+        app.clone(),
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{"total_rounds":1,"cards_per_round":5}}),
+        Some("valid-explainer"),
+    )
+    .await;
+    assert_eq!(created_status, StatusCode::OK, "{created}");
+    let room_id = Uuid::parse_str(created["id"].as_str().expect("room id")).expect("UUID");
+    let host_id: i64 = sqlx::query_scalar("SELECT host_id FROM public.rooms WHERE id = $1")
+        .bind(room_id)
+        .fetch_one(&db)
+        .await
+        .expect("room created using verified identity");
+    assert_eq!(host_id, 7);
+
+    let (invalid_status, _) = call_at(
+        app,
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{}}),
+        Some("not-valid-init-data"),
+    )
+    .await;
+    assert_eq!(invalid_status, StatusCode::UNAUTHORIZED);
+
+    let (missing_status, _) = call_at(
+        database_app_with_postgres_identity_verifier().0,
+        "/api/v1/alias/rooms",
+        json!({"mode":"team","settings":{}}),
+        None,
+    )
+    .await;
+    assert_eq!(missing_status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
