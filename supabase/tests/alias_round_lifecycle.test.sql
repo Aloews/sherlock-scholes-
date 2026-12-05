@@ -30,6 +30,10 @@ BEGIN
     'authenticated clients must use the verified Rust API for round completion';
   ASSERT NOT has_function_privilege('service_role', 'public.end_round(uuid)', 'EXECUTE'),
     'the legacy round function must not be exposed through the service role';
+  ASSERT NOT has_function_privilege('service_role', 'public.pause_round(uuid, text)', 'EXECUTE'),
+    'voice pause must be available only through the authenticated Rust API';
+  ASSERT NOT has_function_privilege('service_role', 'public.resume_round(uuid, text)', 'EXECUTE'),
+    'voice resume must be available only through the authenticated Rust API';
   ASSERT has_function_privilege('postgres', 'public.end_round(uuid)', 'EXECUTE'),
     'the database owner retains permission for the server-side stale-room sweep';
   ASSERT NOT has_function_privilege('anon', 'public.sweep_stale_rooms(integer)', 'EXECUTE'),
