@@ -523,12 +523,12 @@ BEGIN
      SET tags=(SELECT array_agg(t) FROM unnest(tags) t WHERE t<>'legend')
    WHERE tags && ARRAY['legend']
      AND (fame IS NULL OR fame<99 OR category NOT IN ('player','woman')
-          OR NOT public.card_has_verified_honours(facts));
+          OR NOT public.card_has_verified_honours_for_category(facts,category));
 
   UPDATE public.cards
      SET tags=array_append(COALESCE(tags,'{}'),'legend')
    WHERE category IN ('player','woman') AND fame>=99
-     AND public.card_has_verified_honours(facts)
+     AND public.card_has_verified_honours_for_category(facts,category)
      AND NOT COALESCE(tags,'{}') && ARRAY['legend'];
 
   RETURN QUERY
