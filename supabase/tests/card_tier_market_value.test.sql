@@ -15,6 +15,9 @@ declare
   v_finalist_only uuid;
   v_epic_fame uuid;
   v_rare_fame uuid;
+  v_manager_only uuid;
+  v_generic_only uuid;
+  v_third_place_only uuid;
 begin
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
@@ -50,8 +53,32 @@ begin
   values ('Famous finalist without a win', 'player', 99,
           '{"honours":[{"title":"Финалист Лиги чемпионов УЕФА","count":3,"kind":"team"}]}'::jsonb)
   returning id into v_finalist_only;
-  if (select tier from public.cards where id=v_finalist_only) <> 'rare' then
-    raise exception 'finalist-only records must not grant legendary';
+  if (select tier from public.cards where id=v_finalist_only) <> 'epic' then
+    raise exception 'finalist-only records must not grant Legendary';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Manager-only honours', 'player', 99,
+          '{"honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
+  returning id into v_manager_only;
+  if (select tier from public.cards where id=v_manager_only) <> 'epic' then
+    raise exception 'manager awards must not grant Legendary to a player card';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Generic summary only', 'player', 99,
+          '{"honours":[{"title":"Итого","count":1,"kind":"team"}]}'::jsonb)
+  returning id into v_generic_only;
+  if (select tier from public.cards where id=v_generic_only) <> 'epic' then
+    raise exception 'generic summary rows must not grant Legendary';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Third place only', 'player', 99,
+          '{"honours":[{"title":"Третье место в голосовании","count":1,"kind":"personal"}]}'::jsonb)
+  returning id into v_third_place_only;
+  if (select tier from public.cards where id=v_third_place_only) <> 'epic' then
+    raise exception 'third place must not count as a winning honour';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
