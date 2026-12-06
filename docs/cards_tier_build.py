@@ -63,9 +63,14 @@ def has_verified_honours(card):
         role = str(item.get("role") or "").strip().casefold()
         kind = str(item.get("kind") or "").strip().casefold()
         normalized = title.casefold().strip(" «»„“”\\\".,:;!?")
-        try:
-            count = int(item.get("count") or 1)
-        except (TypeError, ValueError):
+        raw_count = item.get("count")
+        if raw_count is None or raw_count == "":
+            count = 1
+        elif isinstance(raw_count, int) and not isinstance(raw_count, bool):
+            count = raw_count
+        elif isinstance(raw_count, str) and re.fullmatch(r"[0-9]{1,9}", raw_count):
+            count = int(raw_count)
+        else:
             count = 0
         if (len(title) >= 3 and 1 <= count <= 999_999_999
                 and role in allowed_roles
