@@ -702,6 +702,10 @@ def main():
                ", ".join("%s=%d" % kv for kv in top)))
 
     if args.sql_out:
+        # Keep dry-run SQL exports protected by the same QID compare-and-set
+        # contract as the live worker path.
+        for item in rows:
+            item.setdefault("expected_qid", card_qid_by_id.get(item["card_id"]))
         payload = json.dumps(rows, ensure_ascii=False).replace("'", "''")
         out = [
             "-- Checkpointed pageviews queue result, window %s..%s." % (start, end),
