@@ -59,14 +59,14 @@ Tiers are deterministic and are not random pack-drop probabilities.
 | Tier | Rule |
 |---|---|
 | **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
-| **Legendary** | Fame ≥ 99 plus at least one verified structured winning honour. |
+| **Legendary** | Fame ≥ 99 on a player/woman card plus at least one verified structured winning honour in the player role. |
 | **Epic** | Fame ≥ 95 (top 5% of the measured cohort), or current, dated Transfermarkt value ≥ €100m. |
 | **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23, provided the €100m Epic threshold is not met. |
 | **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
 | **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
 | **Unranked** | Fame is absent because collection is pending, partial, scoped, or unresolved. Neutral presentation; not a rarity judgment. |
 
-Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, runner-up, participant, or malformed records do not qualify.
+Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, semi-finalist, runner-up, silver/bronze medal, third-place, participant, coach-role, or malformed records do not qualify.
 
 The live read-only projection on 2026-12-06 for 25,935 active player cards (using current stored Fame and dated market values) is: 79 Legendary, 228 Epic, 100 Prospect, 1,081 Rare, 3,997 Common, and 20,450 Unranked. The largest apparent group is therefore not a rarity assignment but a measured data-coverage backlog. Among the 5,430 cards with Fame already present, the Fame percentile rule partitions players into Epic/Legendary at ≥95, Rare at 75–94, and Common below 75; current-value promotions are applied independently. This is a projection, not a production backfill result. The final distribution is evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
 
