@@ -85,8 +85,9 @@ jobs:
       # 2002 г.р. — 116 835 просмотров статьи о греческом диктаторе. `world`
       # идёт от QID через sitelinks и теперь проверяет P31=Q5 для КАЖДОГО QID.
       #
-      # Очередь идёт фазами: partial retries → unresolved QID → scoped/home →
-      # pending backfill → complete/no-data refresh. Внутри фазы берётся самая
+      # Очередь идёт фазами: partial retries → pending Fame-null backfill →
+      # unresolved QID → legacy/scoped snapshots → complete/no-data refresh.
+      # Внутри фазы берётся самая
       # старая попытка/снимок; Fame DESC больше не используется. Это не даёт
       # новым карточкам вытеснять повторы неудачных языковых запросов.
       # Каждая попытка получает checkpoint; 404 — проверенный ноль, сетевой
