@@ -45,19 +45,30 @@ def has_verified_honours(card):
     honours = facts.get("honours") if isinstance(facts, dict) else None
     if not isinstance(honours, list):
         return False
+
+    category = str(card.get("category") or "player").strip().casefold()
+    if category in {"player", "woman"}:
+        allowed_roles = {"", "player"}
+    elif category == "coach":
+        allowed_roles = {"manager"}
+    elif category == "club":
+        allowed_roles = {"", "club", "team"}
+    else:
+        return False
+
     for item in honours:
         if not isinstance(item, dict):
             continue
         title = str(item.get("title") or "").strip()
-        role = str(item.get("role") or "player").strip().casefold()
+        role = str(item.get("role") or "").strip().casefold()
         kind = str(item.get("kind") or "").strip().casefold()
         normalized = title.casefold().strip(" «»„“”\\\".,:;!?")
         try:
             count = int(item.get("count") or 1)
         except (TypeError, ValueError):
             count = 0
-        if (len(title) >= 3 and count >= 1
-                and role in {"", "player"}
+        if (len(title) >= 3 and 1 <= count <= 999_999_999
+                and role in allowed_roles
                 and kind in {"team", "personal"}
                 and not re.search(r"\{\{|\}\}|\|url\s*=|https?://", title, re.I)
                 and normalized not in {"награда", "награды", "итого", "всего за карьеру", "career total", "career totals", "total"}
