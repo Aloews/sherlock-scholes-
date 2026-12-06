@@ -180,8 +180,8 @@ BEGIN
     ) cv
     WHERE jsonb_typeof(item.value) = 'object'
       AND length(trim(COALESCE(item.value->>'title',''))) >= 3
-      AND lower(COALESCE(item.value->>'role','player')) IN ('player','')
-      AND lower(COALESCE(item.value->>'kind','')) IN ('team','personal')
+      AND lower(trim(COALESCE(item.value->>'role','player'))) IN ('player','')
+      AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
       AND CASE
             WHEN cv.count_text = '' THEN true
             WHEN cv.count_text ~ '^[0-9]{1,9}$' THEN cv.count_text::integer >= 1
@@ -221,7 +221,7 @@ BEGIN
     FROM jsonb_array_elements(p_facts->'honours') AS item(value)
     CROSS JOIN LATERAL (
       SELECT COALESCE(item.value->>'count','') AS count_text,
-             lower(COALESCE(item.value->>'role','')) AS honour_role
+             lower(trim(COALESCE(item.value->>'role',''))) AS honour_role
     ) cv
     WHERE jsonb_typeof(item.value) = 'object'
       AND length(trim(COALESCE(item.value->>'title',''))) >= 3
@@ -230,7 +230,7 @@ BEGIN
         OR (v_category='coach' AND cv.honour_role='manager')
         OR (v_category='club' AND cv.honour_role IN ('','club','team'))
       )
-      AND lower(COALESCE(item.value->>'kind','')) IN ('team','personal')
+      AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
       AND CASE
             WHEN cv.count_text = '' THEN true
             WHEN cv.count_text ~ '^[0-9]{1,9}CREATE OR REPLACE FUNCTION public.card_tier_for_signals(
