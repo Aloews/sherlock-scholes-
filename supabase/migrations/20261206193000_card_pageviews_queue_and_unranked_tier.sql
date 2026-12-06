@@ -468,6 +468,12 @@ $refresh_fame$;
 COMMENT ON FUNCTION public.refresh_card_fame()
   IS 'Global/world fame requires a completed all-language pageview pass; scoped home-language evidence feeds fame_home only.';
 
+-- Replacing an existing function preserves its ACL. The legacy function was
+-- executable by PUBLIC; it updates fame, tiers, and preset tags for the whole
+-- deck. Restrict it to the service-role worker that runs cards_fame_refresh.py.
+REVOKE ALL ON FUNCTION public.refresh_card_fame() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.refresh_card_fame() TO service_role;
+
 NOTIFY pgrst, 'reload schema';
 
 -- The status is an explicit part of the rarity decision. Fame remains a
