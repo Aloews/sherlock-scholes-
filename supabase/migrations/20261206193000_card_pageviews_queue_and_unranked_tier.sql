@@ -373,11 +373,11 @@ BEGIN
   UPDATE public.cards
      SET tags=(SELECT array_agg(t) FROM unnest(tags) t WHERE t<>'legend')
    WHERE tags && ARRAY['legend']
-     AND (fame IS NULL OR fame<99 OR category<>'player');
+     AND (fame IS NULL OR fame<99 OR category NOT IN ('player','woman'));
 
   UPDATE public.cards
      SET tags=array_append(COALESCE(tags,'{}'),'legend')
-   WHERE category='player' AND fame>=99
+   WHERE category IN ('player','woman') AND fame>=99
      AND NOT COALESCE(tags,'{}') && ARRAY['legend'];
 
   RETURN QUERY
