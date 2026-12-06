@@ -19,6 +19,7 @@ declare
   v_generic_only uuid;
   v_third_place_only uuid;
   v_coach_with_player_honour uuid;
+  v_mixed_malformed uuid;
 begin
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
@@ -88,6 +89,14 @@ begin
   returning id into v_coach_with_player_honour;
   if (select tier from public.cards where id=v_coach_with_player_honour) <> 'epic' then
     raise exception 'player honours must not make non-player category cards Legendary';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Malformed and valid honours', 'player', 99,
+          '{"honours":[{"title":"Malformed count","count":"not-a-number","kind":"team"},{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb)
+  returning id into v_mixed_malformed;
+  if (select tier from public.cards where id=v_mixed_malformed) <> 'legendary' then
+    raise exception 'one malformed honours row must not hide another valid winning record';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
