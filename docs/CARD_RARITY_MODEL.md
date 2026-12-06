@@ -61,7 +61,7 @@ Tiers are deterministic and are not random pack-drop probabilities.
 | **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
 | **Legendary** | Fame ≥ 99 plus at least one verified structured winning honour. |
 | **Epic** | Fame ≥ 95 (top 5% of the measured cohort), or current, dated Transfermarkt value ≥ €100m. |
-| **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23. |
+| **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23, provided the €100m Epic threshold is not met. |
 | **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
 | **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
 | **Unranked** | Fame is absent because collection is pending, partial, scoped, or unresolved. Neutral presentation; not a rarity judgment. |
