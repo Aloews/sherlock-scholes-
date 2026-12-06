@@ -24,9 +24,22 @@ declare
   v_coach_with_player_honour uuid;
   v_mixed_malformed uuid;
 begin
+  IF public.card_has_verified_honours_for_category(
+       '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb,
+       'player'
+     ) THEN
+    RAISE EXCEPTION 'a structured award without a source URL and sync timestamp is not verified';
+  END IF;
+  IF public.card_has_verified_honours_for_category(
+       '{"honours_source":"https://ru.wikipedia.org/wiki/Test","honours_synced_at":"not-a-date","honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb,
+       'player'
+     ) THEN
+    RAISE EXCEPTION 'an invalid sync timestamp must not verify an award';
+  END IF;
+
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
-          '{"honours":[{"title":"Чемпион Италии","count":1,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Чемпион Италии","count":1,"kind":"team"}]}'::jsonb)
   returning id into v_khvicha;
   if (select tier from public.cards where id=v_khvicha) <> 'legendary' then
     raise exception 'Khvicha-shaped card must not remain common when fame is 99';
@@ -48,7 +61,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Famous player with verified honours', 'player', 99,
-          '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":5,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":5,"kind":"team"}]}'::jsonb)
   returning id into v_verified_legend;
   if (select tier from public.cards where id=v_verified_legend) <> 'legendary' then
     raise exception 'fame 99 with structured verified honours must remain legendary';
@@ -56,7 +69,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Famous finalist without a win', 'player', 99,
-          '{"honours":[{"title":"Финалист Лиги чемпионов УЕФА","count":3,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Финалист Лиги чемпионов УЕФА","count":3,"kind":"team"}]}'::jsonb)
   returning id into v_finalist_only;
   if (select tier from public.cards where id=v_finalist_only) <> 'epic' then
     raise exception 'finalist-only records must not grant Legendary';
@@ -64,7 +77,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Manager-only honours', 'player', 99,
-          '{"honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
   returning id into v_manager_only;
   if (select tier from public.cards where id=v_manager_only) <> 'epic' then
     raise exception 'manager awards must not grant Legendary to a player card';
@@ -72,7 +85,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Generic summary only', 'player', 99,
-          '{"honours":[{"title":"Итого","count":1,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Итого","count":1,"kind":"team"}]}'::jsonb)
   returning id into v_generic_only;
   if (select tier from public.cards where id=v_generic_only) <> 'epic' then
     raise exception 'generic summary rows must not grant Legendary';
@@ -80,7 +93,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Third place only', 'player', 99,
-          '{"honours":[{"title":"Третье место в голосовании","count":1,"kind":"personal"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Третье место в голосовании","count":1,"kind":"personal"}]}'::jsonb)
   returning id into v_third_place_only;
   if (select tier from public.cards where id=v_third_place_only) <> 'epic' then
     raise exception 'third place must not count as a winning honour';
@@ -88,7 +101,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Coach card with player award', 'coach', 99,
-          '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team","role":"player"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team","role":"player"}]}'::jsonb)
   returning id into v_coach_with_player_honour;
   if (select tier from public.cards where id=v_coach_with_player_honour) <> 'epic' then
     raise exception 'player honours must not make non-player category cards Legendary';
@@ -96,7 +109,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Malformed and valid honours', 'player', 99,
-          '{"honours":[{"title":"Malformed count","count":"not-a-number","kind":"team"},{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Malformed count","count":"not-a-number","kind":"team"},{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb)
   returning id into v_mixed_malformed;
   if (select tier from public.cards where id=v_mixed_malformed) <> 'legendary' then
     raise exception 'one malformed honours row must not hide another valid winning record';
@@ -104,7 +117,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Famous club with verified entity award', 'club', 99,
-          '{"honours":[{"title":"Женский клуб года 2026","count":1,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Женский клуб года 2026","count":1,"kind":"team"}]}'::jsonb)
   returning id into v_club_legend;
   if (select tier from public.cards where id=v_club_legend) <> 'legendary' then
     raise exception 'Fame 99 plus verified entity honour must grant Legendary to a club card too';
@@ -112,7 +125,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Coach with manager-role honour', 'coach', 99,
-          '{"honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
   returning id into v_coach_legend;
   if (select tier from public.cards where id=v_coach_legend) <> 'legendary' then
     raise exception 'a coach must qualify using manager-role honours, not player-role honours';
@@ -120,7 +133,7 @@ begin
 
   insert into public.cards(name, category, fame, facts)
   values ('Zero-count honour', 'player', 99,
-          '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":0,"kind":"team"}]}'::jsonb)
+          '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":0,"kind":"team"}]}'::jsonb)
   returning id into v_zero_count;
   if (select tier from public.cards where id=v_zero_count) <> 'epic' then
     raise exception 'zero-count honours must not grant Legendary';
