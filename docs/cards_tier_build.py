@@ -64,7 +64,7 @@ def has_verified_honours(card):
 def fame_tier(fame, verified_honours=False, category="player", pageviews_status="pending"):
     # Missing evidence is a collection state, not a Common-tier judgment.
     if fame is None:
-        if category == "player" and pageviews_status in ("pending", "partial", "unresolved"):
+        if category == "player" and pageviews_status in ("pending", "partial", "scoped", "unresolved"):
             return "unranked"
         return "common"
     try:
