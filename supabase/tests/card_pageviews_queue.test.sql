@@ -125,7 +125,7 @@ BEGIN
   PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
     'card_id', v_merge::text,
     'views', '{"pl":33}'::jsonb,
-    'status', 'complete',
+    'status', 'scoped',
     'replace', false,
     'world_complete', false,
     'reset', false
