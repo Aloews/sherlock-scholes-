@@ -2,7 +2,7 @@
 import os
 import re
 import sys
-from datetime import date
+from datetime import date, datetime
 
 import requests
 from dotenv import load_dotenv
@@ -42,8 +42,19 @@ def fetch_all(url, key, table, sel):
 
 def has_verified_honours(card):
     facts = card.get("facts")
-    honours = facts.get("honours") if isinstance(facts, dict) else None
+    if not isinstance(facts, dict):
+        return False
+    honours = facts.get("honours")
     if not isinstance(honours, list):
+        return False
+
+    source = str(facts.get("honours_source") or "").strip()
+    if not re.fullmatch(r"https?://\S+", source, flags=re.I):
+        return False
+    synced_at = str(facts.get("honours_synced_at") or "").strip()
+    try:
+        datetime.fromisoformat(synced_at.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
         return False
 
     category = str(card.get("category") or "player").strip().casefold()
