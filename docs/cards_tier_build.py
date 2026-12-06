@@ -157,6 +157,11 @@ def dist(cards):
     return result
 
 
+def active_cards(cards):
+    """Return only cards that can actually be dealt by the game."""
+    return [card for card in cards if card.get("active") is True]
+
+
 def main():
     load_dotenv(os.path.join(SCRAPER, ".env"))
     url = os.environ.get("SUPABASE_URL")
