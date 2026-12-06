@@ -483,9 +483,11 @@ def main():
         refresh_snapshot = (
             args.all_langs
             and (
-                checked_at is None
+                card.get("pageviews_status") in ("pending", "scoped", "complete", "no_data")
+                and checked_at is None
                 or card.get("pageviews_status") == "scoped"
-                or datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
+                or checked_at is not None
+                and datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
             )
         )
         if refresh_snapshot:
@@ -506,7 +508,9 @@ def main():
                 status = "scoped"
                 replace_views = False
             item = {"card_id": card["id"], "views": cached,
-                    "status": status, "replace": replace_views, "reset": False}
+                    "status": status, "replace": replace_views,
+                    "world_complete": bool(args.all_langs and status in ("complete", "no_data")),
+                    "reset": False}
             rows.append(item)
             pending.append(item)
             if len(pending) >= RPC_BATCH:
