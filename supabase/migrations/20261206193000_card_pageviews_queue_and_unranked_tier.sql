@@ -55,7 +55,8 @@ UPDATE public.cards
 CREATE OR REPLACE FUNCTION public.invalidate_card_pageviews_on_identity_change()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $$
+SET search_path = pg_catalog, public
+AS $
 BEGIN
   IF NEW.name IS DISTINCT FROM OLD.name
      OR NEW.wikidata_qid IS DISTINCT FROM OLD.wikidata_qid
@@ -90,7 +91,7 @@ CREATE OR REPLACE FUNCTION public.clear_invalid_card_wikidata_ids(p_rows jsonb)
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = pg_catalog, public
 AS $clear_invalid$
 DECLARE
   v_cleared integer;
@@ -122,7 +123,7 @@ CREATE OR REPLACE FUNCTION public.merge_card_pageviews(p_rows jsonb)
 RETURNS TABLE(written integer, seen integer)
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_written integer;
@@ -184,6 +185,7 @@ CREATE OR REPLACE FUNCTION public.card_has_verified_honours(p_facts jsonb)
 RETURNS boolean
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = pg_catalog, public
 AS $honours$
 BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
@@ -222,6 +224,7 @@ CREATE OR REPLACE FUNCTION public.card_has_verified_honours_for_category(
 RETURNS boolean
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = pg_catalog, public
 AS $category_honours$
 DECLARE
   v_category text := lower(COALESCE(p_category,''));
@@ -278,7 +281,8 @@ CREATE OR REPLACE FUNCTION public.card_tier_for_signals(
 RETURNS text
 LANGUAGE plpgsql
 STABLE
-AS $$
+SET search_path = pg_catalog, public
+AS $
 DECLARE
   v_base text;
   v_value_tier text := 'common';
@@ -341,7 +345,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.sync_card_tier_from_signals()
 RETURNS trigger
 LANGUAGE plpgsql
-AS $$
+SET search_path = pg_catalog, public
+AS $
 BEGIN
   NEW.tier := public.card_tier_for_signals(
     NEW.category,
@@ -394,6 +399,7 @@ COMMENT ON FUNCTION public.card_tier_for_signals(text, smallint, bigint, date, d
 CREATE OR REPLACE FUNCTION public.refresh_card_fame()
 RETURNS TABLE(family text, n_cards bigint, no_data bigint, no_home bigint, no_world bigint)
 LANGUAGE plpgsql
+SET search_path = pg_catalog, public
 AS $refresh_fame$
 DECLARE
   min_cohort constant integer := 10;
