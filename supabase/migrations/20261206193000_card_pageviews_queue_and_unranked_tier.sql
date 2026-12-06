@@ -185,7 +185,7 @@ BEGIN
             WHEN cv.count_text ~ '^[0-9]{1,9}
       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
       AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
-      AND lower(trim(both ' «»„“".,:;!?' from COALESCE(item.value->>'title','')))
+      AND lower(trim(both ' «»„“.,:;!?' from COALESCE(item.value->>'title','')))
           NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
   );
 EXCEPTION
