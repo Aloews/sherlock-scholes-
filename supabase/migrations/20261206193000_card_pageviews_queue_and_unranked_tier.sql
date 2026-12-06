@@ -233,7 +233,21 @@ BEGIN
       AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
       AND CASE
             WHEN cv.count_text = '' THEN true
-            WHEN cv.count_text ~ '^[0-9]{1,9}CREATE OR REPLACE FUNCTION public.card_tier_for_signals(
+            WHEN cv.count_text ~ '^[0-9]{1,9}$' THEN cv.count_text::integer >= 1
+            ELSE false
+          END
+      AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
+      AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
+      AND lower(trim(both ' «»„“.,:;!?' from COALESCE(item.value->>'title','')))
+          NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
+  );
+EXCEPTION
+  WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RETURN false;
+END;
+$category_honours$;
+
+CREATE OR REPLACE FUNCTION public.card_tier_for_signals(
   p_category text,
   p_fame smallint,
   p_market_value_eur bigint,
