@@ -118,3 +118,25 @@ def test_queue_reads_active_unranked_first_and_does_not_prioritize_fame_descendi
 
     assert [card["id"] for card in result] == ["unranked-pending"]
     assert inactive["active"] is False
+
+
+
+def test_home_attempt_does_not_extend_completed_world_snapshot_refresh_deadline():
+    card = {
+        "fame": 70,
+        "pageviews_status": "complete",
+        "pageviews_checked_at": stamp(0.1),
+        "pageviews_world_checked_at": stamp(181),
+    }
+    assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
+    assert not world.card_pageviews_due(card, now=NOW, require_all_languages=False)
+
+
+def test_complete_status_without_world_snapshot_is_due_for_first_global_pass():
+    card = {
+        "fame": 50,
+        "pageviews_status": "complete",
+        "pageviews_checked_at": stamp(0),
+        "pageviews_world_checked_at": None,
+    }
+    assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
