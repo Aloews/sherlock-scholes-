@@ -265,36 +265,46 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS,
 
 def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                refresh_days=PAGEVIEWS_REFRESH_DAYS):
-    """Pick due cards fairly: unmeasured fame first, then oldest collection.
+    """Pick due cards without starving retries behind the initial backfill.
 
-    This deliberately does not rank by fame descending. Doing so starved every
-    new/low-view player behind the same famous cards in each daily 600-card run.
+    Priority is deliberately independent of Fame: partial retries first,
+    then unresolved identities, scoped/home-only cards, never-collected cards,
+    and finally complete snapshots that have reached their refresh deadline.
     """
-    out, offset = [], 0
-    while True:
-        page = pvi.sb("cards", params={
-            "select": "id,name,country,fame,wikidata_qid,pageviews_i18n,"
-                      "pageviews_checked_at,pageviews_world_checked_at,pageviews_status,active",
-            "active": "is.true",
-            "category": "in.(player,woman)",
-            "order": "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc",
-            "limit": str(PAGE), "offset": str(offset)}).json()
-        for c in page:
-            if countries and (c.get("country") or "") not in countries:
-                continue
-            if not card_pageviews_due(
-                c, now=now, refresh_days=refresh_days,
-                require_all_languages=not only_missing_home
-            ):
-                continue
-            # In home mode, cards without a country-language map are still
-            # retained: the nine interface languages can provide valid evidence.
-            out.append(c)
-            if limit and len(out) >= limit:
-                return out
-        if len(page) < PAGE:
-            return out
-        offset += PAGE
+    out = []
+    statuses = ("partial", "unresolved", "scoped", "pending", "complete", "no_data")
+    for status in statuses:
+        offset = 0
+        while True:
+            order = (
+                "pageviews_world_checked_at.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc"
+                if status in ("complete", "no_data")
+                else "pageviews_checked_at.asc.nullsfirst,fame.asc.nullsfirst,id.asc"
+            )
+            page = pvi.sb("cards", params={
+                "select": "id,name,country,fame,wikidata_qid,pageviews_i18n,"
+                          "pageviews_checked_at,pageviews_world_checked_at,pageviews_status,active",
+                "active": "is.true",
+                "category": "in.(player,woman)",
+                "pageviews_status": "eq." + status,
+                "order": order,
+                "limit": str(PAGE), "offset": str(offset),
+            }).json()
+            for card in page:
+                if countries and (card.get("country") or "") not in countries:
+                    continue
+                if not card_pageviews_due(
+                    card, now=now, refresh_days=refresh_days,
+                    require_all_languages=not only_missing_home
+                ):
+                    continue
+                out.append(card)
+                if limit and len(out) >= limit:
+                    return out[:limit]
+            if len(page) < PAGE:
+                break
+            offset += PAGE
+    return out[:limit] if limit else out
 
 
 def main():
