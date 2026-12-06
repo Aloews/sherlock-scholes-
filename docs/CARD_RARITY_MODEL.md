@@ -1,0 +1,82 @@
+# Card fame and rarity model
+
+## Core distinction
+
+Sherlock separates three facts that must not be conflated:
+
+1. **Fame** is recognizability, derived from Wikimedia pageviews over a rolling 12-month window.
+2. **Football achievements** are structured, source-backed honours. They validate the Legendary tier; popularity alone does not make someone a legend.
+3. **Market value** is a dated Transfermarkt snapshot. It can promote a current player independently of Fame, but never fabricates Fame.
+
+A missing source observation is not a low score. A player with incomplete pageview collection is \`unranked\`, not \`common\`.
+
+## Pageview collection state machine
+
+\`cards.pageviews_status\` records the completeness of evidence for the current card identity:
+
+| State | Meaning | Next retry |
+|---|---|---|
+| \`pending\` | No verified collection has completed for this identity | Next run |
+| \`partial\` | One or more Wikimedia language requests failed; failed languages are removed from the cached keyset so they are retried | 1 day |
+| \`scoped\` | Country/home-language plus application-locale pass completed, but this is not a world-language census | Immediate in the all-language pass; 90 days for a home-only refresh when Fame is unknown |
+| \`unresolved\` | No human Wikidata entity could be verified for the card | 30 days |
+| \`complete\` | All current language-Wikipedia sitelinks for the verified Wikidata human were checked | 180 days; 90 days if global Fame is still unknown |
+| \`no_data\` | A full all-language pass completed but returned no positive pageviews / no usable language article | 90 days |
+
+Every attempt writes \`pageviews_checked_at\`. A 404 from Wikimedia is a checked zero; timeouts, rate limits, 5xx responses, and incomplete Wikidata batches are not zeros and must not be stored as successful measurements.
+
+Name, Wikidata QID, or category changes invalidate the old identity's pageviews and Fame. Country changes invalidate only the home-language checkpoint and \`fame_home\`; they do not erase a valid world snapshot.
+
+The collector:
+- processes active \`player\` and \`woman\` cards;
+- sorts null Fame first, then oldest collection timestamp, then stable ID;
+- checks P31=Q5 for both existing and newly-resolved QIDs;
+- clears a non-human stored QID using a compare-and-set RPC;
+- merges successful language values while removing keys whose refresh failed;
+- replaces the language map only after a fully successful all-language refresh;
+- refreshes the rolling 12-month window at least every 180 days;
+- checkpoints every small batch so an interrupted run resumes without restarting successful work.
+
+This removes the previous starvation bug: the old queue sorted by Fame descending, so the same popular cards occupied each daily limit and the long tail without Fame never entered the queue.
+
+## Fame calculation
+
+The collector resolves the card's verified Wikidata entity, reads all language-Wikipedia sitelinks, and requests pageviews for the trailing 12 complete months.
+
+Global \`fame\` is a 0–100 percentile of the maximum pageview count across language editions. \`fame_world\` is the companion percentile using the sum of pageviews across editions. \`fame_home\` is calculated from the strongest available language belonging to the player's country.
+
+The percentile cohort is independent:
+- \`player\`: men's/player-category football cards;
+- \`woman\`: women's football cards, ranked against the women's football cohort rather than all clubs and non-player entities;
+- \`other\`: non-player football entities.
+
+Only \`complete\` and \`no_data\` rows participate in global Fame and world Fame. \`scoped\`, \`pending\`, \`partial\`, and \`unresolved\` rows cannot pull down the scale or receive a fictitious percentile. A scoped home pass may update home Fame only. A partial refresh preserves the last verified Fame until a complete replacement snapshot is available.
+
+## Tier assignment
+
+Tiers are deterministic and are not random pack-drop probabilities.
+
+| Tier | Rule |
+|---|---|
+| **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
+| **Legendary** | Fame ≥ 99 plus at least one verified structured winning honour. |
+| **Epic** | Current, dated Transfermarkt value ≥ €100m. |
+| **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23. |
+| **Rare** | Fame ≥ 75, or current value ≥ €50m. |
+| **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
+| **Unranked** | Fame is absent because collection is pending, partial, scoped, or unresolved. Neutral presentation; not a rarity judgment. |
+
+Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, runner-up, participant, or malformed records do not qualify.
+
+The current measured Fame cohort has about 73.6% Common and 26.4% Rare-or-higher before market-value promotions. The final distribution is therefore evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
+
+## Operational acceptance
+
+A release of the new collection model is not accepted until:
+- isolated PostgreSQL applies the migration and passes \`card_pageviews_queue.test.sql\`;
+- the pageview queue offline tests cover retries, active-only selection, Fame-null priority, and refresh age;
+- the full CI Python/type/build gates pass on the exact PR head;
+- a bounded live collection is run only after release approval and verifies exact QID, language values, status, Fame recomputation, tier, and read-after-write counts;
+- a second run demonstrates that completed cards leave the queue while failed language keys are retried.
+
+CI or Preview alone does not prove that the production collector has drained the backlog. No bulk production Fame/tier rewrite is implied by this design.
