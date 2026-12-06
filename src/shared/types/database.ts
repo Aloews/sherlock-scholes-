@@ -259,10 +259,10 @@ export interface CardAttributes {
 }
 
 // Player TRAIT tags (cards.tags TEXT[]) — what a player IS, never how
-// well-known they are. The fame tags that used to live here are gone:
-// 'star' is now `fame >= 90` and 'legend' is derived from fame by
-// refresh_card_fame(). The picker's trait chips are DECK_TRAITS in
-// src/shared/types/deck.ts.
+// well-known they are. Legacy fame labels are not traits: automated refresh
+// clears the old 'star' tag, while 'legend' is derived only from Fame >= 99
+// plus a verified player-role winning honour. The picker's trait chips are
+// DECK_TRAITS in src/shared/types/deck.ts.
 // ⚠️ ЧЕТЫРЕ ЛИНИИ — ЭТО РАЗБИВКА ВСЕЙ КОЛОДЫ, А НЕ ЕЩЁ ДВЕ МЕТКИ. До
 // 08.09.2026 метку несли 2579 игроков из 25 508: остальные 23 021 были для
 // подборщика одинаковыми. Позиция при этом лежала у 25 311 из них — в
@@ -277,10 +277,11 @@ export const SPECIAL_TAGS: SpecialTag[] = [
 ];
 
 // ─── Rarity tiers (cards.tier) ───────────────────────────────────
-// Cosmetic card frame synchronized from fame plus a verified, recent
-// Transfermarkt valuation. Historic fame wins; market value can lift a current
-// player to epic/rare or qualify a young player as a prospect. Stale valuations
-// are ignored. 'icon' is manually curated and is never overwritten.
+// Evidence-based card frame: Fame >=95 => Epic, Fame >=99 plus verified
+// player-role winning honours => Legendary; dated current market value can
+// independently promote to Epic/Rare or qualify an age-verified Prospect.
+// Missing Fame coverage is Unranked, not Common. Stale valuations are ignored;
+// 'icon' is manually curated and is never overwritten.
 export type Tier = 'icon' | 'legendary' | 'epic' | 'prospect' | 'rare' | 'common' | 'unranked';
 export const TIERS: Tier[] = ['icon', 'legendary', 'epic', 'prospect', 'rare', 'common', 'unranked'];
 export const TIER_COLOR: Record<Tier, string> = {
