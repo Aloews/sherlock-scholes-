@@ -73,13 +73,13 @@ def test_legendary_fame_requires_verified_structured_honours():
     assert tier_for(card) == "legendary"
 
 
-def test_runner_up_or_finalist_does_not_count_as_verified_winning_honour():
+def test_runner_up_or_finalist_keeps_fame_99_at_epic_not_legendary():
     card = {
         "category": "player",
         "fame": 99,
         "facts": {"honours": [{"title": "Финалист Лиги чемпионов УЕФА", "count": 3, "kind": "team"}]},
     }
-    assert tier_for(card) == "rare"
+    assert tier_for(card) == "epic"
 
 
 def test_malformed_honours_do_not_grant_legendary_tier():
@@ -88,7 +88,7 @@ def test_malformed_honours_do_not_grant_legendary_tier():
         "fame": 99,
         "facts": {"honours": [{"title": "{{cite web |url=https", "count": 2022, "kind": "team"}]},
     }
-    assert tier_for(card) == "rare"
+    assert tier_for(card) == "epic"
 
 
 def test_one_award_does_not_promote_a_low_fame_player_to_epic():
