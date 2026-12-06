@@ -13,7 +13,7 @@ APPLY = os.environ.get("APPLY") == "1"
 
 TIERS = ("icon", "legendary", "epic", "prospect", "rare", "common", "unranked")
 NON_WIN_HONOUR = re.compile(
-    r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|третье место|третий игрок|third.?place|third.?placed|участник|номинант|runner.?up|finalist|participant|nominee",
+    r"финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee",
     re.I,
 )
 VALUE_MAX_AGE_DAYS = 548
@@ -79,7 +79,7 @@ def fame_tier(fame, verified_honours=False, category="player", pageviews_status=
     # Fame is already a 0-100 percentile over the fully measured football cohort.
     # Top 1% plus a verified winning honour is Legendary; top 5% is Epic.
     # Achievements validate Legendary but are not a second fame signal.
-    if fame >= 99 and verified_honours:
+    if category in ("player", "woman") and fame >= 99 and verified_honours:
         return "legendary"
     if fame >= 95:
         return "epic"
