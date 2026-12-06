@@ -185,12 +185,12 @@ def test_missing_fame_with_unresolved_or_partial_pageviews_is_unranked():
         }) == "unranked"
 
 
-def test_zero_views_after_complete_collection_is_common_not_unranked():
+def test_completed_world_snapshot_waits_for_fame_refresh_before_common_assignment():
     assert tier_for({
         "category": "player",
         "fame": None,
         "pageviews_status": "complete",
-    }) == "common"
+    }) == "unranked"
     assert tier_for({
         "category": "player",
         "fame": None,
