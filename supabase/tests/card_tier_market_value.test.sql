@@ -10,6 +10,7 @@ declare
   v_club uuid;
   v_club_legend uuid;
   v_coach_legend uuid;
+  v_zero_count uuid;
   v_icon uuid;
   v_checked uuid;
   v_famous_no_awards uuid;
@@ -115,6 +116,14 @@ begin
   returning id into v_coach_legend;
   if (select tier from public.cards where id=v_coach_legend) <> 'legendary' then
     raise exception 'a coach must qualify using manager-role honours, not player-role honours';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Zero-count honour', 'player', 99,
+          '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":0,"kind":"team"}]}'::jsonb)
+  returning id into v_zero_count;
+  if (select tier from public.cards where id=v_zero_count) <> 'epic' then
+    raise exception 'zero-count honours must not grant Legendary';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
