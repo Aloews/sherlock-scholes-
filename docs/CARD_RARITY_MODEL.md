@@ -64,7 +64,7 @@ Tiers are deterministic and are not random pack-drop probabilities.
 | **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23, provided the €100m Epic threshold is not met. |
 | **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
 | **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
-| **Unranked** | Fame is absent because collection is pending, partial, scoped, or unresolved. Neutral presentation; not a rarity judgment. |
+| **Unranked** | Fame is absent because collection is pending, partial, scoped, unresolved, or awaiting the percentile refresh immediately after a complete snapshot. Neutral presentation; not a rarity judgment. |
 
 Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, semi-finalist, runner-up, silver/bronze medal, third-place, participant, coach-role, or malformed records do not qualify.
 
