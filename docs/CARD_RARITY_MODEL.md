@@ -41,7 +41,7 @@ This removes the previous starvation bug: the old queue sorted by Fame descendin
 
 ## Fame calculation
 
-The collector resolves the card's verified Wikidata entity, reads all language-Wikipedia sitelinks, and requests pageviews for the trailing 12 complete months.
+The collector resolves the card's verified Wikidata entity, reads all language-Wikipedia sitelinks, and requests pageviews for the trailing 12 complete months. Existing non-null Fame on migration is preserved as `scoped` historical evidence and queued for a full world pass; null-Fame cards remain `pending` and are backfilled first.
 
 Global \`fame\` is a 0–100 percentile of the maximum pageview count across language editions. \`fame_world\` is the companion percentile using the sum of pageviews across editions. \`fame_home\` is calculated from the strongest available language belonging to the player's country.
 
