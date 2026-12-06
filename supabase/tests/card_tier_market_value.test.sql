@@ -8,6 +8,7 @@ declare
   v_odegaard uuid;
   v_stale uuid;
   v_club uuid;
+  v_club_legend uuid;
   v_icon uuid;
   v_checked uuid;
   v_famous_no_awards uuid;
@@ -97,6 +98,14 @@ begin
   returning id into v_mixed_malformed;
   if (select tier from public.cards where id=v_mixed_malformed) <> 'legendary' then
     raise exception 'one malformed honours row must not hide another valid winning record';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Famous club with verified entity award', 'club', 99,
+          '{"honours":[{"title":"Женский клуб года 2026","count":1,"kind":"team"}]}'::jsonb)
+  returning id into v_club_legend;
+  if (select tier from public.cards where id=v_club_legend) <> 'legendary' then
+    raise exception 'Fame 99 plus verified entity honour must grant Legendary to a club card too';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
