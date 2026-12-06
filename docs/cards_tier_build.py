@@ -11,7 +11,7 @@ HERE = os.path.dirname(__file__)
 SCRAPER = os.path.join(HERE, "..", "football_scraper")
 APPLY = os.environ.get("APPLY") == "1"
 
-TIERS = ("icon", "legendary", "epic", "prospect", "rare", "common")
+TIERS = ("icon", "legendary", "epic", "prospect", "rare", "common", "unranked")
 NON_WIN_HONOUR = re.compile(
     r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|участник|номинант|runner.?up|finalist|participant|nominee",
     re.I,
