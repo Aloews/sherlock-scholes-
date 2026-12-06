@@ -210,7 +210,24 @@ BEGIN
   IF v_source IS NULL OR v_source !~* '^https?://[^[:space:]]+$' THEN
     RETURN false;
   END IF;
-  IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?)
+  IF v_synced_raw IS NULL OR NOT (
+       upper(right(v_synced_raw,1))='Z'
+       OR right(v_synced_raw,3) LIKE '+__'
+       OR right(v_synced_raw,3) LIKE '-__'
+       OR right(v_synced_raw,5) LIKE '+____'
+       OR right(v_synced_raw,5) LIKE '-____'
+       OR right(v_synced_raw,6) LIKE '+__:__'
+       OR right(v_synced_raw,6) LIKE '-__:__'
+     ) THEN
+    RETURN false;
+  END IF;
+  BEGIN
+    v_synced_at := v_synced_raw::timestamptz;
+  EXCEPTION
+    WHEN invalid_text_representation OR datetime_field_overflow THEN
+      RETURN false;
+  END;
+  IF v_synced_at IS NULL THEN
     RETURN false;
   END IF;
 
