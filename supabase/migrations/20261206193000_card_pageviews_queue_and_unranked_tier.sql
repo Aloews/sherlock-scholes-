@@ -59,7 +59,7 @@ RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $
+AS $clear_invalid$
 DECLARE
   v_cleared integer;
 BEGIN
@@ -77,7 +77,7 @@ BEGIN
   SELECT count(*)::integer INTO v_cleared FROM changed;
   RETURN COALESCE(v_cleared,0);
 END;
-$;
+$clear_invalid$;
 
 REVOKE ALL ON FUNCTION public.clear_invalid_card_wikidata_ids(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.clear_invalid_card_wikidata_ids(jsonb) TO service_role;
