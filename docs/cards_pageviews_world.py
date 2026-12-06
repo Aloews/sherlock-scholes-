@@ -276,45 +276,19 @@ PAGEVIEWS_QUEUE_SHARES = (
 )
 
 
-def should_refresh_world_snapshot(card, now=None, refresh_after_days=PAGEVIEWS_REFRESH_DAYS):
-    """Start a complete pass only for non-partial rows.
-
-    Once an all-language pass becomes partial, pageviews_i18n contains the
-    successfully refreshed keys and omits failed keys. Its next run must ask
-    only for the missing keys; starting another full refresh would repeatedly
-    request already-completed languages and could prevent a 50-language card
-    from ever reaching a complete checkpoint.
-    """
-    if str(card.get("pageviews_status") or "pending") == "partial":
-        return False
-
-    checked = _utc_datetime(card.get("pageviews_world_checked_at"))
-    if checked is None or card.get("pageviews_status") == "scoped":
-        return True
-
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    age = now.astimezone(timezone.utc) - checked
-    if age < timedelta(0):
-        return False
-    retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_after_days
-    return age >= timedelta(days=retry_days)
-
-
 def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                refresh_days=PAGEVIEWS_REFRESH_DAYS):
-    """Pick due cards with per-state reserves; spare capacity rolls forward.
+    """Pick due cards with per-state reserves and interleaved execution order.
 
     Retry/backfill order is partial -> pending Fame-null -> unresolved QID ->
-    legacy/home-scoped -> complete/no-data refresh. The daily cap is split
-    across states so a large pending backlog cannot permanently starve other
-    retry classes. Rows inside each state are oldest-attempt/snapshot first.
+    legacy/home-scoped -> complete/no-data refresh. Capacity is reserved for
+    every state; unused quota spills forward. The returned list is interleaved
+    so an early runtime deadline cannot starve later states.
     """
     if limit < 0:
         raise ValueError("limit must be >= 0")
 
-    out = []
+    buckets = {status: [] for status, _ in PAGEVIEWS_QUEUE_SHARES}
     remaining = limit if limit else None
     spill = 0
     for status, share in PAGEVIEWS_QUEUE_SHARES:
@@ -352,7 +326,7 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                     require_all_languages=not only_missing_home
                 ):
                     continue
-                out.append(card)
+                buckets[status].append(card)
                 collected += 1
                 if target is not None and collected >= target:
                     break
@@ -364,7 +338,41 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
             remaining -= collected
             spill = max(0, target - collected)
 
-    return out[:limit] if limit else out
+    selected = sum(len(rows) for rows in buckets.values())
+    if not limit or selected <= 1:
+        return [card for status, _ in PAGEVIEWS_QUEUE_SHARES for card in buckets[status]]
+
+    # First pass guarantees early runtime coverage for every non-empty state.
+    out = []
+    used = {status: 0 for status, _ in PAGEVIEWS_QUEUE_SHARES}
+    for status, _ in PAGEVIEWS_QUEUE_SHARES:
+        if buckets[status]:
+            out.append(buckets[status].pop(0))
+            used[status] += 1
+
+    weights = {
+        status: len(buckets[status]) + used[status]
+        for status, _ in PAGEVIEWS_QUEUE_SHARES
+    }
+    total_weight = max(sum(weights.values()), 1)
+    credit = {status: 0.0 for status, _ in PAGEVIEWS_QUEUE_SHARES}
+
+    while len(out) < selected:
+        available = [
+            status for status, _ in PAGEVIEWS_QUEUE_SHARES
+            if buckets[status]
+        ]
+        for status in available:
+            credit[status] += weights[status]
+        chosen = max(available, key=lambda status: (
+            credit[status],
+            -next(i for i, (state, _) in enumerate(PAGEVIEWS_QUEUE_SHARES) if state == status)
+        ))
+        credit[chosen] -= total_weight
+        out.append(buckets[chosen].pop(0))
+        used[chosen] += 1
+
+    return out[:limit]
 
 
 def main():
