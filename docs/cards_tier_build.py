@@ -64,13 +64,13 @@ def has_verified_honours(card):
 def fame_tier(fame, verified_honours=False, category="player", pageviews_status="pending"):
     # Missing evidence is a collection state, not a Common-tier judgment.
     if fame is None:
-        if category == "player" and pageviews_status in ("pending", "partial", "scoped", "unresolved"):
+        if category in ("player", "woman") and pageviews_status in ("pending", "partial", "scoped", "unresolved"):
             return "unranked"
         return "common"
     try:
         fame = int(fame)
     except (TypeError, ValueError):
-        return "unranked" if category == "player" else "common"
+        return "unranked" if category in ("player", "woman") else "common"
     # Popularity alone cannot grant legendary: require a structured, source-backed
     # award record. High fame without award evidence remains rare.
     if fame >= 99 and verified_honours:
