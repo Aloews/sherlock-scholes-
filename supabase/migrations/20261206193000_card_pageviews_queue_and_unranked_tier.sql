@@ -173,6 +173,7 @@ BEGIN
 
   v_base := CASE
     WHEN p_fame >= 99 AND v_has_honours THEN 'legendary'
+    WHEN p_fame >= 95 THEN 'epic'
     WHEN p_fame >= 75 THEN 'rare'
     WHEN p_category IN ('player','woman')
       AND p_fame IS NULL
@@ -205,7 +206,7 @@ BEGIN
 
   IF v_base = 'legendary' THEN
     RETURN 'legendary';
-  ELSIF v_value_tier = 'epic' THEN
+  ELSIF v_base = 'epic' OR v_value_tier = 'epic' THEN
     RETURN 'epic';
   ELSIF v_value_tier = 'prospect' THEN
     RETURN 'prospect';
@@ -318,10 +319,10 @@ BEGIN
     ) hm ON true
     WHERE c.active
   ), cohort AS (
-    SELECT home_lang, count(*) AS n
+    SELECT fam, home_lang, count(*) AS n
     FROM metric
     WHERE v_home>0
-    GROUP BY home_lang
+    GROUP BY fam, home_lang
   ), ranked AS (
     SELECT m.id,
       CASE WHEN m.v_max=0 THEN NULL ELSE
@@ -337,7 +338,7 @@ BEGIN
           PARTITION BY m.fam,m.home_lang,(m.v_home>0) ORDER BY m.v_home
         ))::smallint END AS fame_home
     FROM metric m
-    LEFT JOIN cohort co ON co.home_lang=m.home_lang
+    LEFT JOIN cohort co ON co.fam=m.fam AND co.home_lang=m.home_lang
   )
   UPDATE public.cards c
      SET fame=CASE WHEN c.pageviews_status IN ('complete','no_data') THEN r.fame ELSE c.fame END,
@@ -373,11 +374,13 @@ BEGIN
   UPDATE public.cards
      SET tags=(SELECT array_agg(t) FROM unnest(tags) t WHERE t<>'legend')
    WHERE tags && ARRAY['legend']
-     AND (fame IS NULL OR fame<99 OR category NOT IN ('player','woman'));
+     AND (fame IS NULL OR fame<99 OR category NOT IN ('player','woman')
+          OR NOT public.card_has_verified_honours(facts));
 
   UPDATE public.cards
      SET tags=array_append(COALESCE(tags,'{}'),'legend')
    WHERE category IN ('player','woman') AND fame>=99
+     AND public.card_has_verified_honours(facts)
      AND NOT COALESCE(tags,'{}') && ARRAY['legend'];
 
   RETURN QUERY
