@@ -172,7 +172,7 @@ def humans_among(qids):
             # а не доказательство, что игрок не человек. Останавливаем прогон
             # до записи статусов, чтобы временная ошибка не стала no_data.
             missing = sorted(set(chunk) - set(ents))
-            raise requests.RequestException(
+            raise RuntimeError(
                 "Wikidata P31 batch incomplete; missing %d/%d QIDs" %
                 (len(missing), len(chunk))
             )
@@ -217,7 +217,8 @@ def _utc_datetime(value):
         return None
 
 
-def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS):
+def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS,
+                       require_all_languages=True):
     """Whether a card needs a first pass, retry, or rolling-window refresh."""
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
@@ -233,6 +234,8 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS):
     if status == "partial":
         retry_days = PARTIAL_RETRY_DAYS
     elif status == "scoped":
+        if require_all_languages:
+            return True
         retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
     elif status == "unresolved":
         retry_days = UNRESOLVED_RETRY_DAYS
@@ -262,7 +265,10 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
         for c in page:
             if countries and (c.get("country") or "") not in countries:
                 continue
-            if not card_pageviews_due(c, now=now, refresh_days=refresh_days):
+            if not card_pageviews_due(
+                c, now=now, refresh_days=refresh_days,
+                require_all_languages=not only_missing_home
+            ):
                 continue
             # In home mode, cards without a country-language map are still
             # retained: the nine interface languages can provide valid evidence.
@@ -447,6 +453,7 @@ def main():
             args.all_langs
             and (
                 checked_at is None
+                or card.get("pageviews_status") == "scoped"
                 or datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
             )
         )
@@ -533,18 +540,13 @@ def main():
                ", ".join("%s=%d" % kv for kv in top)))
 
     if args.sql_out:
-        out = ["-- Просмотры по всем языкам (docs/cards_pageviews_world.py).",
-               "-- Строк: %d. Окно %s..%s." % (len(rows), start, end),
-               "-- ⚠️ Слияние, а не замена: || к уже лежащему.",
-               "-- ⚠️ ПОСЛЕ применения обязателен select refresh_card_fame().",
-               "begin;"]
-        for r in rows:
-            out.append("update cards set pageviews_i18n = "
-                       "coalesce(pageviews_i18n, '{}'::jsonb) || '%s'::jsonb "
-                       "where id = '%s';"
-                       % (json.dumps(r["views"], ensure_ascii=False).replace("'", "''"),
-                          r["card_id"]))
-        out.append("commit;")
+        payload = json.dumps(rows, ensure_ascii=False).replace("'", "''")
+        out = [
+            "-- Checkpointed pageviews queue result, window %s..%s." % (start, end),
+            "-- Uses the same merge/replace/reset semantics as the live RPC.",
+            "SELECT * FROM public.merge_card_pageviews('%s'::jsonb);" % payload,
+            "SELECT * FROM public.refresh_card_fame();",
+        ]
         io.open(args.sql_out, "w", encoding="utf-8").write("\n".join(out) + "\n")
         print("SQL выписан в %s" % args.sql_out)
 
