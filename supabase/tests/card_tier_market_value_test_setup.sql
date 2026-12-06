@@ -42,3 +42,15 @@ returns text language sql immutable as $$
     else 'common'
   end;
 $$;
+
+
+-- Seed a legacy Fame row before the new migration so the backfill itself is
+-- regression-tested, not only the new-card defaults.
+INSERT INTO public.cards(name, category, fame, pageviews, pageviews_i18n)
+VALUES (
+  'Legacy Fame migration fixture',
+  'player',
+  97,
+  250,
+  '{"en":1200,"ru":250}'::jsonb
+);
