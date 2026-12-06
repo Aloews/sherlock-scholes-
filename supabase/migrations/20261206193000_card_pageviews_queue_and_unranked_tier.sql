@@ -207,14 +207,25 @@ BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
     RETURN false;
   END IF;
+
   IF v_source IS NULL OR v_source !~* '^https?://[^[:space:]]+$' THEN
     RETURN false;
   END IF;
-  -- Accept only an ISO-like timestamp with an explicit UTC offset.
-  -- Validate the complete suffix before casting: a loose LIKE suffix check
-  -- accidentally treated strings such as "not-a-date" as timezone-qualified.
+
+  -- Require a complete timestamp and explicit timezone before casting.
+  -- This prevents strings such as "not-a-date" from passing a loose suffix test.
   IF v_synced_raw IS NULL OR v_synced_raw !~*
-       '^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)
+       '^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)$' THEN
+    RETURN false;
+  END IF;
+
+  BEGIN
+    v_synced_at := v_synced_raw::timestamptz;
+  EXCEPTION
+    WHEN invalid_datetime_format OR invalid_text_representation OR datetime_field_overflow THEN
+      RETURN false;
+  END;
+
   IF v_synced_at IS NULL THEN
     RETURN false;
   END IF;
