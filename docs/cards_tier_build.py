@@ -219,7 +219,11 @@ def main():
             print("  %-28s %s" % ((card.get("name") or "")[:28], "; ".join(reasons)))
 
     changed = [card for card in cards if tier_for(card) != card.get("tier")]
-    print("\nTier corrections required: %d" % len(changed))
+    changed_active = sum(card.get("active") is True for card in changed)
+    changed_inactive = len(changed) - changed_active
+    print("\nTier corrections required: active=%d inactive=%d total=%d" % (
+        changed_active, changed_inactive, len(changed)
+    ))
     if not APPLY:
         print("DRY-RUN — no database changes.")
         return
