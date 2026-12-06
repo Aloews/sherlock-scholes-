@@ -277,11 +277,27 @@ BEGIN
         OR (v_category='club' AND cv.honour_role IN ('','club','team'))
       )
       AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
-      AND CASE
-            WHEN cv.count_text='' THEN true
-            WHEN cv.count_text ~ '^[0-9]{1,9}$' THEN cv.count_text::integer >= 1
-            ELSE false
-          END
+      AND (
+        cv.count_text = ''
+        OR CASE
+             WHEN cv.count_text ~ '^[0-9]{1,9}
+      AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
+      AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
+      AND lower(btrim(COALESCE(item.value->>'title','')))
+          NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
+  );
+EXCEPTION
+  WHEN invalid_text_representation OR numeric_value_out_of_range OR datetime_field_overflow THEN
+    RETURN false;
+END;
+$category_honours$;
+
+-- Cosmetic tiers combine measured recognition, verified achievements, and
+-- current market value. Icon remains editorial and cannot be auto-overwritten.
+ THEN cv.count_text::integer >= 1
+             ELSE false
+           END
+      )
       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
       AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
       AND lower(trim(both ' «»„“.,:;!?' from COALESCE(item.value->>'title','')))
