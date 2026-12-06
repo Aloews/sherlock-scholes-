@@ -93,7 +93,7 @@ BEGIN
   IF v_replaced ? 'en' OR v_replaced->>'ru' <> '130' OR v_replaced->>'old' <> '7' THEN
     RAISE EXCEPTION 'failed language must be removed, successful languages and unrelated cache preserved';
   END IF;
-  IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 120 THEN
+  IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 130 THEN
     RAISE EXCEPTION 'Russian pageviews must follow the verified ru sitelink value';
   END IF;
 
