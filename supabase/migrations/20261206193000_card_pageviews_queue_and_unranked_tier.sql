@@ -56,7 +56,7 @@ CREATE OR REPLACE FUNCTION public.invalidate_card_pageviews_on_identity_change()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
-AS $
+AS $$
 BEGIN
   IF NEW.name IS DISTINCT FROM OLD.name
      OR NEW.wikidata_qid IS DISTINCT FROM OLD.wikidata_qid
@@ -288,7 +288,7 @@ RETURNS text
 LANGUAGE plpgsql
 STABLE
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   v_base text;
   v_value_tier text := 'common';
@@ -352,7 +352,7 @@ CREATE OR REPLACE FUNCTION public.sync_card_tier_from_signals()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public
-AS $
+AS $$
 BEGIN
   NEW.tier := public.card_tier_for_signals(
     NEW.category,
