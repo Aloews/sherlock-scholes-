@@ -125,9 +125,10 @@ BEGIN
   END IF;
 
   UPDATE public.cards SET country='PL' WHERE id=v_complete;
-  IF (SELECT pageviews_status FROM public.cards WHERE id=v_complete) <> 'pending'
-     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_complete) IS NOT NULL THEN
-    RAISE EXCEPTION 'country change must invalidate the home-language checkpoint';
+  IF (SELECT pageviews_status FROM public.cards WHERE id=v_complete) <> 'complete'
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_complete) IS NOT NULL
+     OR (SELECT fame_home FROM public.cards WHERE id=v_complete) IS NOT NULL THEN
+    RAISE EXCEPTION 'country change must invalidate only the home-language checkpoint';
   END IF;
   IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_complete) IS NULL THEN
     RAISE EXCEPTION 'country change must preserve collected global language data';
