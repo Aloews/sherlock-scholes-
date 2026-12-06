@@ -51,6 +51,37 @@ CREATE TRIGGER cards_invalidate_pageviews_on_identity_change
 BEFORE UPDATE OF name, wikidata_qid, category, country ON public.cards
 FOR EACH ROW EXECUTE FUNCTION public.invalidate_card_pageviews_on_identity_change();
 
+
+-- A QID that fails P31=Q5 is not safe to keep. Compare-and-set by both card
+-- and old QID so a concurrent correct resolver cannot be overwritten.
+CREATE OR REPLACE FUNCTION public.clear_invalid_card_wikidata_ids(p_rows jsonb)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $
+DECLARE
+  v_cleared integer;
+BEGIN
+  WITH src AS (
+    SELECT (r->>'card_id')::uuid AS card_id, r->>'qid' AS qid
+    FROM jsonb_array_elements(COALESCE(p_rows,'[]'::jsonb)) r
+    WHERE r ? 'card_id' AND r ? 'qid'
+  ), changed AS (
+    UPDATE public.cards c
+       SET wikidata_qid=NULL
+      FROM src s
+     WHERE c.id=s.card_id AND c.wikidata_qid=s.qid
+    RETURNING c.id
+  )
+  SELECT count(*)::integer INTO v_cleared FROM changed;
+  RETURN COALESCE(v_cleared,0);
+END;
+$;
+
+REVOKE ALL ON FUNCTION public.clear_invalid_card_wikidata_ids(jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.clear_invalid_card_wikidata_ids(jsonb) TO service_role;
+
 -- One merge endpoint supports both collection modes:
 --   partial  = merge a home-language subset without destroying other languages;
 --   complete = replace with the fully refreshed set of current Wikidata sitelinks;
