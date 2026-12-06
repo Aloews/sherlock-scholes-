@@ -401,3 +401,19 @@ def test_naive_honour_sync_timestamp_is_not_verified():
         },
     }
     assert tier_for(card) == "epic"
+
+
+
+def test_impossible_honour_sync_calendar_date_is_not_verified():
+    card = {
+        "category": "player",
+        "fame": 99,
+        "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test",
+            "honours_synced_at": "2026-99-99T00:00:00+00:00",
+            "honours": [
+                {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team"}
+            ],
+        },
+    }
+    assert tier_for(card) == "epic"
