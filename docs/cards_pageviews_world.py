@@ -336,18 +336,21 @@ def main():
     all_qids = [c["wikidata_qid"] for c in qid_cards]
     ok = humans_among(all_qids) if all_qids else set()
     rejected = 0
+    invalid_existing = []
     for card in qid_cards:
         if card["wikidata_qid"] not in ok:
-            card["_pageviews_unresolved"] = True
+            old_qid = card["wikidata_qid"]
+            card["_bad_existing_qid"] = old_qid
             card["wikidata_qid"] = None
+            invalid_existing.append({"card_id": card["id"], "qid": old_qid})
             rejected += 1
     if rejected:
         print("Отбраковано/не подтверждено P31=Q5: %d" % rejected, flush=True)
 
-    # QID сохранится только после P31=Q5. Резолв по названию без этого гарда
-    # не имеет права менять постоянный Wikidata ID карточки.
-
+    # QID сохранится только после P31=Q5. Existing non-human IDs are cleared
+    # with a compare-and-set RPC so the next run resolves them by card name.
     resolved = [c for c in cards if c.get("wikidata_qid")]
+    unresolved_cards = [c for c in cards if not c.get("wikidata_qid")]
     print("С QID                   : %d из %d" % (len(resolved), len(cards)))
 
     url = os.environ.get("SUPABASE_URL", "").rstrip("/")
@@ -356,6 +359,11 @@ def main():
     # ⚠️ QID СОХРАНЯЮТСЯ ДО фазы просмотров, а не после неё. Резолв стоит
     # дорого, фаза просмотров идёт часами, и обрыв между ними выбросил бы
     # всю работу резолвера. Следующий прогон её тогда повторяет с нуля.
+    if apply_ and invalid_existing:
+        cleared = _rpc(url, key, "clear_invalid_card_wikidata_ids",
+                       {"p_rows": invalid_existing})
+        print("Неверных QID очищено    : %s" % cleared, flush=True)
+
     if apply_ and need:
         ids = [{"card_id": c["id"], "qid": c["wikidata_qid"]}
                for c in need if c.get("wikidata_qid")]
@@ -408,8 +416,13 @@ def main():
     # Неразрешённые карточки тоже получают checkpoint. Иначе первые 600
     # неразрешимых имён снова попадали бы в начало очереди каждую ночь.
     for card in unresolved_cards:
-        item = {"card_id": card["id"], "views": {}, "status": "unresolved",
-                "replace": True, "reset": True}
+        item = {
+            "card_id": card["id"],
+            "views": {},
+            "status": "partial" if card.get("_bad_existing_qid") else "unresolved",
+            "replace": True,
+            "reset": True,
+        }
         rows.append(item)
         pending.append(item)
         if len(pending) >= RPC_BATCH:
@@ -465,10 +478,17 @@ def main():
         # Home-pass can find no missing locale on a legacy row. Still checkpoint
         # it so that it does not permanently occupy the head of the queue.
         if not request_langs:
-            prior_status = str(card.get("pageviews_status") or "pending")
-            status = prior_status if prior_status in ("complete", "no_data") else "scoped"
-            item = {"card_id": card["id"], "views": {},
-                    "status": status, "replace": False, "reset": False}
+            cached_views = card.get("pageviews_i18n") or {}
+            cached_scope = want
+            cached = {lang: int(cached_views.get(lang) or 0) for lang in cached_scope}
+            if args.all_langs:
+                status = "complete" if any(cached.values()) else "no_data"
+                replace_views = True
+            else:
+                status = "scoped"
+                replace_views = False
+            item = {"card_id": card["id"], "views": cached,
+                    "status": status, "replace": replace_views, "reset": False}
             rows.append(item)
             pending.append(item)
             if len(pending) >= RPC_BATCH:
