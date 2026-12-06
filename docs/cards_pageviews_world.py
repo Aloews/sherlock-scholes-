@@ -232,6 +232,8 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS):
         return False
     if status == "partial":
         retry_days = PARTIAL_RETRY_DAYS
+    elif status == "scoped":
+        retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
     elif status == "unresolved":
         retry_days = UNRESOLVED_RETRY_DAYS
     elif status in ("complete", "no_data"):
@@ -457,7 +459,7 @@ def main():
         # it so that it does not permanently occupy the head of the queue.
         if not request_langs:
             prior_status = str(card.get("pageviews_status") or "pending")
-            status = prior_status if prior_status in ("complete", "no_data") else "partial"
+            status = prior_status if prior_status in ("complete", "no_data") else "scoped"
             item = {"card_id": card["id"], "views": {},
                     "status": status, "replace": False, "reset": False}
             rows.append(item)
@@ -487,7 +489,7 @@ def main():
             status = "partial"
         elif not args.all_langs:
             # Home pass is useful evidence, but not a complete world census.
-            status = "partial"
+            status = "scoped"
         elif not any(views.values()):
             status = "no_data"
         else:
