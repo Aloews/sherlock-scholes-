@@ -38,7 +38,7 @@ def test_prospect_does_not_override_historic_legend_signals():
 
 
 
-def test_odegaard_80m_market_value_is_rare_even_with_high_fame():
+def test_top_five_percent_fame_promotes_to_epic_even_when_market_value_is_below_100m():
     card = {
         "category": "player",
         "fame": 97,
@@ -46,18 +46,22 @@ def test_odegaard_80m_market_value_is_rare_even_with_high_fame():
         "market_value_eur": 80_000_000,
         "market_value_at": "2026-10-07",
     }
-    assert tier_for(card, today=date(2026, 10, 27)) == "rare"
+    assert tier_for(card, today=date(2026, 10, 27)) == "epic"
     assert signals(card, today=date(2026, 10, 27))["value_tier"] == "rare"
 
 
-def test_high_fame_without_current_value_does_not_grant_epic():
+def test_top_five_percent_fame_stays_epic_when_market_value_is_stale():
     card = {"category": "player", "fame": 97, "market_value_eur": 80_000_000,
             "market_value_at": "2024-01-01"}
-    assert tier_for(card, today=date(2026, 10, 27)) == "rare"
+    assert tier_for(card, today=date(2026, 10, 27)) == "epic"
 
 
-def test_high_fame_without_verified_honours_is_not_legendary():
-    assert tier_for({"category": "player", "fame": 99}) == "rare"
+def test_fame_94_stays_rare_without_epic_market_value():
+    assert tier_for({"category": "player", "fame": 94}) == "rare"
+
+
+def test_high_fame_without_verified_honours_is_epic_not_legendary():
+    assert tier_for({"category": "player", "fame": 99}) == "epic"
 
 
 def test_legendary_fame_requires_verified_structured_honours():
