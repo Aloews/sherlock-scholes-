@@ -318,23 +318,23 @@ def main():
             c["wikidata_qid"] = by_title.get(c["name"])
         print("  qid: %d/%d" % (min(i + WD_BATCH, len(need)), len(need)), flush=True)
 
-    # ⚠️ ГАРД P31 НА СВЕЖЕРЕЗОЛВЛЕННЫЕ QID. Резолв по имени приводит мононима
-    # на страницу фамилии, и без проверки эта чужая сущность уезжает в
-    # cards.wikidata_qid — замер: 120 карточек, 110 активных, «Халк» с
-    # QID персонажа Marvel и славой 90. Уже стоявшие в базе QID не
-    # перепроверяются здесь: это отдельная ревизия, не дело сборщика.
-    fresh = [c["wikidata_qid"] for c in need if c.get("wikidata_qid")]
-    if fresh:
-        ok = humans_among(fresh)
-        dropped = 0
-        for c in need:
-            q = c.get("wikidata_qid")
-            if q and q not in ok:
-                c["wikidata_qid"] = None
-                dropped += 1
-        if dropped:
-            print("Отбраковано гардом P31  : %d — резолв привёл не на человека"
-                  % dropped, flush=True)
+    # P31=Q5 проверяется для ВСЕХ QID из текущей пачки, включая уже
+    # сохранённые. Иначе однажды записанный неверный QID годами сохраняет
+    # чужие просмотры, а fame становится правдоподобно неверной.
+    qid_cards = [c for c in cards if c.get("wikidata_qid")]
+    all_qids = [c["wikidata_qid"] for c in qid_cards]
+    ok = humans_among(all_qids) if all_qids else set()
+    rejected = 0
+    for card in qid_cards:
+        if card["wikidata_qid"] not in ok:
+            card["_pageviews_unresolved"] = True
+            card["wikidata_qid"] = None
+            rejected += 1
+    if rejected:
+        print("Отбраковано/не подтверждено P31=Q5: %d" % rejected, flush=True)
+
+    # QID сохранится только после P31=Q5. Резолв по названию без этого гарда
+    # не имеет права менять постоянный Wikidata ID карточки.
 
     resolved = [c for c in cards if c.get("wikidata_qid")]
     print("С QID                   : %d из %d" % (len(resolved), len(cards)))
