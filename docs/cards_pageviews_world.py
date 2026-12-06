@@ -446,7 +446,7 @@ def main():
         item = {
             "card_id": card["id"],
             "views": {},
-            "status": "partial" if card.get("_bad_existing_qid") else "unresolved",
+            "status": "unresolved",
             "replace": True,
             "world_complete": False,
             "reset": True,
