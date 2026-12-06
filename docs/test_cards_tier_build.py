@@ -266,3 +266,17 @@ def test_third_place_is_not_a_winning_honour():
         },
     }
     assert tier_for(card) == "epic"
+
+
+
+def test_coach_card_with_player_honours_is_epic_not_legendary():
+    card = {
+        "category": "coach",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team", "role": "player"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
