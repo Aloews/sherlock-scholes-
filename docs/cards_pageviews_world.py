@@ -167,12 +167,15 @@ def humans_among(qids):
             "ids": "|".join(chunk), "props": "claims", "maxlag": "5"})
         r.raise_for_status()
         ents = (r.json().get("entities") or {})
-        if not ents:
-            # ⚠️ Пустой ответ — отказ источника, а не «никто не человек».
-            # Принять его за отказ значило бы выбросить всю пачку молча.
-            print("  ⚠️ P31: пачка без ответа (%d QID) — они пропущены, "
-                  "повторить прогон" % len(chunk), flush=True)
-            continue
+        if not ents or any(qid not in ents for qid in chunk):
+            # Отсутствие ответа по QID — отказ источника/неполный batch,
+            # а не доказательство, что игрок не человек. Останавливаем прогон
+            # до записи статусов, чтобы временная ошибка не стала no_data.
+            missing = sorted(set(chunk) - set(ents))
+            raise requests.RequestException(
+                "Wikidata P31 batch incomplete; missing %d/%d QIDs" %
+                (len(missing), len(chunk))
+            )
         for qid, ent in ents.items():
             for c in ((ent.get("claims") or {}).get("P31") or []):
                 v = (c.get("mainsnak") or {}).get("datavalue", {}).get("value", {})
@@ -435,11 +438,14 @@ def main():
             ) & set(titles)
 
         checked_at = _utc_datetime(card.get("pageviews_checked_at"))
+        refresh_after_days = (
+            NO_DATA_RETRY_DAYS if card.get("fame") is None else args.refresh_days
+        )
         refresh_snapshot = (
             args.all_langs
             and (
                 checked_at is None
-                or datetime.now(timezone.utc) - checked_at >= timedelta(days=args.refresh_days)
+                or datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
             )
         )
         if refresh_snapshot:
@@ -450,8 +456,10 @@ def main():
         # Home-pass can find no missing locale on a legacy row. Still checkpoint
         # it so that it does not permanently occupy the head of the queue.
         if not request_langs:
+            prior_status = str(card.get("pageviews_status") or "pending")
+            status = prior_status if prior_status in ("complete", "no_data") else "partial"
             item = {"card_id": card["id"], "views": {},
-                    "status": "partial", "replace": False, "reset": False}
+                    "status": status, "replace": False, "reset": False}
             rows.append(item)
             pending.append(item)
             if len(pending) >= RPC_BATCH:
@@ -508,13 +516,19 @@ def main():
         print("⏱ ОСТАНОВЛЕНО ПО ВРЕМЕНИ — это НЕ ошибка и НЕ конец очереди.")
         print("  Уже собранные языки не переспрашиваются, следующая ночь "
               "продолжит с того же места.")
-    print("Карточек с новыми языками : %d" % len(rows))
-    print("Запросов просмотров       : %d, ответов с числом: %d" % (asked, got))
-    print("Статьи нет ни на одном яз.: %d" % no_article)
-    for r in rows[:6]:
-        nm = next(c["name"] for c in resolved if c["id"] == r["card_id"])
-        top = sorted(r["views"].items(), key=lambda kv: -kv[1])[:4]
-        print("  %-26s %s" % (nm[:25], ", ".join("%s=%d" % kv for kv in top)))
+    print("Карточек checkpointed     : %d" % len(rows))
+    print("Запросов просмотров       : %d, ответов с числом: %d, ошибок: %d" %
+          (asked, got, failures))
+    print("Без sitelinks/статьи      : %d" % no_article)
+    status_counts = collections.Counter(row["status"] for row in rows)
+    print("Состояния                 : %s" % dict(status_counts))
+    name_by_id = {card["id"]: card["name"] for card in cards}
+    for row in rows[:6]:
+        nm = name_by_id.get(row["card_id"], row["card_id"])
+        top = sorted(row["views"].items(), key=lambda kv: -kv[1])[:4]
+        print("  %-26s %-10s %s" %
+              (nm[:25], row["status"],
+               ", ".join("%s=%d" % kv for kv in top)))
 
     if args.sql_out:
         out = ["-- Просмотры по всем языкам (docs/cards_pageviews_world.py).",
