@@ -224,3 +224,47 @@ def test_scoped_legacy_evidence_starts_immediate_world_snapshot():
         "pageviews_world_checked_at": None,
     }
     assert world.should_refresh_world_snapshot(card, now=NOW)
+
+
+
+def test_daily_queue_interleaves_all_nonempty_states_before_weighted_backlog():
+    states = {
+        "partial": {
+            "id": "p", "pageviews_status": "partial", "fame": None,
+            "pageviews_checked_at": stamp(2), "pageviews_world_checked_at": None,
+        },
+        "pending": {
+            "id": "n", "pageviews_status": "pending", "fame": None,
+            "pageviews_checked_at": None, "pageviews_world_checked_at": None,
+        },
+        "unresolved": {
+            "id": "u", "pageviews_status": "unresolved", "fame": None,
+            "pageviews_checked_at": stamp(31), "pageviews_world_checked_at": None,
+        },
+        "scoped": {
+            "id": "s", "pageviews_status": "scoped", "fame": 97,
+            "pageviews_checked_at": stamp(181), "pageviews_world_checked_at": None,
+        },
+        "complete": {
+            "id": "c", "pageviews_status": "complete", "fame": 70,
+            "pageviews_checked_at": stamp(181), "pageviews_world_checked_at": stamp(181),
+        },
+        "no_data": {
+            "id": "z", "pageviews_status": "no_data", "fame": None,
+            "pageviews_checked_at": stamp(91), "pageviews_world_checked_at": stamp(91),
+        },
+    }
+
+    def fake_sb(table, params):
+        status = params["pageviews_status"].removeprefix("eq.")
+        row = dict(states[status], active=True, name=status, country="PL",
+                   wikidata_qid="Q1", pageviews_i18n={})
+        return SimpleNamespace(json=lambda: [row])
+
+    with patch.object(world.pvi, "sb", side_effect=fake_sb):
+        result = world.pick_cards(600, True, {}, now=NOW)
+
+    assert [card["pageviews_status"] for card in result[:6]] == [
+        "partial", "pending", "unresolved", "scoped", "complete", "no_data",
+    ]
+    assert len(result) == 6
