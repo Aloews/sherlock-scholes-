@@ -371,7 +371,8 @@ export interface Card {
   transfermarkt_id?: string | null;
   tier?: Tier | null;                   // cosmetic frame, derived from fame + current verified valuation
   pageviews_status?: 'pending' | 'partial' | 'scoped' | 'unresolved' | 'complete' | 'no_data' | null;
-  pageviews_checked_at?: string | null;
+  pageviews_checked_at?: string | null;        // most recent world/home/partial attempt
+  pageviews_world_checked_at?: string | null;   // last completed all-language snapshot
   descriptions?: Record<string, string> | null; // short per-language blurbs for non-player cards (terms, positions…); absent until the descriptions column ships
   ovr?: number | null;                  // overall rating 0–100 (FIFA-style); absent until cards_attributes_column.sql runs and is backfilled
   attributes?: CardAttributes | null;   // six 0–100 sub-ratings; same as above
