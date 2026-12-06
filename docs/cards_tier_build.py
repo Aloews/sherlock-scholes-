@@ -175,19 +175,30 @@ def main():
         "Content-Type": "application/json",
         "Prefer": "return=minimal",
     }
-    columns = "id,name,category,fame,born_on,market_value_eur,market_value_at,tier,facts"
+    columns = "id,name,category,fame,born_on,market_value_eur,market_value_at,tier,facts,active"
     cards = fetch_all(url, key, "cards", columns)
-    players = [card for card in cards if card.get("category") in ("player", "woman")]
+    active = active_cards(cards)
+    players = [card for card in active if card.get("category") in ("player", "woman")]
+    inactive_count = len(cards) - len(active)
+    fame_known = sum(card.get("fame") is not None for card in players)
+    fame_missing = len(players) - fame_known
 
     print("CARD TIERS — " + ("APPLY" if APPLY else "DRY-RUN"))
-    print("cards=%d players=%d" % (len(cards), len(players)))
-    counts = dist(cards)
-    for tier in TIERS:
-        print("%-10s %6d (%5.1f%%)" % (
-            tier, counts[tier], 100 * counts[tier] / max(len(cards), 1)
-        ))
+    print("cards_total=%d active=%d inactive=%d active_players=%d" % (
+        len(cards), len(active), inactive_count, len(players)
+    ))
+    print("active_player_fame: known=%d missing=%d (%0.1f%% missing)" % (
+        fame_known, fame_missing, 100 * fame_missing / max(len(players), 1)
+    ))
+    for label, pool in (("ALL ACTIVE CARDS", active), ("ACTIVE PLAYERS/WOMEN", players)):
+        counts = dist(pool)
+        print("\n%s — %d cards" % (label, len(pool)))
+        for tier in TIERS:
+            print("%-10s %6d (%5.1f%%)" % (
+                tier, counts[tier], 100 * counts[tier] / max(len(pool), 1)
+            ))
 
-    print("\nExamples by tier:")
+    print("\nExamples by tier (active players/women):")
     for tier in TIERS:
         examples = sorted(
             (card for card in players if tier_for(card) == tier),
