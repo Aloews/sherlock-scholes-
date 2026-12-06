@@ -37,6 +37,25 @@ BEGIN
     RAISE EXCEPTION 'pageview/Fame worker RPCs must not elevate privileges with SECURITY DEFINER';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public'
+      AND p.proname IN (
+        'invalidate_card_pageviews_on_identity_change',
+        'clear_invalid_card_wikidata_ids',
+        'merge_card_pageviews',
+        'card_has_verified_honours',
+        'card_has_verified_honours_for_category',
+        'card_tier_for_signals',
+        'sync_card_tier_from_signals',
+        'refresh_card_fame'
+      )
+      AND NOT COALESCE(p.proconfig @> ARRAY['search_path=pg_catalog, public'], false)
+  ) THEN
+    RAISE EXCEPTION 'pageview/Fame functions must pin search_path to pg_catalog, public';
+  END IF;
+
   IF has_function_privilege('anon','public.refresh_card_fame()','EXECUTE')
      OR has_function_privilege('authenticated','public.refresh_card_fame()','EXECUTE') THEN
     RAISE EXCEPTION 'Fame refresh RPC must not be callable by anon/authenticated';
