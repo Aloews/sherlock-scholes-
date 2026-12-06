@@ -224,7 +224,7 @@ BEGIN
   END IF;
 
   v_base := CASE
-    WHEN p_category IN ('player','woman') AND p_fame >= 99 AND v_has_honours THEN 'legendary'
+    WHEN p_fame >= 99 AND v_has_honours THEN 'legendary'
     WHEN p_fame >= 95 THEN 'epic'
     WHEN p_fame >= 75 THEN 'rare'
     WHEN p_category IN ('player','woman')
