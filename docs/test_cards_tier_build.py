@@ -158,3 +158,54 @@ def test_active_card_filter_requires_explicit_active_true():
         {"active": None},
     ]
     assert active_cards(cards) == [{"active": True}]
+
+
+def test_missing_fame_with_pending_pageviews_is_unranked_not_common():
+    assert tier_for({
+        "category": "player",
+        "fame": None,
+        "pageviews_status": "pending",
+    }) == "unranked"
+
+
+def test_missing_fame_with_unresolved_or_partial_pageviews_is_unranked():
+    for status in ("partial", "unresolved"):
+        assert tier_for({
+            "category": "player",
+            "fame": None,
+            "pageviews_status": status,
+        }) == "unranked"
+
+
+def test_zero_views_after_complete_collection_is_common_not_unranked():
+    assert tier_for({
+        "category": "player",
+        "fame": None,
+        "pageviews_status": "complete",
+    }) == "common"
+    assert tier_for({
+        "category": "player",
+        "fame": None,
+        "pageviews_status": "no_data",
+    }) == "common"
+
+
+def test_market_value_can_promote_an_unranked_player_without_fabricating_fame():
+    card = {
+        "category": "player",
+        "fame": None,
+        "pageviews_status": "pending",
+        "born_on": "1998-01-01",
+        "market_value_eur": 150_000_000,
+        "market_value_at": "2026-12-01",
+    }
+    assert tier_for(card, today=date(2026, 12, 6)) == "epic"
+    assert card["fame"] is None
+
+
+def test_non_player_with_missing_fame_is_not_marked_unranked():
+    assert tier_for({
+        "category": "club",
+        "fame": None,
+        "pageviews_status": "pending",
+    }) == "common"
