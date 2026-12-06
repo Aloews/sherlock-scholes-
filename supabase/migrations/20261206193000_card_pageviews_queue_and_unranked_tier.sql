@@ -234,8 +234,25 @@ SET search_path = pg_catalog, public
 AS $category_honours$
 DECLARE
   v_category text := lower(COALESCE(p_category,''));
+  v_source text := NULLIF(trim(p_facts->>'honours_source'),'');
+  v_synced_at timestamptz;
 BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
+    RETURN false;
+  END IF;
+
+  -- Structured awards need the source URL and a successful sync timestamp.
+  -- This prevents manually pasted/partial facts from promoting a card.
+  IF v_source IS NULL OR v_source !~* '^https?://\S+$' THEN
+    RETURN false;
+  END IF;
+  BEGIN
+    v_synced_at := NULLIF(trim(p_facts->>'honours_synced_at'),'')::timestamptz;
+  EXCEPTION
+    WHEN invalid_text_representation OR datetime_field_overflow THEN
+      RETURN false;
+  END;
+  IF v_synced_at IS NULL THEN
     RETURN false;
   END IF;
 
@@ -269,7 +286,7 @@ BEGIN
           NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
   );
 EXCEPTION
-  WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+  WHEN invalid_text_representation OR numeric_value_out_of_range OR datetime_field_overflow THEN
     RETURN false;
 END;
 $category_honours$;
