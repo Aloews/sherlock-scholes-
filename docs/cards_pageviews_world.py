@@ -232,25 +232,34 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS,
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     status = str(card.get("pageviews_status") or "pending")
-    checked = _utc_datetime(card.get("pageviews_checked_at"))
-    if checked is None or status == "pending":
+    attempt_checked = _utc_datetime(card.get("pageviews_checked_at"))
+    if status == "pending":
+        return True
+    if status == "scoped" and require_all_languages:
         return True
 
+    if status in ("complete", "no_data"):
+        checked = (
+            _utc_datetime(card.get("pageviews_world_checked_at"))
+            if require_all_languages else attempt_checked
+        )
+        retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
+    else:
+        checked = attempt_checked
+        if status == "partial":
+            retry_days = PARTIAL_RETRY_DAYS
+        elif status == "scoped":
+            retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
+        elif status == "unresolved":
+            retry_days = UNRESOLVED_RETRY_DAYS
+        else:
+            return True
+
+    if checked is None:
+        return True
     age = now.astimezone(timezone.utc) - checked
     if age < timedelta(0):
         return False
-    if status == "partial":
-        retry_days = PARTIAL_RETRY_DAYS
-    elif status == "scoped":
-        if require_all_languages:
-            return True
-        retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
-    elif status == "unresolved":
-        retry_days = UNRESOLVED_RETRY_DAYS
-    elif status in ("complete", "no_data"):
-        retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
-    else:
-        return True
     return age >= timedelta(days=retry_days)
 
 
@@ -265,7 +274,7 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
     while True:
         page = pvi.sb("cards", params={
             "select": "id,name,country,fame,wikidata_qid,pageviews_i18n,"
-                      "pageviews_checked_at,pageviews_status,active",
+                      "pageviews_checked_at,pageviews_world_checked_at,pageviews_status,active",
             "active": "is.true",
             "category": "in.(player,woman)",
             "order": "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc",
@@ -429,6 +438,7 @@ def main():
             "views": {},
             "status": "partial" if card.get("_bad_existing_qid") else "unresolved",
             "replace": True,
+            "world_complete": False,
             "reset": True,
         }
         rows.append(item)
@@ -451,7 +461,7 @@ def main():
         if not titles:
             no_article += 1
             item = {"card_id": card["id"], "views": {}, "status": "no_data",
-                    "replace": True, "reset": False}
+                    "replace": True, "world_complete": True, "reset": False}
             rows.append(item)
             pending.append(item)
             if len(pending) >= RPC_BATCH:
@@ -466,7 +476,7 @@ def main():
                 set(cmap.get(card.get("country") or "", [])) | set(pvi.LANGS)
             ) & set(titles)
 
-        checked_at = _utc_datetime(card.get("pageviews_checked_at"))
+        checked_at = _utc_datetime(card.get("pageviews_world_checked_at"))
         refresh_after_days = (
             NO_DATA_RETRY_DAYS if card.get("fame") is None else args.refresh_days
         )
@@ -550,6 +560,7 @@ def main():
             "card_id": card["id"],
             "views": views,
             "remove_languages": failed_languages,
+            "world_complete": replace_views,
             "status": status,
             # Replace on every completed all-language pass, not just first try:
             # failed runs are resumed from successful cached languages.
