@@ -147,7 +147,7 @@ def test_manually_curated_icon_tier_is_preserved():
 def test_active_tier_distribution_excludes_inactive_cards():
     cards = [
         {"active": True, "category": "player", "tier": "icon"},
-        {"active": True, "category": "player", "fame": None, "pageviews_status": "complete"},
+        {"active": True, "category": "player", "fame": 10, "pageviews_status": "complete"},
         {"active": False, "category": "player", "tier": "legendary", "fame": 100},
     ]
     active = active_cards(cards)
