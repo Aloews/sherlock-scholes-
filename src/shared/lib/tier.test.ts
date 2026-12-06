@@ -13,8 +13,9 @@ const glowRadius = (shadow: unknown): number =>
 // the deck doesn't look noisy).
 
 describe('tierCardStyle', () => {
-  it('returns undefined for common, unknown and nullish tiers', () => {
+  it('returns undefined for common, unranked, unknown and nullish tiers', () => {
     expect(tierCardStyle('common')).toBeUndefined();
+    expect(tierCardStyle('unranked')).toBeUndefined();
     expect(tierCardStyle(undefined)).toBeUndefined();
     expect(tierCardStyle(null)).toBeUndefined();
     expect(tierCardStyle('not-a-tier')).toBeUndefined();
@@ -70,6 +71,7 @@ describe('tierCardStyle', () => {
 describe('tierRingStyle', () => {
   it('returns undefined for common/unknown/nullish', () => {
     expect(tierRingStyle('common')).toBeUndefined();
+    expect(tierRingStyle('unranked')).toBeUndefined();
     expect(tierRingStyle(null)).toBeUndefined();
     expect(tierRingStyle('nope')).toBeUndefined();
   });
@@ -106,6 +108,8 @@ describe('tierCardStyle — design branches', () => {
   it('still returns nothing for common in either design', () => {
     expect(tierCardStyle('common', 'master')).toBeUndefined();
     expect(tierCardStyle('common', 'classic')).toBeUndefined();
+    expect(tierCardStyle('unranked', 'master')).toBeUndefined();
+    expect(tierCardStyle('unranked', 'classic')).toBeUndefined();
   });
 });
 
@@ -118,6 +122,7 @@ describe('tierFrameStyle', () => {
 
   it('returns undefined for common, unknown and nullish even in master', () => {
     expect(tierFrameStyle('common', 'master')).toBeUndefined();
+    expect(tierFrameStyle('unranked', 'master')).toBeUndefined();
     expect(tierFrameStyle(undefined, 'master')).toBeUndefined();
     expect(tierFrameStyle(null, 'master')).toBeUndefined();
     expect(tierFrameStyle('not-a-tier', 'master')).toBeUndefined();
@@ -183,7 +188,7 @@ describe('tier helpers — properties (fast-check)', () => {
         const card  = tierCardStyle(s, design);
         const ring  = tierRingStyle(s, design);
         const frame = tierFrameStyle(s, design);
-        const isDecoratedTier = (TIERS as string[]).includes(s) && s !== 'common';
+        const isDecoratedTier = (TIERS as string[]).includes(s) && s !== 'common' && s !== 'unranked';
         expect(card !== undefined).toBe(isDecoratedTier);
         expect(ring !== undefined).toBe(isDecoratedTier);
         // The gradient frame is the master design's treatment only.
