@@ -60,14 +60,14 @@ def test_measured_player_refreshes_rolling_twelve_month_window_after_180_days():
     assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(181)}, now=NOW)
 
 
-def test_scoped_home_pass_does_not_reenter_the_queue_every_day():
+def test_scoped_home_pass_waits_for_scheduled_home_refresh_but_is_due_for_world_pass():
     card = {
         "fame": None,
         "pageviews_status": "scoped",
-        "pageviews_checked_at": stamp(89),
+        "pageviews_checked_at": stamp(10),
     }
-    assert not world.card_pageviews_due(card, now=NOW)
-    assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(91)}, now=NOW)
+    assert not world.card_pageviews_due(card, now=NOW, require_all_languages=False)
+    assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
 
 
 def test_queue_reads_active_unranked_first_and_does_not_prioritize_fame_descending():
