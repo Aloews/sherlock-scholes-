@@ -37,8 +37,9 @@ BEGIN
     NEW.fame_home := NULL;
     NEW.fame_world := NULL;
   ELSIF NEW.country IS DISTINCT FROM OLD.country THEN
+    -- The world-language snapshot is still valid; only the home-language
+    -- percentile needs recalculation for the new country.
     NEW.pageviews_checked_at := NULL;
-    NEW.pageviews_status := 'pending';
     NEW.fame_home := NULL;
   END IF;
   RETURN NEW;
@@ -83,6 +84,9 @@ BEGIN
            END,
            pageviews_checked_at = now(),
            pageviews_status = s.status,
+           fame = CASE WHEN s.reset_views THEN NULL ELSE c.fame END,
+           fame_home = CASE WHEN s.reset_views THEN NULL ELSE c.fame_home END,
+           fame_world = CASE WHEN s.reset_views THEN NULL ELSE c.fame_world END,
            pageviews = CASE
              WHEN s.status = 'unresolved' OR s.reset_views THEN NULL
              WHEN s.status IN ('complete', 'no_data') THEN
@@ -209,7 +213,7 @@ FOR EACH ROW EXECUTE FUNCTION public.sync_card_tier_from_signals();
 
 CREATE TRIGGER cards_sync_tier_on_update
 BEFORE UPDATE OF tier, fame, market_value_eur, market_value_at, born_on,
-                 category, facts, pageviews_status, name, wikidata_qid
+                 category, facts, pageviews_status, name, wikidata_qid, country
 ON public.cards
 FOR EACH ROW EXECUTE FUNCTION public.sync_card_tier_from_signals();
 
@@ -302,14 +306,16 @@ BEGIN
     LEFT JOIN cohort co ON co.home_lang=m.home_lang
   )
   UPDATE public.cards c
-     SET fame=r.fame,
-         fame_world=r.fame_world,
-         fame_home=r.fame_home
+     SET fame=CASE WHEN c.pageviews_status IN ('complete','no_data') THEN r.fame ELSE c.fame END,
+         fame_world=CASE WHEN c.pageviews_status IN ('complete','no_data') THEN r.fame_world ELSE c.fame_world END,
+         fame_home=CASE WHEN c.pageviews_status IN ('scoped','complete','no_data') THEN r.fame_home ELSE c.fame_home END
     FROM ranked r
    WHERE r.id=c.id
-     AND (c.fame IS DISTINCT FROM r.fame
-       OR c.fame_world IS DISTINCT FROM r.fame_world
-       OR c.fame_home IS DISTINCT FROM r.fame_home);
+     AND (
+       (c.pageviews_status IN ('complete','no_data') AND
+         (c.fame IS DISTINCT FROM r.fame OR c.fame_world IS DISTINCT FROM r.fame_world))
+       OR (c.pageviews_status IN ('scoped','complete','no_data') AND c.fame_home IS DISTINCT FROM r.fame_home)
+     );
 
   UPDATE public.cards
      SET fame=NULL, fame_world=NULL, fame_home=NULL
