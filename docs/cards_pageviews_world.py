@@ -522,6 +522,7 @@ def main():
                     print("  ⚠️ %s/%s: %s" % (card.get("name"), lang, exc), flush=True)
             time.sleep(PV_PAUSE)
 
+        replace_views = False
         if card_failures:
             status = "partial"
         elif not args.all_langs:
@@ -532,21 +533,27 @@ def main():
             if not covered:
                 status = "partial"
             else:
+                # A partial first refresh may have completed most languages
+                # yesterday. Once the final failed languages succeed, rebuild
+                # the complete map from the CURRENT sitelink set and replace it.
+                # This also prunes removed/renamed Wikidata sitelinks.
+                cached_views = card.get("pageviews_i18n") or {}
                 current_values = {
-                    lang: views.get(lang, int((card.get("pageviews_i18n") or {}).get(lang) or 0))
+                    lang: views.get(lang, int(cached_views.get(lang) or 0))
                     for lang in titles
                 }
+                views = current_values
                 status = "complete" if any(current_values.values()) else "no_data"
+                replace_views = True
 
         item = {
             "card_id": card["id"],
             "views": views,
             "remove_languages": failed_languages,
             "status": status,
-            # Replace only after a successful complete all-language refresh.
-            # A partial retry merges fresh values and removes keys that failed,
-            # so the next run sees them as missing and retries them.
-            "replace": bool(args.all_langs and refresh_snapshot and card_failures == 0),
+            # Replace on every completed all-language pass, not just first try:
+            # failed runs are resumed from successful cached languages.
+            "replace": replace_views,
             "reset": False,
         }
         rows.append(item)
