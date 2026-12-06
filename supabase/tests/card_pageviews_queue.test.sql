@@ -14,6 +14,7 @@ DECLARE
   v_merge uuid;
   v_replaced jsonb;
   v_world_checked timestamptz;
+  v_nonplayer uuid;
 BEGIN
   INSERT INTO public.cards(name, category, fame, pageviews_status)
   VALUES ('Pending pageview evidence', 'player', NULL, 'pending')
