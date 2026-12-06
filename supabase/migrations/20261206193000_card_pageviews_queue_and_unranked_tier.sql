@@ -272,7 +272,7 @@ COMMENT ON FUNCTION public.card_tier_for_signals(text, smallint, bigint, date, d
 CREATE OR REPLACE FUNCTION public.refresh_card_fame()
 RETURNS TABLE(family text, n_cards bigint, no_data bigint, no_home bigint, no_world bigint)
 LANGUAGE plpgsql
-AS $
+AS $refresh_fame$
 DECLARE
   min_cohort constant integer := 10;
 BEGIN
@@ -387,7 +387,7 @@ BEGIN
     WHERE c.active
     GROUP BY 1;
 END;
-$;
+$refresh_fame$;
 
 COMMENT ON FUNCTION public.refresh_card_fame()
   IS 'Global/world fame requires a completed all-language pageview pass; scoped home-language evidence feeds fame_home only.';
