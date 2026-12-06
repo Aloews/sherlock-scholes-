@@ -16,11 +16,21 @@ COMMENT ON COLUMN public.cards.pageviews_checked_at IS
 COMMENT ON COLUMN public.cards.pageviews_world_checked_at IS
   'Last fully completed all-language Wikimedia snapshot; only this timestamp controls the 180-day global Fame refresh.';
 COMMENT ON COLUMN public.cards.pageviews_status IS
-  'Collection state: pending/partial/unresolved are not yet eligible for a Common tier; complete/no_data mean the all-language pass finished.';
+  'Collection state: scoped includes legacy or home-only evidence awaiting a complete world pass; pending/partial/unresolved are not eligible for Common; complete/no_data mean the all-language pass finished.';
 
 CREATE INDEX IF NOT EXISTS cards_pageviews_queue_idx
   ON public.cards (fame ASC NULLS FIRST, pageviews_checked_at ASC NULLS FIRST, id)
   WHERE active AND category IN ('player','woman');
+
+-- Existing non-null Fame came from the legacy pageview pipeline. Preserve it as
+-- usable historical evidence, but do not claim that a complete world snapshot
+-- exists: it must enter the all-language backfill immediately. Null-Fame rows
+-- remain pending and are serviced first so they can be ranked as soon as possible.
+UPDATE public.cards
+   SET pageviews_status='scoped'
+ WHERE category IN ('player','woman')
+   AND fame IS NOT NULL
+   AND pageviews_status='pending';
 
 -- Identity changes invalidate page-view evidence. Country changes only require
 -- a fresh home-language pass; name/QID/category changes invalidate all evidence.
