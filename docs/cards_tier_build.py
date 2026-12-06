@@ -81,7 +81,7 @@ def has_verified_honours(card):
             count = 1
         elif isinstance(raw_count, int) and not isinstance(raw_count, bool):
             count = raw_count
-        elif isinstance(raw_count, str) and re.fullmatch(r"[0-9]{1,9}", raw_count):
+        elif isinstance(raw_count, str) and re.fullmatch(r"[1-9][0-9]{0,8}", raw_count):
             count = int(raw_count)
         else:
             count = 0
