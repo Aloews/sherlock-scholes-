@@ -8,7 +8,7 @@ ALTER TABLE public.cards
   DROP CONSTRAINT IF EXISTS cards_pageviews_status_check;
 ALTER TABLE public.cards
   ADD CONSTRAINT cards_pageviews_status_check
-  CHECK (pageviews_status IN ('pending', 'partial', 'unresolved', 'complete', 'no_data'));
+  CHECK (pageviews_status IN ('pending', 'partial', 'scoped', 'unresolved', 'complete', 'no_data'));
 
 COMMENT ON COLUMN public.cards.pageviews_checked_at IS
   'Last successful/attempted Wikimedia pageviews collection for the current card identity.';
@@ -138,7 +138,7 @@ BEGIN
     WHEN p_fame >= 75 THEN 'rare'
     WHEN p_category = 'player'
       AND p_fame IS NULL
-      AND COALESCE(p_pageviews_status, 'pending') IN ('pending','partial','unresolved')
+      AND COALESCE(p_pageviews_status, 'pending') IN ('pending','partial','scoped','unresolved')
       THEN 'unranked'
     ELSE 'common'
   END;
