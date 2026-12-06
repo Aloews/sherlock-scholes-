@@ -13,6 +13,8 @@ declare
   v_famous_no_awards uuid;
   v_verified_legend uuid;
   v_finalist_only uuid;
+  v_epic_fame uuid;
+  v_rare_fame uuid;
 begin
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
@@ -23,10 +25,17 @@ begin
   end if;
 
   insert into public.cards(name, category, fame, facts)
-  values ('Famous player without verified honours', 'player', 99, '{"titles":["Трофей без подтверждения"]}'::jsonb)
+  values ('Top-five-percent fame without honours', 'player', 96, '{"titles":["Трофей без подтверждения"]}'::jsonb)
   returning id into v_famous_no_awards;
-  if (select tier from public.cards where id=v_famous_no_awards) <> 'rare' then
-    raise exception 'fame 99 without structured verified honours must not grant legendary';
+  if (select tier from public.cards where id=v_famous_no_awards) <> 'epic' then
+    raise exception 'fame 96 is Epic but must not grant Legendary without verified honours';
+  end if;
+
+  insert into public.cards(name, category, fame)
+  values ('Fame below top five percent', 'player', 94)
+  returning id into v_rare_fame;
+  if (select tier from public.cards where id=v_rare_fame) <> 'rare' then
+    raise exception 'fame 94 must remain Rare below the Epic boundary';
   end if;
 
   insert into public.cards(name, category, fame, facts)
@@ -69,8 +78,8 @@ begin
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
   values ('Odegaard rarity regression', 'player', 97, 80000000, current_date - 20, date '1998-12-17')
   returning id into v_odegaard;
-  if (select tier from public.cards where id=v_odegaard) <> 'rare' then
-    raise exception 'fame 97 and current EUR 80m valuation must be rare, not epic';
+  if (select tier from public.cards where id=v_odegaard) <> 'epic' then
+    raise exception 'fame 97 is top-five-percent and must be Epic';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
