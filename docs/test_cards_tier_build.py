@@ -321,3 +321,18 @@ def test_club_player_role_honour_does_not_make_club_legendary():
         },
     }
     assert tier_for(card) == "epic"
+
+
+
+def test_zero_or_malformed_honour_count_does_not_grant_legendary():
+    for raw_count in (0, "0", "1.0", "not-a-number", True, 1_000_000_000):
+        card = {
+            "category": "player",
+            "fame": 99,
+            "facts": {
+                "honours": [
+                    {"title": "Победитель Лиги чемпионов УЕФА", "count": raw_count, "kind": "team"}
+                ]
+            },
+        }
+        assert tier_for(card) == "epic"
