@@ -294,3 +294,30 @@ def test_fame99_club_with_verified_entity_honour_can_be_legendary():
         },
     }
     assert tier_for(card) == "legendary"
+
+
+
+def test_coach_with_manager_role_honour_can_be_legendary():
+    card = {
+        "category": "coach",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Чемпион Германии", "count": 3, "kind": "team", "role": "manager"}
+            ]
+        },
+    }
+    assert tier_for(card) == "legendary"
+
+
+def test_club_player_role_honour_does_not_make_club_legendary():
+    card = {
+        "category": "club",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team", "role": "player"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
