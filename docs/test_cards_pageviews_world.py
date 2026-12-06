@@ -72,54 +72,53 @@ def test_scoped_home_pass_waits_for_scheduled_home_refresh_but_is_due_for_world_
     assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
 
 
-def test_queue_reads_active_unranked_first_and_does_not_prioritize_fame_descending():
-    pending = {
-        "id": "unranked-pending",
-        "name": "Unranked player",
+def test_partial_retries_are_prioritized_ahead_of_new_pending_backlog():
+    partial = {
+        "id": "partial-retry",
+        "name": "Player with one failed language",
         "active": True,
         "fame": None,
         "wikidata_qid": "Q123",
-        "pageviews_i18n": None,
-        "pageviews_checked_at": None,
-        "pageviews_status": "pending",
+        "pageviews_i18n": {"ru": 40},
+        "pageviews_checked_at": stamp(2),
+        "pageviews_world_checked_at": None,
+        "pageviews_status": "partial",
         "country": "PL",
     }
-    recently_checked = {
-        "id": "recently-measured",
-        "name": "Known player",
+    pending = {
+        "id": "unranked-pending",
+        "name": "Never-collected player",
         "active": True,
-        "fame": 99,
-        "wikidata_qid": "Q456",
-        "pageviews_i18n": {"en": 12},
-        "pageviews_checked_at": stamp(1),
-        "pageviews_status": "complete",
-        "country": "GB",
-    }
-    inactive = {
-        "id": "inactive",
-        "name": "Inactive player",
-        "active": False,
         "fame": None,
-        "wikidata_qid": "Q789",
+        "wikidata_qid": "Q456",
         "pageviews_i18n": None,
         "pageviews_checked_at": None,
+        "pageviews_world_checked_at": None,
         "pageviews_status": "pending",
-        "country": "BR",
+        "country": "GB",
     }
+    calls = []
 
     def fake_sb(table, params):
+        calls.append(params)
         assert table == "cards"
         assert params["active"] == "is.true"
         assert params["category"] == "in.(player,woman)"
-        assert params["order"] == "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc"
-        # PostgREST applies active=true before returning rows.
-        return SimpleNamespace(json=lambda: [pending, recently_checked])
+        status = params["pageviews_status"].removeprefix("eq.")
+        assert params["order"] == (
+            "pageviews_checked_at.asc.nullsfirst,fame.asc.nullsfirst,id.asc"
+            if status not in ("complete", "no_data")
+            else "pageviews_world_checked_at.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc"
+        )
+        return SimpleNamespace(json=lambda: [partial] if status == "partial" else (
+            [pending] if status == "pending" else []
+        ))
 
     with patch.object(world.pvi, "sb", side_effect=fake_sb):
         result = world.pick_cards(1, True, {}, now=NOW)
 
-    assert [card["id"] for card in result] == ["unranked-pending"]
-    assert inactive["active"] is False
+    assert [card["id"] for card in result] == ["partial-retry"]
+    assert calls[0]["pageviews_status"] == "eq.partial"
 
 
 
