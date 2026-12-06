@@ -222,3 +222,43 @@ def test_missing_fame_for_women_footballer_is_unranked():
         "fame": None,
         "pageviews_status": "pending",
     }) == "unranked"
+
+
+
+def test_manager_role_honours_do_not_make_player_legendary():
+    card = {
+        "category": "player",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Чемпион Германии", "count": 3, "kind": "team", "role": "manager"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
+
+
+def test_generic_summary_honours_do_not_make_player_legendary():
+    card = {
+        "category": "player",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Итого", "count": 1, "kind": "team"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
+
+
+def test_third_place_is_not_a_winning_honour():
+    card = {
+        "category": "player",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Третье место в голосовании на звание лучшего игрока", "count": 1, "kind": "personal"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
