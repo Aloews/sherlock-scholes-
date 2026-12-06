@@ -228,8 +228,26 @@ BEGIN
     RAISE EXCEPTION 'identity change must move the card back to Unranked';
   END IF;
 
+  -- A delayed worker that queried Q123 must not clear or checkpoint a card
+  -- after another process has already relinked it to Q999.
+  UPDATE public.cards SET wikidata_qid='Q999' WHERE id=v_merge;
   PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
     'card_id', v_merge::text,
+    'expected_qid', 'Q123',
+    'views', '{}'::jsonb,
+    'status', 'unresolved',
+    'replace', true,
+    'reset', true
+  )));
+  IF (SELECT wikidata_qid FROM public.cards WHERE id=v_merge) <> 'Q999'
+     OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'pending'
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_merge) IS NOT NULL THEN
+    RAISE EXCEPTION 'stale QID batch must not overwrite pageviews after an identity change';
+  END IF;
+
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'expected_qid', 'Q999',
     'views', '{}'::jsonb,
     'status', 'unresolved',
     'replace', true,
