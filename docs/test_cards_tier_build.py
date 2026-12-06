@@ -209,3 +209,12 @@ def test_non_player_with_missing_fame_is_not_marked_unranked():
         "fame": None,
         "pageviews_status": "pending",
     }) == "common"
+
+
+
+def test_missing_fame_for_women_footballer_is_unranked():
+    assert tier_for({
+        "category": "woman",
+        "fame": None,
+        "pageviews_status": "pending",
+    }) == "unranked"
