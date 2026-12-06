@@ -2,7 +2,9 @@
 by calling the refresh_card_fame() RPC (supabase/migrations/deck_fame.sql).
 
 fame is a PERCENTILE — a card's rank against the rest of its family (player /
-non-player) by pageviews. That rank is relative, so it drifts every time an
+woman / other) by pageviews. Player and women's football have independent,
+complete-world-snapshot cohorts; non-player categories keep their own cohort
+from the pageviews already stored for those entities. That rank is relative, so it drifts every time an
 import changes the underlying numbers: new cards inserted, pageviews or
 pageviews_i18n refreshed, or a card's `active` flag flipped. Skipping this
 step after such a run leaves fame (and the tier frame + Pro 'legend' tag it
