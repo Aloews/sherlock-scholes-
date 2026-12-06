@@ -13,6 +13,7 @@ DECLARE
   v_valued uuid;
   v_merge uuid;
   v_replaced jsonb;
+  v_world_checked timestamptz;
 BEGIN
   INSERT INTO public.cards(name, category, fame, pageviews_status)
   VALUES ('Pending pageview evidence', 'player', NULL, 'pending')
@@ -117,11 +118,29 @@ BEGIN
     RAISE EXCEPTION 'complete collection must persist its Russian value, status, and checkpoint';
   END IF;
 
+  SELECT pageviews_world_checked_at INTO v_world_checked
+    FROM public.cards WHERE id=v_merge;
+  -- A home-only check on a globally complete card may update attempt time but
+  -- must not claim a new full-world snapshot or postpone the global refresh.
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'views', '{"pl":33}'::jsonb,
+    'status', 'complete',
+    'replace', false,
+    'world_complete', false,
+    'reset', false
+  )));
+  IF (SELECT pageviews_world_checked_at FROM public.cards WHERE id=v_merge)
+       IS DISTINCT FROM v_world_checked THEN
+    RAISE EXCEPTION 'home-only update must not extend global snapshot refresh deadline';
+  END IF;
+
   UPDATE public.cards SET wikidata_qid='Q123456' WHERE id=v_merge;
   IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_merge) IS NOT NULL
      OR (SELECT pageviews FROM public.cards WHERE id=v_merge) IS NOT NULL
      OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'pending'
-     OR (SELECT fame FROM public.cards WHERE id=v_merge) IS NOT NULL THEN
+     OR (SELECT fame FROM public.cards WHERE id=v_merge) IS NOT NULL
+     OR (SELECT pageviews_world_checked_at FROM public.cards WHERE id=v_merge) IS NOT NULL THEN
     RAISE EXCEPTION 'identity change must invalidate the old identity pageviews and Fame';
   END IF;
   IF (SELECT tier FROM public.cards WHERE id=v_merge) <> 'unranked' THEN
@@ -145,7 +164,8 @@ BEGIN
   UPDATE public.cards SET country='PL' WHERE id=v_complete;
   IF (SELECT pageviews_status FROM public.cards WHERE id=v_complete) <> 'complete'
      OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_complete) IS NOT NULL
-     OR (SELECT fame_home FROM public.cards WHERE id=v_complete) IS NOT NULL THEN
+     OR (SELECT fame_home FROM public.cards WHERE id=v_complete) IS NOT NULL
+     OR (SELECT pageviews_world_checked_at FROM public.cards WHERE id=v_complete) IS NULL THEN
     RAISE EXCEPTION 'country change must invalidate only the home-language checkpoint';
   END IF;
   IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_complete) IS NULL THEN
