@@ -267,7 +267,7 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
             "select": "id,name,country,fame,wikidata_qid,pageviews_i18n,"
                       "pageviews_checked_at,pageviews_status,active",
             "active": "is.true",
-            "category": "eq.player",
+            "category": "in.(player,woman)",
             "order": "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc",
             "limit": str(PAGE), "offset": str(offset)}).json()
         for c in page:
