@@ -108,7 +108,7 @@ def test_queue_reads_active_unranked_first_and_does_not_prioritize_fame_descendi
     def fake_sb(table, params):
         assert table == "cards"
         assert params["active"] == "is.true"
-        assert params["category"] == "eq.player"
+        assert params["category"] == "in.(player,woman)"
         assert params["order"] == "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc"
         # PostgREST applies active=true before returning rows.
         return SimpleNamespace(json=lambda: [pending, recently_checked])
