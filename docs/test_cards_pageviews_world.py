@@ -149,3 +149,44 @@ def test_complete_status_without_world_snapshot_is_due_for_first_global_pass():
         "pageviews_world_checked_at": None,
     }
     assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
+
+
+
+def test_pending_fame_null_backfill_precedes_legacy_scoped_records():
+    pending = {
+        "id": "missing-fame",
+        "name": "Player with no Fame",
+        "active": True,
+        "fame": None,
+        "wikidata_qid": "Q111",
+        "pageviews_i18n": {},
+        "pageviews_checked_at": None,
+        "pageviews_world_checked_at": None,
+        "pageviews_status": "pending",
+        "country": "PL",
+    }
+    scoped = {
+        "id": "legacy-fame",
+        "name": "Player with legacy Fame",
+        "active": True,
+        "fame": 97,
+        "wikidata_qid": "Q222",
+        "pageviews_i18n": {"ru": 250},
+        "pageviews_checked_at": None,
+        "pageviews_world_checked_at": None,
+        "pageviews_status": "scoped",
+        "country": "GB",
+    }
+    calls = []
+
+    def fake_sb(table, params):
+        calls.append(params["pageviews_status"])
+        status = params["pageviews_status"].removeprefix("eq.")
+        rows = {"pending": [pending], "scoped": [scoped]}
+        return SimpleNamespace(json=lambda: rows.get(status, []))
+
+    with patch.object(world.pvi, "sb", side_effect=fake_sb):
+        result = world.pick_cards(1, True, {}, now=NOW)
+
+    assert [card["id"] for card in result] == ["missing-fame"]
+    assert calls == ["eq.partial", "eq.pending"]
