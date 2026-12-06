@@ -526,12 +526,11 @@ def main():
         )
         refresh_snapshot = (
             args.all_langs
+            and card.get("pageviews_status") != "partial"
             and (
-                card.get("pageviews_status") in ("pending", "scoped", "complete", "no_data")
-                and checked_at is None
+                checked_at is None
                 or card.get("pageviews_status") == "scoped"
-                or checked_at is not None
-                and datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
+                or datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
             )
         )
         if refresh_snapshot:
