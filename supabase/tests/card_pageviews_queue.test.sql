@@ -93,6 +93,9 @@ BEGIN
     '{"en":99,"ru":120}'::jsonb, 120, now(), now()
   )
   RETURNING id INTO v_complete;
+  IF (SELECT tier FROM public.cards WHERE id=v_complete) <> 'unranked' THEN
+    RAISE EXCEPTION 'a complete pageview snapshot must remain unranked until percentile Fame is refreshed';
+  END IF;
 
   INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n, pageviews)
   VALUES ('Legacy club views', 'club', NULL, 'pending', '{"en":400,"ru":700}'::jsonb, 700)
