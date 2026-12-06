@@ -376,20 +376,13 @@ def main():
     print("Окно                    : %s..%s" % (start, end))
 
     rows, asked, got, no_article = [], 0, 0, 0
+    failures = 0
     written, pending = 0, []
-    # ⚠️ СВОЙ ЧАСОВОЙ ПОТОЛОК, А НЕ ЧУЖОЙ SIGTERM. В ночь на 07.09.2026 этот
-    # шаг дошёл до 275 карточек из 593 и был убит: exit 143 — это потолок
-    # job'а в 330 минут, а не ошибка скрипта. Убитый посреди пачки шаг теряет
-    # накопленное и НИЧЕГО не сообщает: в логе просто обрыв. С `--all`
-    # запросов на карточку не два, а около тридцати пяти (медиана разделов 44
-    # минус уже собранные), то есть примерно тридцать пять секунд на игрока —
-    # шестьсот карточек не помещаются в ночь ни при каком раскладе.
-    # Здесь скрипт останавливается САМ, дописав пачку и напечатав итог.
     deadline = time.time() + args.minutes * 60 if args.minutes else None
     stopped_early = False
 
     def flush():
-        """Записать накопленное. Одна пачка — одна транзакция, повтор — no-op."""
+        """Одна пачка — одна транзакция; повтор безопасен и продолжает очередь."""
         nonlocal written, pending
         if not (apply_ and pending):
             pending = []
@@ -397,47 +390,117 @@ def main():
         r = _rpc(url, key, "merge_card_pageviews", {"p_rows": pending})
         r0 = r[0] if isinstance(r, list) else r
         written += r0["written"]
-        print("    записано %d из %d (всего %d)"
-              % (r0["written"], r0["seen"], written), flush=True)
+        print("    записано %d из %d (всего %d)" %
+              (r0["written"], r0["seen"], written), flush=True)
         pending = []
 
-    for n, c in enumerate(resolved, 1):
+    # Неразрешённые карточки тоже получают checkpoint. Иначе первые 600
+    # неразрешимых имён снова попадали бы в начало очереди каждую ночь.
+    for card in unresolved_cards:
+        item = {"card_id": card["id"], "views": {}, "status": "unresolved",
+                "replace": True, "reset": True}
+        rows.append(item)
+        pending.append(item)
+        if len(pending) >= RPC_BATCH:
+            flush()
+
+    # Необработанные страницы/языки не превращаются в ноль. HTTP 404 от
+    # Wikimedia означает проверенный нулевой трафик; таймаут/429/5xx — partial
+    # и повтор через сутки.
+    for n, card in enumerate(resolved, 1):
         if deadline and time.time() > deadline:
             stopped_early = True
             print("  ⏱ отведённые %d мин истекли на %d-й карточке из %d — "
                   "дописываю собранное и выхожу" % (args.minutes, n, len(resolved)),
                   flush=True)
             break
-        titles = links.get(c["wikidata_qid"]) or {}
+
+        titles = links.get(card["wikidata_qid"]) or {}
         if not titles:
             no_article += 1
+            item = {"card_id": card["id"], "views": {}, "status": "no_data",
+                    "replace": True, "reset": False}
+            rows.append(item)
+            pending.append(item)
+            if len(pending) >= RPC_BATCH:
+                flush()
             continue
-        have = set((c.get("pageviews_i18n") or {}).keys())
+
+        have = set((card.get("pageviews_i18n") or {}).keys())
         if args.all_langs:
             want = set(titles)
         else:
-            want = (set(cmap.get(c.get("country") or "", [])) | set(pvi.LANGS)) \
-                   & set(titles)
-        want -= have                       # уже собранное не переспрашиваем
+            want = (
+                set(cmap.get(card.get("country") or "", [])) | set(pvi.LANGS)
+            ) & set(titles)
+
+        checked_at = _utc_datetime(card.get("pageviews_checked_at"))
+        refresh_snapshot = (
+            args.all_langs
+            and (
+                checked_at is None
+                or datetime.now(timezone.utc) - checked_at >= timedelta(days=args.refresh_days)
+            )
+        )
+        if refresh_snapshot:
+            request_langs = set(titles)
+        else:
+            request_langs = want - have
+
+        # Home-pass can find no missing locale on a legacy row. Still checkpoint
+        # it so that it does not permanently occupy the head of the queue.
+        if not request_langs:
+            item = {"card_id": card["id"], "views": {},
+                    "status": "partial", "replace": False, "reset": False}
+            rows.append(item)
+            pending.append(item)
+            if len(pending) >= RPC_BATCH:
+                flush()
+            continue
+
         views = {}
-        for lang in sorted(want):
+        card_failures = 0
+        for lang in sorted(request_langs):
             asked += 1
             try:
-                v = pvi.views_12m(lang, titles[lang], start, end)
-            except Exception:                                   # noqa: BLE001
-                v = None
-            if v is not None:
-                views[lang] = v
+                value = pvi.views_12m(lang, titles[lang], start, end)
+                # The helper returns None only for a confirmed HTTP 404
+                # (no pageviews endpoint); persist that as a checked zero.
+                views[lang] = 0 if value is None else int(value)
                 got += 1
+            except Exception as exc:  # noqa: BLE001 — save partial and retry
+                card_failures += 1
+                failures += 1
+                if failures <= 10:
+                    print("  ⚠️ %s/%s: %s" % (card.get("name"), lang, exc), flush=True)
             time.sleep(PV_PAUSE)
-        if views:
-            rows.append({"card_id": c["id"], "views": views})
-            pending.append({"card_id": c["id"], "views": views})
+
+        if card_failures:
+            status = "partial"
+        elif not args.all_langs:
+            # Home pass is useful evidence, but not a complete world census.
+            status = "partial"
+        elif not any(views.values()):
+            status = "no_data"
+        else:
+            status = "complete"
+
+        item = {
+            "card_id": card["id"],
+            "views": views,
+            "status": status,
+            "replace": bool(args.all_langs and card_failures == 0),
+            "reset": False,
+        }
+        rows.append(item)
+        pending.append(item)
         if len(pending) >= RPC_BATCH:
             flush()
+
         if n % 25 == 0 or n == len(resolved):
-            print("  %d/%d  запрошено %d, получено %d" % (n, len(resolved), asked, got),
-                  flush=True)
+            print("  %d/%d  запросов %d, ответов %d, ошибок %d" %
+                  (n, len(resolved), asked, got, failures), flush=True)
+
     flush()
 
     print("-" * 70)
