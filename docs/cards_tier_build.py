@@ -13,7 +13,7 @@ APPLY = os.environ.get("APPLY") == "1"
 
 TIERS = ("icon", "legendary", "epic", "prospect", "rare", "common", "unranked")
 NON_WIN_HONOUR = re.compile(
-    r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|третье место|третий игрок|third place|third.?placed|участник|номинант|runner.?up|finalist|participant|nominee",
+    r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|третье место|третий игрок|third.?place|third.?placed|участник|номинант|runner.?up|finalist|participant|nominee",
     re.I,
 )
 VALUE_MAX_AGE_DAYS = 548
