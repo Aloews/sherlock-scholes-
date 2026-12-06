@@ -13,7 +13,7 @@ APPLY = os.environ.get("APPLY") == "1"
 
 TIERS = ("icon", "legendary", "epic", "prospect", "rare", "common", "unranked")
 NON_WIN_HONOUR = re.compile(
-    r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|участник|номинант|runner.?up|finalist|participant|nominee",
+    r"финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|третье место|третий игрок|third place|third.?placed|участник|номинант|runner.?up|finalist|participant|nominee",
     re.I,
 )
 VALUE_MAX_AGE_DAYS = 548
@@ -49,13 +49,18 @@ def has_verified_honours(card):
         if not isinstance(item, dict):
             continue
         title = str(item.get("title") or "").strip()
+        role = str(item.get("role") or "player").strip().casefold()
+        kind = str(item.get("kind") or "").strip().casefold()
+        normalized = title.casefold().strip(" «»„“”\\\".,:;!?")
         try:
             count = int(item.get("count") or 1)
         except (TypeError, ValueError):
             count = 0
         if (len(title) >= 3 and count >= 1
+                and role in {"", "player"}
+                and kind in {"team", "personal"}
                 and not re.search(r"\{\{|\}\}|\|url\s*=|https?://", title, re.I)
-                and title.casefold().strip(" «»„“”\\\".,:;!?") not in {"награда", "награды"}
+                and normalized not in {"награда", "награды", "итого", "всего за карьеру", "career total", "career totals", "total"}
                 and not NON_WIN_HONOUR.search(title)):
             return True
     return False
