@@ -1,5 +1,5 @@
 from datetime import date
-from cards_tier_build import signals, tier_for
+from cards_tier_build import active_cards, dist, signals, tier_for
 
 
 def test_nineteen_year_old_player_valued_at_sixty_million_is_prospect():
@@ -134,3 +134,27 @@ def test_non_player_cannot_be_promoted_by_market_value():
 def test_manually_curated_icon_tier_is_preserved():
     card = {"category": "player", "tier": "icon", "born_on": "2007-01-01", "market_value_eur": 60_000_000, "market_value_at": "2026-10-01"}
     assert tier_for(card, today=date(2026, 10, 20)) == "icon"
+
+
+def test_active_tier_distribution_excludes_inactive_cards():
+    cards = [
+        {"active": True, "category": "player", "tier": "icon"},
+        {"active": True, "category": "player", "fame": None},
+        {"active": False, "category": "player", "tier": "legendary", "fame": 100},
+    ]
+    active = active_cards(cards)
+    counts = dist(active)
+    assert len(active) == 2
+    assert sum(counts.values()) == 2
+    assert counts["icon"] == 1
+    assert counts["common"] == 1
+
+
+def test_active_card_filter_requires_explicit_active_true():
+    cards = [
+        {"active": True},
+        {"active": False},
+        {},
+        {"active": None},
+    ]
+    assert active_cards(cards) == [{"active": True}]
