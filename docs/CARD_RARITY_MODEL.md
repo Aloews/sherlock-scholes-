@@ -59,7 +59,7 @@ Tiers are deterministic and are not random pack-drop probabilities.
 | Tier | Rule |
 |---|---|
 | **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
-| **Legendary** | Fame ≥ 99 plus at least one verified, structured winning honour belonging to that card entity. For individual players, only player-role honours qualify; manager-only achievements do not. Clubs and other entities can be Legendary from their own verified honours. |
+| **Legendary** | Fame ≥ 99 plus at least one verified, structured winning honour matching the card category: player/women cards require player-role honours, coach cards require manager-role honours, and club cards require club/team-level honours. Other categories are not eligible for Legendary. |
 | **Epic** | Fame ≥ 95 (top 5% of the measured cohort), or current, dated Transfermarkt value ≥ €100m. |
 | **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23, provided the €100m Epic threshold is not met. |
 | **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
