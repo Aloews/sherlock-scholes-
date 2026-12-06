@@ -515,6 +515,7 @@ def main():
     rows, asked, got, no_article = [], 0, 0, 0
     failures = 0
     written, pending = 0, []
+    card_qid_by_id = {card["id"]: card.get("wikidata_qid") for card in cards}
     deadline = time.time() + args.minutes * 60 if args.minutes else None
     stopped_early = False
 
@@ -524,6 +525,11 @@ def main():
         if not (apply_ and pending):
             pending = []
             return
+        # The Wikidata ID is part of the batch's evidence. Compare-and-set in
+        # merge_card_pageviews prevents a stale pageviews request from overwriting
+        # a card after a concurrent QID correction/relink.
+        for item in pending:
+            item.setdefault("expected_qid", card_qid_by_id.get(item["card_id"]))
         r = _rpc(url, key, "merge_card_pageviews", {"p_rows": pending})
         r0 = r[0] if isinstance(r, list) else r
         written += r0["written"]
