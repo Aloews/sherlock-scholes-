@@ -61,11 +61,16 @@ def has_verified_honours(card):
     return False
 
 
-def fame_tier(fame, verified_honours=False):
+def fame_tier(fame, verified_honours=False, category="player", pageviews_status="pending"):
+    # Missing evidence is a collection state, not a Common-tier judgment.
+    if fame is None:
+        if category == "player" and pageviews_status in ("pending", "partial", "unresolved"):
+            return "unranked"
+        return "common"
     try:
-        fame = int(fame or 0)
+        fame = int(fame)
     except (TypeError, ValueError):
-        fame = 0
+        return "unranked" if category == "player" else "common"
     # Popularity alone cannot grant legendary: require a structured, source-backed
     # award record. High fame without award evidence remains rare.
     if fame >= 99 and verified_honours:
@@ -121,7 +126,9 @@ def signals(card, today=None):
         "value_is_current": value_is_current,
         "value_tier": value_tier,
         "has_verified_honours": has_verified_honours(card),
-        "fame_tier": fame_tier(card.get("fame"), has_verified_honours(card)),
+        "fame_tier": fame_tier(card.get("fame"), has_verified_honours(card),
+                               card.get("category") or "player",
+                               card.get("pageviews_status") or "pending"),
         "prospect": prospect,
     }
 
@@ -130,7 +137,9 @@ def tier_for(card, today=None):
     if card.get("tier") == "icon":
         return "icon"
 
-    base = fame_tier(card.get("fame"), has_verified_honours(card))
+    base = fame_tier(card.get("fame"), has_verified_honours(card),
+                     card.get("category") or "player",
+                     card.get("pageviews_status") or "pending")
     if card.get("category") not in ("player", "woman"):
         return base
 
@@ -175,7 +184,7 @@ def main():
         "Content-Type": "application/json",
         "Prefer": "return=minimal",
     }
-    columns = "id,name,category,fame,born_on,market_value_eur,market_value_at,tier,facts,active"
+    columns = "id,name,category,fame,born_on,market_value_eur,market_value_at,tier,facts,active,pageviews_status"
     cards = fetch_all(url, key, "cards", columns)
     active = active_cards(cards)
     players = [card for card in active if card.get("category") in ("player", "woman")]
