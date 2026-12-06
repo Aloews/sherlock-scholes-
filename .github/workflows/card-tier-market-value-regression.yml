@@ -19,6 +19,9 @@ on:
     paths:
       - 'supabase/migrations/*card_tier_market_value_sync.sql'
       - 'supabase/migrations/*card_tier_value_primary.sql'
+      - 'supabase/migrations/*card_tier_requires_verified_honours.sql'
+      - 'supabase/migrations/*card_pageviews_queue_and_unranked_tier.sql'
+      - 'supabase/tests/card_pageviews_queue.test.sql'
       - 'supabase/tests/card_tier_market_value*'
       - '.github/workflows/card-tier-market-value-regression.yml'
 
