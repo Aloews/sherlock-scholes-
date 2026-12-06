@@ -242,7 +242,7 @@ BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
     RETURN false;
   END IF;
-  IF v_source IS NULL OR v_source !~* '^https?://\S+$' THEN
+  IF v_source IS NULL OR v_source !~* '^https?://[^[:space:]]+$' THEN
     RETURN false;
   END IF;
   IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?) THEN
