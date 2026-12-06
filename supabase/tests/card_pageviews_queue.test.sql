@@ -78,6 +78,21 @@ BEGIN
      OR v_replaced->>'en' <> '50' THEN
     RAISE EXCEPTION 'partial collection must merge new language values without deleting old ones';
   END IF;
+
+  -- Failed languages are removed from the cache so the next "want - have"
+  -- pass retries them instead of treating a stale value as current evidence.
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'views', '{"ru":130}'::jsonb,
+    'remove_languages', jsonb_build_array('en'),
+    'status', 'partial',
+    'replace', false,
+    'reset', false
+  )));
+  SELECT pageviews_i18n INTO v_replaced FROM public.cards WHERE id=v_merge;
+  IF v_replaced ? 'en' OR v_replaced->>'ru' <> '130' OR v_replaced->>'old' <> '7' THEN
+    RAISE EXCEPTION 'failed language must be removed, successful languages and unrelated cache preserved';
+  END IF;
   IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 120 THEN
     RAISE EXCEPTION 'Russian pageviews must follow the verified ru sitelink value';
   END IF;
