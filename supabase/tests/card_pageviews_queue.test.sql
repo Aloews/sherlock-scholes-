@@ -17,6 +17,19 @@ DECLARE
   v_nonplayer uuid;
   v_legacy uuid;
 BEGIN
+  IF has_function_privilege('anon','public.refresh_card_fame()','EXECUTE')
+     OR has_function_privilege('authenticated','public.refresh_card_fame()','EXECUTE') THEN
+    RAISE EXCEPTION 'Fame refresh RPC must not be callable by anon/authenticated';
+  END IF;
+  IF NOT has_function_privilege('service_role','public.refresh_card_fame()','EXECUTE') THEN
+    RAISE EXCEPTION 'service_role must be able to run Fame refresh';
+  END IF;
+  IF has_function_privilege('anon','public.merge_card_pageviews(jsonb)','EXECUTE')
+     OR has_function_privilege('authenticated','public.merge_card_pageviews(jsonb)','EXECUTE')
+     OR has_function_privilege('anon','public.clear_invalid_card_wikidata_ids(jsonb)','EXECUTE') THEN
+    RAISE EXCEPTION 'pageview write RPCs must not be callable by public roles';
+  END IF;
+
   SELECT id INTO v_legacy
     FROM public.cards
    WHERE name='Legacy Fame migration fixture';
