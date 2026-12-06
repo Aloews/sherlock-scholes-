@@ -27,6 +27,16 @@ BEGIN
     RAISE EXCEPTION 'pageview queue indexes must match attempt/world status-specific sort orders';
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public'
+      AND p.proname IN ('clear_invalid_card_wikidata_ids','merge_card_pageviews','refresh_card_fame')
+      AND p.prosecdef
+  ) THEN
+    RAISE EXCEPTION 'pageview/Fame worker RPCs must not elevate privileges with SECURITY DEFINER';
+  END IF;
+
   IF has_function_privilege('anon','public.refresh_card_fame()','EXECUTE')
      OR has_function_privilege('authenticated','public.refresh_card_fame()','EXECUTE') THEN
     RAISE EXCEPTION 'Fame refresh RPC must not be callable by anon/authenticated';
