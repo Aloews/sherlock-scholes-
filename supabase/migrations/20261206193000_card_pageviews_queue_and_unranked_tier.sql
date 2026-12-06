@@ -166,20 +166,29 @@ BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
     RETURN false;
   END IF;
+
   RETURN EXISTS (
     SELECT 1
       FROM jsonb_array_elements(p_facts->'honours') AS item(value)
-     WHERE jsonb_typeof(item.value)='object'
-       AND length(trim(COALESCE(item.value->>'title',''))) >= 3
-       AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
-       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
-       AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|участник|номинант|runner.?up|finalist|participant|nominee'
+     WHERE jsonb_typeof(item.value) = 'object'
+       AND length(trim(COALESCE(item.value->>'title', ''))) >= 3
+       AND CASE
+             WHEN COALESCE(item.value->>'count', '') ~ '^[0-9]+$'
+               THEN (item.value->>'count')::integer >= 1
+             WHEN COALESCE(item.value->>'count', '') = '' THEN true
+             ELSE false
+           END
+       AND COALESCE(item.value->>'title', '') !~* '\{\{|\}\}|\|url\s*=|https?://'
+       AND COALESCE(item.value->>'title', '') !~* 'финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|участник|номинант|runner.?up|finalist|participant|nominee'
+       AND lower(trim(both ' «»„“".,:;!?' from COALESCE(item.value->>'title','')))
+           NOT IN ('награда', 'награды', 'награда «»')
   );
+EXCEPTION
+  WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+    RETURN false;
 END;
 $generic_honours$;
 
--- A verified award needs an explicit source URL and a timezone-qualified
--- successful sync timestamp; the award role must match the card category.
 CREATE OR REPLACE FUNCTION public.card_has_verified_honours_for_category(
   p_facts jsonb,
   p_category text
