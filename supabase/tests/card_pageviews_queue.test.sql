@@ -15,7 +15,19 @@ DECLARE
   v_replaced jsonb;
   v_world_checked timestamptz;
   v_nonplayer uuid;
+  v_legacy uuid;
 BEGIN
+  SELECT id INTO v_legacy
+    FROM public.cards
+   WHERE name='Legacy Fame migration fixture';
+  IF v_legacy IS NULL
+     OR (SELECT fame FROM public.cards WHERE id=v_legacy) <> 97
+     OR (SELECT pageviews_status FROM public.cards WHERE id=v_legacy) <> 'scoped'
+     OR (SELECT pageviews_world_checked_at FROM public.cards WHERE id=v_legacy) IS NOT NULL
+     OR (SELECT tier FROM public.cards WHERE id=v_legacy) <> 'epic' THEN
+    RAISE EXCEPTION 'legacy Fame must be preserved as scoped evidence and queued for world backfill';
+  END IF;
+
   INSERT INTO public.cards(name, category, fame, pageviews_status)
   VALUES ('Pending pageview evidence', 'player', NULL, 'pending')
   RETURNING id INTO v_pending;
@@ -188,3 +200,4 @@ BEGIN
 END $$;
 
 ROLLBACK;
+DELETE FROM public.cards WHERE name='Legacy Fame migration fixture';
