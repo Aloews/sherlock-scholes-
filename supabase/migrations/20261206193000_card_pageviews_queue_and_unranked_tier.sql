@@ -245,7 +245,7 @@ BEGIN
   IF v_source IS NULL OR v_source !~* '^https?://[^[:space:]]+$' THEN
     RETURN false;
   END IF;
-  IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?)
+  IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$' THEN
     RETURN false;
   END IF;
   BEGIN
