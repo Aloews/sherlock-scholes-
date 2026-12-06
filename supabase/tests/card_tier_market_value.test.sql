@@ -18,6 +18,7 @@ declare
   v_manager_only uuid;
   v_generic_only uuid;
   v_third_place_only uuid;
+  v_coach_with_player_honour uuid;
 begin
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
@@ -79,6 +80,14 @@ begin
   returning id into v_third_place_only;
   if (select tier from public.cards where id=v_third_place_only) <> 'epic' then
     raise exception 'third place must not count as a winning honour';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Coach card with player award', 'coach', 99,
+          '{"honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team","role":"player"}]}'::jsonb)
+  returning id into v_coach_with_player_honour;
+  if (select tier from public.cards where id=v_coach_with_player_honour) <> 'epic' then
+    raise exception 'player honours must not make non-player category cards Legendary';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
