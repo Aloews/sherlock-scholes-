@@ -18,8 +18,26 @@ COMMENT ON COLUMN public.cards.pageviews_world_checked_at IS
 COMMENT ON COLUMN public.cards.pageviews_status IS
   'Collection state: scoped includes legacy or home-only evidence awaiting a complete world pass; pending/partial/unresolved are not eligible for Common; complete/no_data mean the all-language pass finished.';
 
-CREATE INDEX IF NOT EXISTS cards_pageviews_queue_idx
-  ON public.cards (fame ASC NULLS FIRST, pageviews_checked_at ASC NULLS FIRST, id)
+-- Match the actual PostgREST queue predicates and sort orders. The old
+-- Fame-first index made status-specific backfill queries sort/scan unrelated
+-- rows, which becomes wasteful once the queue is drained at scale.
+DROP INDEX IF EXISTS public.cards_pageviews_queue_idx;
+CREATE INDEX IF NOT EXISTS cards_pageviews_queue_attempt_idx
+  ON public.cards (
+    pageviews_status,
+    pageviews_checked_at ASC NULLS FIRST,
+    fame ASC NULLS FIRST,
+    id
+  )
+  WHERE active AND category IN ('player','woman');
+
+CREATE INDEX IF NOT EXISTS cards_pageviews_queue_world_idx
+  ON public.cards (
+    pageviews_status,
+    pageviews_world_checked_at ASC NULLS FIRST,
+    pageviews_checked_at ASC NULLS FIRST,
+    id
+  )
   WHERE active AND category IN ('player','woman');
 
 -- Existing non-null Fame came from the legacy pageview pipeline. Preserve it as
