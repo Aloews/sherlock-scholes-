@@ -190,7 +190,7 @@ BEGIN
         )
       )
       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
-      AND COALESCE(item.value->>'title','') !~* 'финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|третье место|третий игрок|third.?place|third.?placed|участник|номинант|runner.?up|finalist|participant|nominee'
+      AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
       AND lower(trim(both ' «»„“".,:;!?' from COALESCE(item.value->>'title','')))
           NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
   );
@@ -227,7 +227,7 @@ BEGIN
   END IF;
 
   v_base := CASE
-    WHEN p_fame >= 99 AND v_has_honours THEN 'legendary'
+    WHEN p_category IN ('player','woman') AND p_fame >= 99 AND v_has_honours THEN 'legendary'
     WHEN p_fame >= 95 THEN 'epic'
     WHEN p_fame >= 75 THEN 'rare'
     WHEN p_category IN ('player','woman')
