@@ -276,6 +276,32 @@ PAGEVIEWS_QUEUE_SHARES = (
 )
 
 
+def should_refresh_world_snapshot(card, now=None, refresh_after_days=PAGEVIEWS_REFRESH_DAYS):
+    """Start a complete pass only for non-partial rows.
+
+    Once an all-language pass becomes partial, pageviews_i18n contains the
+    successfully refreshed keys and omits failed keys. Its next run must ask
+    only for the missing keys; starting another full refresh would repeatedly
+    request already-completed languages and could prevent a 50-language card
+    from ever reaching a complete checkpoint.
+    """
+    if str(card.get("pageviews_status") or "pending") == "partial":
+        return False
+
+    checked = _utc_datetime(card.get("pageviews_world_checked_at"))
+    if checked is None or card.get("pageviews_status") == "scoped":
+        return True
+
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age = now.astimezone(timezone.utc) - checked
+    if age < timedelta(0):
+        return False
+    retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_after_days
+    return age >= timedelta(days=retry_days)
+
+
 def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                refresh_days=PAGEVIEWS_REFRESH_DAYS):
     """Pick due cards with per-state reserves; spare capacity rolls forward.
@@ -521,16 +547,10 @@ def main():
             ) & set(titles)
 
         checked_at = _utc_datetime(card.get("pageviews_world_checked_at"))
-        refresh_after_days = (
-            NO_DATA_RETRY_DAYS if card.get("fame") is None else args.refresh_days
-        )
         refresh_snapshot = (
             args.all_langs
-            and card.get("pageviews_status") != "partial"
-            and (
-                checked_at is None
-                or card.get("pageviews_status") == "scoped"
-                or datetime.now(timezone.utc) - checked_at >= timedelta(days=refresh_after_days)
+            and should_refresh_world_snapshot(
+                card, refresh_after_days=args.refresh_days
             )
         )
         if refresh_snapshot:
