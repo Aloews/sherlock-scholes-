@@ -16,7 +16,21 @@ create table public.cards (
   market_value_eur bigint,
   market_value_at date,
   born_on date,
-  facts jsonb not null default '{}'::jsonb
+  facts jsonb not null default '{}'::jsonb,
+  pageviews bigint,
+  pageviews_i18n jsonb,
+  pageviews_checked_at timestamptz,
+  pageviews_status text not null default 'pending',
+  fame_home smallint,
+  fame_world smallint,
+  wikidata_qid text,
+  country text,
+  tags text[] not null default '{}'
+);
+create table if not exists public.country_wiki_lang (
+  country_code text not null,
+  lang text not null,
+  primary key (country_code, lang)
 );
 create or replace function public.fame_tier(p_fame smallint)
 returns text language sql immutable as $$
