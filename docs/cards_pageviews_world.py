@@ -266,19 +266,44 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS,
     return age >= timedelta(days=retry_days)
 
 
+PAGEVIEWS_QUEUE_SHARES = (
+    ("partial", 0.20),
+    ("pending", 0.70),
+    ("unresolved", 0.03),
+    ("scoped", 0.04),
+    ("complete", 0.015),
+    ("no_data", 0.015),
+)
+
+
 def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                refresh_days=PAGEVIEWS_REFRESH_DAYS):
-    """Pick due cards without starving retries behind the initial backfill.
+    """Pick due cards with per-state reserves; spare capacity rolls forward.
 
-    Priority is deliberately independent of Fame: partial retries first,
-    then unresolved identities, scoped/home-only cards, never-collected cards,
-    and finally complete snapshots that have reached their refresh deadline.
+    Retry/backfill order is partial -> pending Fame-null -> unresolved QID ->
+    legacy/home-scoped -> complete/no-data refresh. The daily cap is split
+    across states so a large pending backlog cannot permanently starve other
+    retry classes. Rows inside each state are oldest-attempt/snapshot first.
     """
+    if limit < 0:
+        raise ValueError("limit must be >= 0")
+
     out = []
-    statuses = ("partial", "pending", "unresolved", "scoped", "complete", "no_data")
-    for status in statuses:
+    remaining = limit if limit else None
+    spill = 0
+    for status, share in PAGEVIEWS_QUEUE_SHARES:
+        if remaining == 0:
+            break
+
+        if remaining is None:
+            target = None
+        else:
+            base = max(1, int(limit * share))
+            target = min(remaining, base + spill)
+
+        collected = 0
         offset = 0
-        while True:
+        while target is None or collected < target:
             order = (
                 "pageviews_world_checked_at.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc"
                 if status in ("complete", "no_data")
@@ -302,11 +327,17 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
                 ):
                     continue
                 out.append(card)
-                if limit and len(out) >= limit:
-                    return out[:limit]
-            if len(page) < PAGE:
+                collected += 1
+                if target is not None and collected >= target:
+                    break
+            if len(page) < PAGE or (target is not None and collected >= target):
                 break
             offset += PAGE
+
+        if remaining is not None:
+            remaining -= collected
+            spill = max(0, target - collected)
+
     return out[:limit] if limit else out
 
 
