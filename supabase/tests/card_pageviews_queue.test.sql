@@ -17,6 +17,16 @@ DECLARE
   v_nonplayer uuid;
   v_legacy uuid;
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+     WHERE schemaname='public' AND indexname='cards_pageviews_queue_attempt_idx'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes
+     WHERE schemaname='public' AND indexname='cards_pageviews_queue_world_idx'
+  ) THEN
+    RAISE EXCEPTION 'pageview queue indexes must match attempt/world status-specific sort orders';
+  END IF;
+
   IF has_function_privilege('anon','public.refresh_card_fame()','EXECUTE')
      OR has_function_privilege('authenticated','public.refresh_card_fame()','EXECUTE') THEN
     RAISE EXCEPTION 'Fame refresh RPC must not be callable by anon/authenticated';
