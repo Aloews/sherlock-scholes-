@@ -34,7 +34,7 @@ def test_prospect_does_not_override_historic_legend_signals():
         "market_value_eur": 60_000_000,
         "market_value_at": "2026-10-01",
         "fame": 99,
-        "facts": {"honours": [{"title": "Чемпион страны", "count": 1, "kind": "team"}]},
+        "facts": {"honours_source": "https://ru.wikipedia.org/wiki/Test_player","honours_synced_at": "2026-12-06T00:00:00+00:00","honours": [{"title": "Чемпион страны", "count": 1, "kind": "team"}]},
     }
     assert tier_for(card, today=date(2026, 10, 20)) == "legendary"
 
@@ -72,7 +72,7 @@ def test_legendary_fame_requires_verified_structured_honours():
     card = {
         "category": "player",
         "fame": 99,
-        "facts": {"honours": [{"title": "Победитель Лиги чемпионов УЕФА", "count": 5, "kind": "team"}]},
+        "facts": {"honours_source": "https://ru.wikipedia.org/wiki/Test_player","honours_synced_at": "2026-12-06T00:00:00+00:00","honours": [{"title": "Победитель Лиги чемпионов УЕФА", "count": 5, "kind": "team"}]},
     }
     assert tier_for(card) == "legendary"
 
@@ -81,7 +81,7 @@ def test_runner_up_or_finalist_keeps_fame_99_at_epic_not_legendary():
     card = {
         "category": "player",
         "fame": 99,
-        "facts": {"honours": [{"title": "Финалист Лиги чемпионов УЕФА", "count": 3, "kind": "team"}]},
+        "facts": {"honours_source": "https://ru.wikipedia.org/wiki/Test_player","honours_synced_at": "2026-12-06T00:00:00+00:00","honours": [{"title": "Финалист Лиги чемпионов УЕФА", "count": 3, "kind": "team"}]},
     }
     assert tier_for(card) == "epic"
 
@@ -90,7 +90,7 @@ def test_malformed_honours_do_not_grant_legendary_tier():
     card = {
         "category": "player",
         "fame": 99,
-        "facts": {"honours": [{"title": "{{cite web |url=https", "count": 2022, "kind": "team"}]},
+        "facts": {"honours_source": "https://ru.wikipedia.org/wiki/Test_player","honours_synced_at": "2026-12-06T00:00:00+00:00","honours": [{"title": "{{cite web |url=https", "count": 2022, "kind": "team"}]},
     }
     assert tier_for(card) == "epic"
 
@@ -234,6 +234,8 @@ def test_manager_role_honours_do_not_make_player_legendary():
         "category": "player",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Чемпион Германии", "count": 3, "kind": "team", "role": "manager"}
             ]
@@ -247,6 +249,8 @@ def test_generic_summary_honours_do_not_make_player_legendary():
         "category": "player",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Итого", "count": 1, "kind": "team"}
             ]
@@ -260,6 +264,8 @@ def test_third_place_is_not_a_winning_honour():
         "category": "player",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Третье место в голосовании на звание лучшего игрока", "count": 1, "kind": "personal"}
             ]
@@ -274,6 +280,8 @@ def test_coach_card_with_player_honours_is_epic_not_legendary():
         "category": "coach",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team", "role": "player"}
             ]
@@ -288,6 +296,8 @@ def test_fame99_club_with_verified_entity_honour_can_be_legendary():
         "category": "club",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Женский клуб года 2026", "count": 1, "kind": "team"}
             ]
@@ -302,6 +312,8 @@ def test_coach_with_manager_role_honour_can_be_legendary():
         "category": "coach",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Чемпион Германии", "count": 3, "kind": "team", "role": "manager"}
             ]
@@ -315,6 +327,8 @@ def test_club_player_role_honour_does_not_make_club_legendary():
         "category": "club",
         "fame": 99,
         "facts": {
+            "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+            "honours_synced_at": "2026-12-06T00:00:00+00:00",
             "honours": [
                 {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team", "role": "player"}
             ]
@@ -330,9 +344,44 @@ def test_zero_or_malformed_honour_count_does_not_grant_legendary():
             "category": "player",
             "fame": 99,
             "facts": {
+                "honours_source": "https://ru.wikipedia.org/wiki/Test_player",
+                "honours_synced_at": "2026-12-06T00:00:00+00:00",
                 "honours": [
                     {"title": "Победитель Лиги чемпионов УЕФА", "count": raw_count, "kind": "team"}
                 ]
+            },
+        }
+        assert tier_for(card) == "epic"
+
+
+
+def test_structured_awards_without_source_and_sync_are_not_verified():
+    card = {
+        "category": "player",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team"}
+            ]
+        },
+    }
+    assert tier_for(card) == "epic"
+
+
+def test_invalid_honour_source_or_sync_timestamp_is_not_verified():
+    award = [{"title": "Победитель Лиги чемпионов УЕФА", "count": 1, "kind": "team"}]
+    for source, synced_at in (
+        ("not-a-url", "2026-12-06T00:00:00+00:00"),
+        ("https://ru.wikipedia.org/wiki/Test", "not-a-date"),
+        ("", "2026-12-06T00:00:00+00:00"),
+    ):
+        card = {
+            "category": "player",
+            "fame": 99,
+            "facts": {
+                "honours_source": source,
+                "honours_synced_at": synced_at,
+                "honours": award,
             },
         }
         assert tier_for(card) == "epic"
