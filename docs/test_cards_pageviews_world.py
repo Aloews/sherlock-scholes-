@@ -48,7 +48,11 @@ def test_checked_no_data_player_retries_after_ninety_days():
         "pageviews_world_checked_at": stamp(89),
     }
     assert not world.card_pageviews_due(card, now=NOW)
-    assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(91)}, now=NOW)
+    assert world.card_pageviews_due({
+        **card,
+        "pageviews_checked_at": stamp(91),
+        "pageviews_world_checked_at": stamp(91),
+    }, now=NOW)
 
 
 def test_measured_player_refreshes_rolling_twelve_month_window_after_180_days():
@@ -59,7 +63,11 @@ def test_measured_player_refreshes_rolling_twelve_month_window_after_180_days():
         "pageviews_world_checked_at": stamp(179),
     }
     assert not world.card_pageviews_due(card, now=NOW)
-    assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(181)}, now=NOW)
+    assert world.card_pageviews_due({
+        **card,
+        "pageviews_checked_at": stamp(181),
+        "pageviews_world_checked_at": stamp(181),
+    }, now=NOW)
 
 
 def test_scoped_home_pass_waits_for_scheduled_home_refresh_but_is_due_for_world_pass():
