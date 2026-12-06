@@ -89,7 +89,7 @@ FOR EACH ROW EXECUTE FUNCTION public.invalidate_card_pageviews_on_identity_chang
 CREATE OR REPLACE FUNCTION public.clear_invalid_card_wikidata_ids(p_rows jsonb)
 RETURNS integer
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $clear_invalid$
 DECLARE
@@ -121,7 +121,7 @@ GRANT EXECUTE ON FUNCTION public.clear_invalid_card_wikidata_ids(jsonb) TO servi
 CREATE OR REPLACE FUNCTION public.merge_card_pageviews(p_rows jsonb)
 RETURNS TABLE(written integer, seen integer)
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
