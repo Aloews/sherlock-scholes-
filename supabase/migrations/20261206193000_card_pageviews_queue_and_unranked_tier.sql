@@ -357,7 +357,8 @@ BEGIN
             WHERE w.country_code=c.country AND w.lang='ru'
           )
       ) s
-      WHERE c.pageviews_status IN ('scoped','complete','no_data')
+      WHERE c.category NOT IN ('player','woman')
+         OR c.pageviews_status IN ('scoped','complete','no_data')
       GROUP BY s.lang
       ORDER BY 2 DESC
       LIMIT 1
@@ -386,15 +387,32 @@ BEGIN
     LEFT JOIN cohort co ON co.fam=m.fam AND co.home_lang=m.home_lang
   )
   UPDATE public.cards c
-     SET fame=CASE WHEN c.pageviews_status IN ('complete','no_data') THEN r.fame ELSE c.fame END,
-         fame_world=CASE WHEN c.pageviews_status IN ('complete','no_data') THEN r.fame_world ELSE c.fame_world END,
-         fame_home=CASE WHEN c.pageviews_status IN ('scoped','complete','no_data') THEN r.fame_home ELSE c.fame_home END
+     SET fame=CASE
+           WHEN c.category NOT IN ('player','woman')
+             OR c.pageviews_status IN ('complete','no_data') THEN r.fame
+           ELSE c.fame
+         END,
+         fame_world=CASE
+           WHEN c.category NOT IN ('player','woman')
+             OR c.pageviews_status IN ('complete','no_data') THEN r.fame_world
+           ELSE c.fame_world
+         END,
+         fame_home=CASE
+           WHEN c.category NOT IN ('player','woman')
+             OR c.pageviews_status IN ('scoped','complete','no_data') THEN r.fame_home
+           ELSE c.fame_home
+         END
     FROM ranked r
    WHERE r.id=c.id
      AND (
-       (c.pageviews_status IN ('complete','no_data') AND
-         (c.fame IS DISTINCT FROM r.fame OR c.fame_world IS DISTINCT FROM r.fame_world))
-       OR (c.pageviews_status IN ('scoped','complete','no_data') AND c.fame_home IS DISTINCT FROM r.fame_home)
+       (
+         (c.category NOT IN ('player','woman') OR c.pageviews_status IN ('complete','no_data'))
+         AND (c.fame IS DISTINCT FROM r.fame OR c.fame_world IS DISTINCT FROM r.fame_world)
+       )
+       OR (
+         (c.category NOT IN ('player','woman') OR c.pageviews_status IN ('scoped','complete','no_data'))
+         AND c.fame_home IS DISTINCT FROM r.fame_home
+       )
      );
 
   UPDATE public.cards
