@@ -175,14 +175,18 @@ BEGIN
   RETURN EXISTS (
     SELECT 1
     FROM jsonb_array_elements(p_facts->'honours') AS item(value)
-    CROSS JOIN LATERAL (SELECT COALESCE(item.value->>'count','') AS count_text) cv
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(item.value->>'count','') AS count_text
+    ) cv
     WHERE jsonb_typeof(item.value) = 'object'
       AND length(trim(COALESCE(item.value->>'title',''))) >= 3
       AND lower(COALESCE(item.value->>'role','player')) IN ('player','')
       AND lower(COALESCE(item.value->>'kind','')) IN ('team','personal')
       AND CASE
             WHEN cv.count_text = '' THEN true
-            WHEN cv.count_text ~ '^[0-9]{1,9}
+            WHEN cv.count_text ~ '^[0-9]{1,9}$' THEN cv.count_text::integer >= 1
+            ELSE false
+          END
       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
       AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
       AND lower(trim(both ' «»„“.,:;!?' from COALESCE(item.value->>'title','')))
@@ -193,7 +197,6 @@ EXCEPTION
     RETURN false;
 END;
 $honours$;
-
 -- The status is an explicit part of the rarity decision. Fame remains a
 -- recognition percentile; Transfermarkt value is an independent current signal.
 CREATE OR REPLACE FUNCTION public.card_tier_for_signals(
@@ -466,19 +469,6 @@ COMMENT ON FUNCTION public.refresh_card_fame()
   IS 'Global/world fame requires a completed all-language pageview pass; scoped home-language evidence feeds fame_home only.';
 
 NOTIFY pgrst, 'reload schema';
- THEN cv.count_text::integer >= 1
-            ELSE false
-          END
-      AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
-      AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|третий игрок|silver medalist|silver medallist|bronze medalist|bronze medallist|third.?place|third.?placed|semi.?finalist|участник|номинант|runner.?up|finalist|participant|nominee'
-      AND lower(trim(both ' «»„“".,:;!?' from COALESCE(item.value->>'title','')))
-          NOT IN ('награда','награды','награда «»','итого','всего за карьеру','career total','career totals','total')
-  );
-EXCEPTION
-  WHEN invalid_text_representation OR numeric_value_out_of_range THEN
-    RETURN false;
-END;
-$honours$;
 
 -- The status is an explicit part of the rarity decision. Fame remains a
 -- recognition percentile; Transfermarkt value is an independent current signal.
