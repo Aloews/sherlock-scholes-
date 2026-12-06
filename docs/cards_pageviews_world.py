@@ -504,6 +504,7 @@ def main():
             continue
 
         views = {}
+        failed_languages = []
         card_failures = 0
         for lang in sorted(request_langs):
             asked += 1
@@ -515,6 +516,7 @@ def main():
                 got += 1
             except Exception as exc:  # noqa: BLE001 — save partial and retry
                 card_failures += 1
+                failed_languages.append(lang)
                 failures += 1
                 if failures <= 10:
                     print("  ⚠️ %s/%s: %s" % (card.get("name"), lang, exc), flush=True)
@@ -525,16 +527,26 @@ def main():
         elif not args.all_langs:
             # Home pass is useful evidence, but not a complete world census.
             status = "scoped"
-        elif not any(views.values()):
-            status = "no_data"
         else:
-            status = "complete"
+            covered = set(titles) <= (have | set(views))
+            if not covered:
+                status = "partial"
+            else:
+                current_values = {
+                    lang: views.get(lang, int((card.get("pageviews_i18n") or {}).get(lang) or 0))
+                    for lang in titles
+                }
+                status = "complete" if any(current_values.values()) else "no_data"
 
         item = {
             "card_id": card["id"],
             "views": views,
+            "remove_languages": failed_languages,
             "status": status,
-            "replace": bool(args.all_langs and card_failures == 0),
+            # Replace only after a successful complete all-language refresh.
+            # A partial retry merges fresh values and removes keys that failed,
+            # so the next run sees them as missing and retries them.
+            "replace": bool(args.all_langs and refresh_snapshot and card_failures == 0),
             "reset": False,
         }
         rows.append(item)
