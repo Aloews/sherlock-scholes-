@@ -230,4 +230,129 @@ UPDATE public.cards c
 COMMENT ON FUNCTION public.card_tier_for_signals(text, smallint, bigint, date, date, jsonb, text, text)
   IS 'Popularity and market-value tier; active player with null Fame and incomplete Wikimedia pageview collection is unranked, not Common.';
 
+
+-- Fame/global and Fame/world are ranked only after the all-language pass.
+-- A home-only scoped pass may populate fame_home, but it cannot compete in the
+-- global percentile against cards that have a complete world-language census.
+CREATE OR REPLACE FUNCTION public.refresh_card_fame()
+RETURNS TABLE(family text, n_cards bigint, no_data bigint, no_home bigint, no_world bigint)
+LANGUAGE plpgsql
+AS $
+DECLARE
+  min_cohort constant integer := 10;
+BEGIN
+  WITH metric AS (
+    SELECT
+      c.id,
+      CASE WHEN c.category = 'player' THEN 'player' ELSE 'other' END AS fam,
+      CASE WHEN c.pageviews_status IN ('complete','no_data')
+           THEN GREATEST(COALESCE(c.pageviews,0),COALESCE(pv.mx,0))
+           ELSE 0 END AS v_max,
+      CASE WHEN c.pageviews_status IN ('complete','no_data')
+           THEN GREATEST(COALESCE(c.pageviews,0),COALESCE(pv.total,0))
+           ELSE 0 END AS v_world,
+      hm.lang AS home_lang,
+      COALESCE(hm.mx,0) AS v_home
+    FROM public.cards c
+    LEFT JOIN LATERAL (
+      SELECT max(e.v::bigint) AS mx, sum(e.v::bigint) AS total
+      FROM jsonb_each_text(COALESCE(c.pageviews_i18n,'{}'::jsonb)) AS e(k,v)
+    ) pv ON true
+    LEFT JOIN LATERAL (
+      SELECT s.lang, max(s.views) AS mx
+      FROM (
+        SELECT w.lang, e.v::bigint AS views
+        FROM jsonb_each_text(COALESCE(c.pageviews_i18n,'{}'::jsonb)) AS e(k,v)
+        JOIN public.country_wiki_lang w
+          ON w.lang=e.k AND w.country_code=c.country
+        UNION ALL
+        SELECT 'ru', COALESCE(c.pageviews,0)
+        WHERE COALESCE(c.pageviews,0)>0
+          AND EXISTS (
+            SELECT 1 FROM public.country_wiki_lang w
+            WHERE w.country_code=c.country AND w.lang='ru'
+          )
+      ) s
+      WHERE c.pageviews_status IN ('scoped','complete','no_data')
+      GROUP BY s.lang
+      ORDER BY 2 DESC
+      LIMIT 1
+    ) hm ON true
+    WHERE c.active
+  ), cohort AS (
+    SELECT home_lang, count(*) AS n
+    FROM metric
+    WHERE v_home>0
+    GROUP BY home_lang
+  ), ranked AS (
+    SELECT m.id,
+      CASE WHEN m.v_max=0 THEN NULL ELSE
+        round(100*percent_rank() OVER (
+          PARTITION BY m.fam,(m.v_max>0) ORDER BY m.v_max
+        ))::smallint END AS fame,
+      CASE WHEN m.v_world=0 THEN NULL ELSE
+        round(100*percent_rank() OVER (
+          PARTITION BY m.fam,(m.v_world>0) ORDER BY m.v_world
+        ))::smallint END AS fame_world,
+      CASE WHEN m.v_home=0 OR co.n IS NULL OR co.n<min_cohort THEN NULL ELSE
+        round(100*percent_rank() OVER (
+          PARTITION BY m.fam,m.home_lang,(m.v_home>0) ORDER BY m.v_home
+        ))::smallint END AS fame_home
+    FROM metric m
+    LEFT JOIN cohort co ON co.home_lang=m.home_lang
+  )
+  UPDATE public.cards c
+     SET fame=r.fame,
+         fame_world=r.fame_world,
+         fame_home=r.fame_home
+    FROM ranked r
+   WHERE r.id=c.id
+     AND (c.fame IS DISTINCT FROM r.fame
+       OR c.fame_world IS DISTINCT FROM r.fame_world
+       OR c.fame_home IS DISTINCT FROM r.fame_home);
+
+  UPDATE public.cards
+     SET fame=NULL, fame_world=NULL, fame_home=NULL
+   WHERE NOT active
+     AND (fame IS NOT NULL OR fame_world IS NOT NULL OR fame_home IS NOT NULL);
+
+  UPDATE public.cards c
+     SET tier=public.card_tier_for_signals(
+       c.category,c.fame,c.market_value_eur,c.market_value_at,c.born_on,
+       c.facts,c.pageviews_status,c.tier
+     )
+   WHERE c.tier IS DISTINCT FROM public.card_tier_for_signals(
+       c.category,c.fame,c.market_value_eur,c.market_value_at,c.born_on,
+       c.facts,c.pageviews_status,c.tier
+     );
+
+  UPDATE public.cards
+     SET tags=(SELECT array_agg(t) FROM unnest(tags) t WHERE t<>'star')
+   WHERE tags && ARRAY['star'];
+
+  UPDATE public.cards
+     SET tags=(SELECT array_agg(t) FROM unnest(tags) t WHERE t<>'legend')
+   WHERE tags && ARRAY['legend']
+     AND (fame IS NULL OR fame<99 OR category<>'player');
+
+  UPDATE public.cards
+     SET tags=array_append(COALESCE(tags,'{}'),'legend')
+   WHERE category='player' AND fame>=99
+     AND NOT COALESCE(tags,'{}') && ARRAY['legend'];
+
+  RETURN QUERY
+    SELECT CASE WHEN c.category='player' THEN 'player' ELSE 'other' END,
+           count(*),
+           count(*) FILTER (WHERE c.fame IS NULL),
+           count(*) FILTER (WHERE c.fame_home IS NULL),
+           count(*) FILTER (WHERE c.fame_world IS NULL)
+    FROM public.cards c
+    WHERE c.active
+    GROUP BY 1;
+END;
+$;
+
+COMMENT ON FUNCTION public.refresh_card_fame()
+  IS 'Global/world fame requires a completed all-language pageview pass; scoped home-language evidence feeds fame_home only.';
+
 NOTIFY pgrst, 'reload schema';
