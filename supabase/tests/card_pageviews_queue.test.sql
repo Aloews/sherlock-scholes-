@@ -71,6 +71,7 @@ BEGIN
     'views', '{"ru":120,"en":50}'::jsonb,
     'status', 'partial',
     'replace', false,
+    'world_complete', false,
     'reset', false
   )));
   SELECT pageviews_i18n INTO v_replaced FROM public.cards WHERE id=v_merge;
@@ -102,6 +103,7 @@ BEGIN
     'views', '{"ru":20,"en":5}'::jsonb,
     'status', 'complete',
     'replace', true,
+    'world_complete', true,
     'reset', false
   )));
   SELECT pageviews_i18n INTO v_replaced FROM public.cards WHERE id=v_merge;
@@ -110,7 +112,8 @@ BEGIN
   END IF;
   IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 20
      OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'complete'
-     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_merge) IS NULL THEN
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_merge) IS NULL
+     OR (SELECT pageviews_world_checked_at FROM public.cards WHERE id=v_merge) IS NULL THEN
     RAISE EXCEPTION 'complete collection must persist its Russian value, status, and checkpoint';
   END IF;
 
