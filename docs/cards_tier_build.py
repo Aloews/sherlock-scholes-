@@ -79,7 +79,7 @@ def fame_tier(fame, verified_honours=False, category="player", pageviews_status=
     # Fame is already a 0-100 percentile over the fully measured football cohort.
     # Top 1% plus a verified winning honour is Legendary; top 5% is Epic.
     # Achievements validate Legendary but are not a second fame signal.
-    if category in ("player", "woman") and fame >= 99 and verified_honours:
+    if fame >= 99 and verified_honours:
         return "legendary"
     if fame >= 95:
         return "epic"
