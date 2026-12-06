@@ -281,8 +281,8 @@ export const SPECIAL_TAGS: SpecialTag[] = [
 // Transfermarkt valuation. Historic fame wins; market value can lift a current
 // player to epic/rare or qualify a young player as a prospect. Stale valuations
 // are ignored. 'icon' is manually curated and is never overwritten.
-export type Tier = 'icon' | 'legendary' | 'epic' | 'prospect' | 'rare' | 'common';
-export const TIERS: Tier[] = ['icon', 'legendary', 'epic', 'prospect', 'rare', 'common'];
+export type Tier = 'icon' | 'legendary' | 'epic' | 'prospect' | 'rare' | 'common' | 'unranked';
+export const TIERS: Tier[] = ['icon', 'legendary', 'epic', 'prospect', 'rare', 'common', 'unranked'];
 export const TIER_COLOR: Record<Tier, string> = {
   icon:      '#F4EEE6', // near-white
   legendary: '#FFD24A', // gold
@@ -290,6 +290,7 @@ export const TIER_COLOR: Record<Tier, string> = {
   prospect:  '#35D0B0', // teal — elite young talent
   rare:      '#4A9EFF', // blue
   common:    '#7A8499', // muted grey
+  unranked:  '#87909F', // neutral: source coverage incomplete, not a rarity judgment
 };
 export const TIER_LABEL_RU: Record<Tier, string> = {
   icon:      'Икона',
@@ -298,6 +299,7 @@ export const TIER_LABEL_RU: Record<Tier, string> = {
   prospect:  'Перспективная',
   rare:      'Редкая',
   common:    'Обычная',
+  unranked:  'Не оценена',
 };
 export const TIER_LABEL_EN: Record<Tier, string> = {
   icon:      'Icon',
@@ -306,6 +308,7 @@ export const TIER_LABEL_EN: Record<Tier, string> = {
   prospect:  'Prospect',
   rare:      'Rare',
   common:    'Common',
+  unranked:  'Unranked',
 };
 
 // Generic card — covers all 10 categories from sherlock_cards.csv
@@ -367,6 +370,8 @@ export interface Card {
   /** Идентификатор на transfermarkt.com из Викиданных (P2446). */
   transfermarkt_id?: string | null;
   tier?: Tier | null;                   // cosmetic frame, derived from fame + current verified valuation
+  pageviews_status?: 'pending' | 'partial' | 'unresolved' | 'complete' | 'no_data' | null;
+  pageviews_checked_at?: string | null;
   descriptions?: Record<string, string> | null; // short per-language blurbs for non-player cards (terms, positions…); absent until the descriptions column ships
   ovr?: number | null;                  // overall rating 0–100 (FIFA-style); absent until cards_attributes_column.sql runs and is backfilled
   attributes?: CardAttributes | null;   // six 0–100 sub-ratings; same as above
