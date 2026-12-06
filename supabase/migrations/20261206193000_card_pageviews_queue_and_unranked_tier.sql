@@ -17,7 +17,7 @@ COMMENT ON COLUMN public.cards.pageviews_status IS
 
 CREATE INDEX IF NOT EXISTS cards_pageviews_queue_idx
   ON public.cards (fame ASC NULLS FIRST, pageviews_checked_at ASC NULLS FIRST, id)
-  WHERE active AND category = 'player';
+  WHERE active AND category IN ('player','woman');
 
 -- Identity changes invalidate page-view evidence. Country changes only require
 -- a fresh home-language pass; name/QID/category changes invalidate all evidence.
@@ -171,7 +171,7 @@ BEGIN
   v_base := CASE
     WHEN p_fame >= 99 AND v_has_honours THEN 'legendary'
     WHEN p_fame >= 75 THEN 'rare'
-    WHEN p_category = 'player'
+    WHEN p_category IN ('player','woman')
       AND p_fame IS NULL
       AND COALESCE(p_pageviews_status, 'pending') IN ('pending','partial','scoped','unresolved')
       THEN 'unranked'
@@ -279,7 +279,7 @@ BEGIN
   WITH metric AS (
     SELECT
       c.id,
-      CASE WHEN c.category = 'player' THEN 'player' ELSE 'other' END AS fam,
+      CASE WHEN c.category = 'player' THEN 'player' WHEN c.category = 'woman' THEN 'woman' ELSE 'other' END AS fam,
       CASE WHEN c.pageviews_status IN ('complete','no_data')
            THEN GREATEST(COALESCE(c.pageviews,0),COALESCE(pv.mx,0))
            ELSE 0 END AS v_max,
@@ -378,7 +378,7 @@ BEGIN
      AND NOT COALESCE(tags,'{}') && ARRAY['legend'];
 
   RETURN QUERY
-    SELECT CASE WHEN c.category='player' THEN 'player' ELSE 'other' END,
+    SELECT CASE WHEN c.category='player' THEN 'player' WHEN c.category='woman' THEN 'woman' ELSE 'other' END,
            count(*),
            count(*) FILTER (WHERE c.fame IS NULL),
            count(*) FILTER (WHERE c.fame_home IS NULL),
