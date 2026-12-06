@@ -103,7 +103,10 @@ BEGIN
            THEN r->'views' ELSE '{}'::jsonb END AS views,
       COALESCE(NULLIF(r->>'status',''), 'partial') AS status,
       COALESCE((r->>'replace')::boolean, false) AS replace_views,
-      COALESCE((r->>'reset')::boolean, false) AS reset_views
+      COALESCE((r->>'reset')::boolean, false) AS reset_views,
+      CASE WHEN jsonb_typeof(r->'remove_languages') = 'array'
+           THEN ARRAY(SELECT jsonb_array_elements_text(r->'remove_languages'))
+           ELSE ARRAY[]::text[] END AS remove_languages
     FROM jsonb_array_elements(COALESCE(p_rows, '[]'::jsonb)) r
     WHERE (r->>'card_id') IS NOT NULL
   ),
@@ -111,7 +114,7 @@ BEGIN
     UPDATE public.cards c
        SET pageviews_i18n = CASE
              WHEN s.replace_views OR s.reset_views THEN s.views
-             ELSE COALESCE(c.pageviews_i18n, '{}'::jsonb) || s.views
+             ELSE (COALESCE(c.pageviews_i18n, '{}'::jsonb) - s.remove_languages) || s.views
            END,
            pageviews_checked_at = now(),
            pageviews_status = s.status,
