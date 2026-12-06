@@ -59,14 +59,14 @@ Tiers are deterministic and are not random pack-drop probabilities.
 | Tier | Rule |
 |---|---|
 | **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
-| **Legendary** | Fame ≥ 99 plus at least one verified, structured winning honour matching the card category: player/women cards require player-role honours, coach cards require manager-role honours, and club cards require club/team-level honours. Other categories are not eligible for Legendary. |
+| **Legendary** | Fame ≥ 99 plus at least one source-backed structured winning honour with a valid timezone-aware sync timestamp, matching the card category: player/women cards require player-role honours, coach cards require manager-role honours, and club cards require club/team-level honours. Other categories are not eligible for Legendary. |
 | **Epic** | Fame ≥ 95 (top 5% of the measured cohort), or current, dated Transfermarkt value ≥ €100m. |
 | **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23, provided the €100m Epic threshold is not met. |
 | **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
 | **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
 | **Unranked** | Fame is absent because collection is pending, partial, scoped, unresolved, or awaiting the percentile refresh immediately after a complete snapshot. Neutral presentation; not a rarity judgment. |
 
-Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, semi-finalist, runner-up, silver/bronze medal, third-place, participant, coach-role, or malformed records do not qualify.
+Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, semi-finalist, runner-up, silver/bronze medal, third-place, participant, role-mismatched, unsourced, unsynchronized, or malformed records do not qualify.
 
 The read-only production projection on 2026-12-06, across all 27,529 active cards, is: 80 Legendary (0.29%), 265 Epic (0.96%), 100 Prospect (0.36%), 1,218 Rare (4.42%), 5,413 Common (19.66%), and 20,453 Unranked (74.30%); no active card is currently Icon. Within the 25,969 active player/women cards the projection is 79 Legendary, 228 Epic, 100 Prospect, 1,086 Rare, 4,023 Common, and 20,453 Unranked. Within the 25,935 player-category cards, 5,430 have Fame and 20,505 do not. For measured player cards the Fame rule partitions Epic/Legendary at ≥95, Rare at 75–94, and Common below 75; current-value promotions are applied independently. The 74.30% Unranked share across the full deck is a data-coverage backlog, not a rarity judgment. This is a read-only projection, not a production backfill result. The final distribution is evidence-driven, not forced to a fixed global quota.
 
