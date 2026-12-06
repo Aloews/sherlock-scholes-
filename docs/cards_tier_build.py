@@ -53,7 +53,9 @@ def has_verified_honours(card):
         return False
     synced_at = str(facts.get("honours_synced_at") or "").strip()
     try:
-        datetime.fromisoformat(synced_at.replace("Z", "+00:00"))
+        parsed_synced_at = datetime.fromisoformat(synced_at.replace("Z", "+00:00"))
+        if parsed_synced_at.tzinfo is None:
+            return False
     except (TypeError, ValueError):
         return False
 
