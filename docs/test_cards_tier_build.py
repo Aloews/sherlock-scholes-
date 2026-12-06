@@ -16,11 +16,15 @@ def test_nineteen_year_old_player_valued_at_sixty_million_is_prospect():
 def test_prospect_requires_current_value_and_verified_birth_date():
     base = {
         "category": "player",
+        "fame": 50,
+        "pageviews_status": "complete",
         "born_on": "2007-01-01",
         "market_value_eur": 60_000_000,
     }
     assert tier_for({**base, "market_value_at": "2024-01-01"}, today=date(2026, 10, 20)) == "common"
-    assert tier_for({**base, "market_value_at": "2026-10-01", "born_on": None}, today=date(2026, 10, 20)) == "common"
+    # Without a verified birth date, the card is not a Prospect; the independent
+    # €50m current-value signal still makes it Rare.
+    assert tier_for({**base, "market_value_at": "2026-10-01", "born_on": None}, today=date(2026, 10, 20)) == "rare"
 
 
 def test_prospect_does_not_override_historic_legend_signals():
@@ -143,7 +147,7 @@ def test_manually_curated_icon_tier_is_preserved():
 def test_active_tier_distribution_excludes_inactive_cards():
     cards = [
         {"active": True, "category": "player", "tier": "icon"},
-        {"active": True, "category": "player", "fame": None},
+        {"active": True, "category": "player", "fame": None, "pageviews_status": "complete"},
         {"active": False, "category": "player", "tier": "legendary", "fame": 100},
     ]
     active = active_cards(cards)
