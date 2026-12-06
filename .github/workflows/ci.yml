@@ -174,6 +174,10 @@ jobs:
           python ../docs/test_cards_honours_build.py || failed="$failed docs/test_cards_honours_build.py"
           python ../docs/test_cards_tier_build.py || failed="$failed docs/test_cards_tier_build.py"
           python ../docs/test_cards_pageviews_world.py || failed="$failed docs/test_cards_pageviews_world.py"
+          # These files define pytest-style functions; direct python execution
+          # only imports them. Run them explicitly so assertions cannot be skipped.
+          python -m pytest -q ../docs/test_cards_tier_build.py ../docs/test_cards_pageviews_world.py || failed="$failed docs/card-fame-pytest"
+
           python ../docs/test_cards_photo_transfermarkt.py || failed="$failed docs/test_cards_photo_transfermarkt.py"
           echo "::endgroup::"
           echo "::group::market settlement unit tests"
