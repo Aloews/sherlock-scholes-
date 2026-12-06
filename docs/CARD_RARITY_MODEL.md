@@ -37,7 +37,7 @@ The collector:
 - refreshes the rolling 12-month window at least every 180 days;
 - checkpoints every small batch so an interrupted run resumes without restarting successful work.
 
-This removes the previous starvation bug: the old queue sorted by Fame descending, so the same popular cards occupied each daily limit and the long tail without Fame never entered the queue.
+This removes the previous starvation bug: the old queue sorted by Fame descending, so the same popular cards occupied each daily limit and the long tail without Fame never entered the queue. Failed languages are retried ahead of the initial backlog, and pending cards cannot repeatedly push a failing card out of the retry window.
 
 ## Fame calculation
 
@@ -68,7 +68,7 @@ Tiers are deterministic and are not random pack-drop probabilities.
 
 Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, runner-up, participant, or malformed records do not qualify.
 
-The measured cohort is partitioned by a percentile rule: Fame ≥95 enters Epic or Legendary, Fame 75–94 enters Rare, and lower verified fame enters Common. Current-value promotions are applied independently; unmeasured cards are excluded from these proportions. The final distribution is therefore evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
+The live read-only projection on 2026-12-06 for 25,935 active player cards (using current stored Fame and dated market values) is: 79 Legendary, 228 Epic, 100 Prospect, 1,081 Rare, 3,997 Common, and 20,450 Unranked. The largest apparent group is therefore not a rarity assignment but a measured data-coverage backlog. Among the 5,430 cards with Fame already present, the Fame percentile rule partitions players into Epic/Legendary at ≥95, Rare at 75–94, and Common below 75; current-value promotions are applied independently. This is a projection, not a production backfill result. The final distribution is evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
 
 ## Operational acceptance
 
