@@ -266,6 +266,29 @@ def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS,
     return age >= timedelta(days=retry_days)
 
 
+def should_refresh_world_snapshot(card, now=None, refresh_after_days=PAGEVIEWS_REFRESH_DAYS):
+    """Whether a complete all-language snapshot must be started.
+
+    Partial runs deliberately resume with only missing language keys; a stale
+    world timestamp remains unchanged until every current sitelink is covered.
+    """
+    if str(card.get("pageviews_status") or "pending") == "partial":
+        return False
+
+    checked = _utc_datetime(card.get("pageviews_world_checked_at"))
+    if checked is None or card.get("pageviews_status") == "scoped":
+        return True
+
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    age = now.astimezone(timezone.utc) - checked
+    if age < timedelta(0):
+        return False
+    retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_after_days
+    return age >= timedelta(days=retry_days)
+
+
 PAGEVIEWS_QUEUE_SHARES = (
     ("partial", 0.20),
     ("pending", 0.70),
