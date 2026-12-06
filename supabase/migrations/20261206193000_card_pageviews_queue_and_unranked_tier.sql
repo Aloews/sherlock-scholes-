@@ -202,6 +202,7 @@ DECLARE
   v_category text := lower(COALESCE(p_category,''));
   v_source text := NULLIF(trim(p_facts->>'honours_source'),'');
   v_synced_raw text := NULLIF(trim(p_facts->>'honours_synced_at'),'');
+  v_synced_at timestamptz;
 BEGIN
   IF jsonb_typeof(p_facts->'honours') IS DISTINCT FROM 'array' THEN
     RETURN false;
@@ -209,7 +210,44 @@ BEGIN
   IF v_source IS NULL OR v_source !~* '^https?://[^[:space:]]+$' THEN
     RETURN false;
   END IF;
-  IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$' THEN
+  IF v_synced_raw IS NULL OR v_synced_raw !~* '(Z|[+-][0-9]{2}(:?[0-9]{2})?)
+    RETURN false;
+  END IF;
+
+  RETURN EXISTS (
+    SELECT 1
+      FROM jsonb_array_elements(p_facts->'honours') AS item(value)
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(item.value->>'count','') AS count_text,
+               lower(trim(COALESCE(item.value->>'role',''))) AS honour_role
+      ) award
+     WHERE jsonb_typeof(item.value)='object'
+       AND length(trim(COALESCE(item.value->>'title',''))) >= 3
+       AND (
+         (v_category IN ('player','woman') AND award.honour_role IN ('','player'))
+         OR (v_category='coach' AND award.honour_role='manager')
+         OR (v_category='club' AND award.honour_role IN ('','club','team'))
+       )
+       AND lower(trim(COALESCE(item.value->>'kind',''))) IN ('team','personal')
+       AND (award.count_text='' OR award.count_text ~ '^[1-9][0-9]{0,8}$')
+       AND COALESCE(item.value->>'title','') !~* '\{\{|\}\}|\|url\s*=|https?://'
+       AND COALESCE(item.value->>'title','') !~* 'финалист|полуфиналист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|второе место|третье место|участник|номинант|runner.?up|finalist|participant|nominee'
+       AND lower(btrim(COALESCE(item.value->>'title',''))) NOT IN
+           ('награда','награды','итого','всего за карьеру','career total','career totals','total')
+  );
+END;
+$category_honours$;
+
+ THEN
+    RETURN false;
+  END IF;
+  BEGIN
+    v_synced_at := v_synced_raw::timestamptz;
+  EXCEPTION
+    WHEN invalid_text_representation OR datetime_field_overflow THEN
+      RETURN false;
+  END;
+  IF v_synced_at IS NULL THEN
     RETURN false;
   END IF;
   IF v_category NOT IN ('player','woman','coach','club') THEN
