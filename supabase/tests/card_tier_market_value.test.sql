@@ -37,6 +37,13 @@ begin
     RAISE EXCEPTION 'an invalid sync timestamp must not verify an award';
   END IF;
 
+  IF public.card_has_verified_honours_for_category(
+       '{"honours_source":"https://ru.wikipedia.org/wiki/Test","honours_synced_at":"2026-12-06T00:00:00","honours":[{"title":"Победитель Лиги чемпионов УЕФА","count":1,"kind":"team"}]}'::jsonb,
+       'player'
+     ) THEN
+    RAISE EXCEPTION 'a timezone-naive sync timestamp must not verify an award';
+  END IF;
+
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on, facts)
   values ('Khvicha regression', 'player', 99, 140000000, current_date - 30, date '2001-02-12',
           '{"honours_source":"https://ru.wikipedia.org/wiki/Test_player","honours_synced_at":"2026-12-06T00:00:00+00:00","honours":[{"title":"Чемпион Италии","count":1,"kind":"team"}]}'::jsonb)
