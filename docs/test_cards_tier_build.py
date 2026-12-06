@@ -280,3 +280,17 @@ def test_coach_card_with_player_honours_is_epic_not_legendary():
         },
     }
     assert tier_for(card) == "epic"
+
+
+
+def test_fame99_club_with_verified_entity_honour_can_be_legendary():
+    card = {
+        "category": "club",
+        "fame": 99,
+        "facts": {
+            "honours": [
+                {"title": "Женский клуб года 2026", "count": 1, "kind": "team"}
+            ]
+        },
+    }
+    assert tier_for(card) == "legendary"
