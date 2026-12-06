@@ -1,0 +1,137 @@
+BEGIN;
+
+INSERT INTO public.country_wiki_lang(country_code, lang)
+VALUES ('PL','pl')
+ON CONFLICT DO NOTHING;
+
+DO $$
+DECLARE
+  v_pending uuid;
+  v_complete uuid;
+  v_scoped uuid;
+  v_no_data uuid;
+  v_valued uuid;
+  v_merge uuid;
+  v_replaced jsonb;
+BEGIN
+  INSERT INTO public.cards(name, category, fame, pageviews_status)
+  VALUES ('Pending pageview evidence', 'player', NULL, 'pending')
+  RETURNING id INTO v_pending;
+  IF (SELECT tier FROM public.cards WHERE id=v_pending) <> 'unranked' THEN
+    RAISE EXCEPTION 'pending player with null Fame must be unranked, not Common';
+  END IF;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n)
+  VALUES ('Scoped home-only evidence', 'player', NULL, 'scoped', '{"pl":200}'::jsonb)
+  RETURNING id INTO v_scoped;
+  IF (SELECT tier FROM public.cards WHERE id=v_scoped) <> 'unranked' THEN
+    RAISE EXCEPTION 'home-only/scoped evidence must not be treated as a complete global Fame census';
+  END IF;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status)
+  VALUES ('Completed zero-view census', 'player', NULL, 'no_data')
+  RETURNING id INTO v_no_data;
+  IF (SELECT tier FROM public.cards WHERE id=v_no_data) <> 'common' THEN
+    RAISE EXCEPTION 'a completed no-data census is Common, not Unranked';
+  END IF;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status, market_value_eur,
+                           market_value_at, born_on)
+  VALUES ('Market-promoted unranked player', 'player', NULL, 'pending',
+          150000000, current_date - 10, date '1998-01-01')
+  RETURNING id INTO v_valued;
+  IF (SELECT tier FROM public.cards WHERE id=v_valued) <> 'epic' THEN
+    RAISE EXCEPTION 'current elite market value must promote an unranked player to Epic';
+  END IF;
+  IF (SELECT fame FROM public.cards WHERE id=v_valued) IS NOT NULL THEN
+    RAISE EXCEPTION 'market value must not fabricate Fame';
+  END IF;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n)
+  VALUES ('Complete view evidence', 'player', NULL, 'complete', '{"en":99,"ru":120}'::jsonb)
+  RETURNING id INTO v_complete;
+
+  PERFORM * FROM public.refresh_card_fame();
+  IF (SELECT fame FROM public.cards WHERE id=v_pending) IS NOT NULL THEN
+    RAISE EXCEPTION 'pending rows must be excluded from global Fame';
+  END IF;
+  IF (SELECT fame FROM public.cards WHERE id=v_scoped) IS NOT NULL THEN
+    RAISE EXCEPTION 'scoped home-only rows must be excluded from global Fame';
+  END IF;
+  IF (SELECT fame FROM public.cards WHERE id=v_complete) IS NULL THEN
+    RAISE EXCEPTION 'completed positive pageviews must produce a global Fame value';
+  END IF;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n)
+  VALUES ('Merge preservation', 'player', 10, 'partial', '{"old":7,"ru":1}'::jsonb)
+  RETURNING id INTO v_merge;
+
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'views', '{"ru":120,"en":50}'::jsonb,
+    'status', 'partial',
+    'replace', false,
+    'reset', false
+  )));
+  SELECT pageviews_i18n INTO v_replaced FROM public.cards WHERE id=v_merge;
+  IF v_replaced->>'old' <> '7' OR v_replaced->>'ru' <> '120'
+     OR v_replaced->>'en' <> '50' THEN
+    RAISE EXCEPTION 'partial collection must merge new language values without deleting old ones';
+  END IF;
+  IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 120 THEN
+    RAISE EXCEPTION 'Russian pageviews must follow the verified ru sitelink value';
+  END IF;
+
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'views', '{"ru":20,"en":5}'::jsonb,
+    'status', 'complete',
+    'replace', true,
+    'reset', false
+  )));
+  SELECT pageviews_i18n INTO v_replaced FROM public.cards WHERE id=v_merge;
+  IF v_replaced <> '{"ru":20,"en":5}'::jsonb THEN
+    RAISE EXCEPTION 'complete world refresh must replace stale language keys';
+  END IF;
+  IF (SELECT pageviews FROM public.cards WHERE id=v_merge) <> 20
+     OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'complete'
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_merge) IS NULL THEN
+    RAISE EXCEPTION 'complete collection must persist its Russian value, status, and checkpoint';
+  END IF;
+
+  UPDATE public.cards SET wikidata_qid='Q123456' WHERE id=v_merge;
+  IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_merge) IS NOT NULL
+     OR (SELECT pageviews FROM public.cards WHERE id=v_merge) IS NOT NULL
+     OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'pending'
+     OR (SELECT fame FROM public.cards WHERE id=v_merge) IS NOT NULL THEN
+    RAISE EXCEPTION 'identity change must invalidate the old identity pageviews and Fame';
+  END IF;
+  IF (SELECT tier FROM public.cards WHERE id=v_merge) <> 'unranked' THEN
+    RAISE EXCEPTION 'identity change must move the card back to Unranked';
+  END IF;
+
+  PERFORM * FROM public.merge_card_pageviews(jsonb_build_array(jsonb_build_object(
+    'card_id', v_merge::text,
+    'views', '{}'::jsonb,
+    'status', 'unresolved',
+    'replace', true,
+    'reset', true
+  )));
+  IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_merge) <> '{}'::jsonb
+     OR (SELECT pageviews_status FROM public.cards WHERE id=v_merge) <> 'unresolved'
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_merge) IS NULL
+     OR (SELECT tier FROM public.cards WHERE id=v_merge) <> 'unranked' THEN
+    RAISE EXCEPTION 'unresolved QID must clear stale data, checkpoint the attempt, and remain Unranked';
+  END IF;
+
+  UPDATE public.cards SET country='PL' WHERE id=v_complete;
+  IF (SELECT pageviews_status FROM public.cards WHERE id=v_complete) <> 'pending'
+     OR (SELECT pageviews_checked_at FROM public.cards WHERE id=v_complete) IS NOT NULL THEN
+    RAISE EXCEPTION 'country change must invalidate the home-language checkpoint';
+  END IF;
+  IF (SELECT pageviews_i18n FROM public.cards WHERE id=v_complete) IS NULL THEN
+    RAISE EXCEPTION 'country change must preserve collected global language data';
+  END IF;
+END $$;
+
+ROLLBACK;
