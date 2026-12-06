@@ -275,7 +275,7 @@ def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
     and finally complete snapshots that have reached their refresh deadline.
     """
     out = []
-    statuses = ("partial", "unresolved", "scoped", "pending", "complete", "no_data")
+    statuses = ("partial", "pending", "unresolved", "scoped", "complete", "no_data")
     for status in statuses:
         offset = 0
         while True:
