@@ -180,7 +180,7 @@ BEGIN
            END
        AND COALESCE(item.value->>'title', '') !~* '\{\{|\}\}|\|url\s*=|https?://'
        AND COALESCE(item.value->>'title', '') !~* 'финалист|вице-чемпион|серебряный приз[её]р|бронзовый приз[её]р|участник|номинант|runner.?up|finalist|participant|nominee'
-       AND lower(trim(both ' «»„“".,:;!?' from COALESCE(item.value->>'title','')))
+       AND lower(btrim(COALESCE(item.value->>'title','')))
            NOT IN ('награда', 'награды', 'награда «»')
   );
 EXCEPTION
