@@ -71,10 +71,13 @@ def fame_tier(fame, verified_honours=False, category="player", pageviews_status=
         fame = int(fame)
     except (TypeError, ValueError):
         return "unranked" if category in ("player", "woman") else "common"
-    # Popularity alone cannot grant legendary: require a structured, source-backed
-    # award record. High fame without award evidence remains rare.
+    # Fame is already a 0-100 percentile over the fully measured football cohort.
+    # Top 1% plus a verified winning honour is Legendary; top 5% is Epic.
+    # Achievements validate Legendary but are not a second fame signal.
     if fame >= 99 and verified_honours:
         return "legendary"
+    if fame >= 95:
+        return "epic"
     if fame >= 75:
         return "rare"
     return "common"
