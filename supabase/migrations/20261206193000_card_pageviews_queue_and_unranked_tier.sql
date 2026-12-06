@@ -2,6 +2,7 @@
 -- from verified page-view evidence; missing evidence is NOT Common.
 ALTER TABLE public.cards
   ADD COLUMN IF NOT EXISTS pageviews_checked_at timestamptz,
+  ADD COLUMN IF NOT EXISTS pageviews_world_checked_at timestamptz,
   ADD COLUMN IF NOT EXISTS pageviews_status text NOT NULL DEFAULT 'pending';
 
 ALTER TABLE public.cards
@@ -11,7 +12,9 @@ ALTER TABLE public.cards
   CHECK (pageviews_status IN ('pending', 'partial', 'scoped', 'unresolved', 'complete', 'no_data'));
 
 COMMENT ON COLUMN public.cards.pageviews_checked_at IS
-  'Last successful/attempted Wikimedia pageviews collection for the current card identity.';
+  'Last Wikimedia collection attempt (including home-language and partial retries) for the current card identity.';
+COMMENT ON COLUMN public.cards.pageviews_world_checked_at IS
+  'Last fully completed all-language Wikimedia snapshot; only this timestamp controls the 180-day global Fame refresh.';
 COMMENT ON COLUMN public.cards.pageviews_status IS
   'Collection state: pending/partial/unresolved are not yet eligible for a Common tier; complete/no_data mean the all-language pass finished.';
 
@@ -32,6 +35,7 @@ BEGIN
     NEW.pageviews := NULL;
     NEW.pageviews_i18n := NULL;
     NEW.pageviews_checked_at := NULL;
+    NEW.pageviews_world_checked_at := NULL;
     NEW.pageviews_status := 'pending';
     NEW.fame := NULL;
     NEW.fame_home := NULL;
@@ -104,6 +108,7 @@ BEGIN
       COALESCE(NULLIF(r->>'status',''), 'partial') AS status,
       COALESCE((r->>'replace')::boolean, false) AS replace_views,
       COALESCE((r->>'reset')::boolean, false) AS reset_views,
+      COALESCE((r->>'world_complete')::boolean, false) AS world_complete,
       CASE WHEN jsonb_typeof(r->'remove_languages') = 'array'
            THEN ARRAY(SELECT jsonb_array_elements_text(r->'remove_languages'))
            ELSE ARRAY[]::text[] END AS remove_languages
@@ -117,6 +122,8 @@ BEGIN
              ELSE (COALESCE(c.pageviews_i18n, '{}'::jsonb) - s.remove_languages) || s.views
            END,
            pageviews_checked_at = now(),
+           pageviews_world_checked_at = CASE WHEN s.world_complete THEN now()
+                                              ELSE c.pageviews_world_checked_at END,
            pageviews_status = s.status,
            fame = CASE WHEN s.reset_views THEN NULL ELSE c.fame END,
            fame_home = CASE WHEN s.reset_views THEN NULL ELSE c.fame_home END,
