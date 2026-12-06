@@ -138,6 +138,8 @@ BEGIN
       COALESCE((r->>'replace')::boolean, false) AS replace_views,
       COALESCE((r->>'reset')::boolean, false) AS reset_views,
       COALESCE((r->>'world_complete')::boolean, false) AS world_complete,
+      (r ? 'expected_qid') AS has_expected_qid,
+      r->>'expected_qid' AS expected_qid,
       CASE WHEN jsonb_typeof(r->'remove_languages') = 'array'
            THEN ARRAY(SELECT jsonb_array_elements_text(r->'remove_languages'))
            ELSE ARRAY[]::text[] END AS remove_languages
@@ -168,6 +170,10 @@ BEGIN
            END
       FROM src s
      WHERE c.id = s.card_id
+       AND (
+         NOT s.has_expected_qid
+         OR c.wikidata_qid IS NOT DISTINCT FROM s.expected_qid
+       )
     RETURNING c.id
   )
   SELECT (SELECT count(*)::integer FROM upd),
