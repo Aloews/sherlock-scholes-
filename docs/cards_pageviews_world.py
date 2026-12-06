@@ -127,7 +127,15 @@ def all_sitelinks(qids, wikis):
             "ids": "|".join(qids[j:j + WD_BATCH]), "props": "sitelinks",
             "maxlag": "5"})
         r.raise_for_status()
-        for qid, ent in (r.json().get("entities") or {}).items():
+        entities = (r.json().get("entities") or {})
+        current_batch = qids[j:j + WD_BATCH]
+        if not entities or any(qid not in entities for qid in current_batch):
+            missing = set(current_batch) - set(entities)
+            raise RuntimeError(
+                "Wikidata sitelinks batch incomplete; missing %d/%d QIDs" %
+                (len(missing), len(current_batch))
+            )
+        for qid, ent in entities.items():
             links = {}
             for site, v in (ent.get("sitelinks") or {}).items():
                 if not site.endswith("wiki"):
