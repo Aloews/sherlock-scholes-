@@ -60,15 +60,15 @@ Tiers are deterministic and are not random pack-drop probabilities.
 |---|---|
 | **Icon** | Manual editorial designation. Automated refresh never overwrites it. |
 | **Legendary** | Fame ≥ 99 plus at least one verified structured winning honour. |
-| **Epic** | Current, dated Transfermarkt value ≥ €100m. |
+| **Epic** | Fame ≥ 95 (top 5% of the measured cohort), or current, dated Transfermarkt value ≥ €100m. |
 | **Prospect** | Current value ≥ €20m at age 16–20, or ≥ €40m at age 21–23. |
-| **Rare** | Fame ≥ 75, or current value ≥ €50m. |
+| **Rare** | Fame ≥ 75 but below 95, or current value ≥ €50m. |
 | **Common** | Fame evidence is complete and below the Rare cutoff, or a full world pass confirms no pageviews; value signals do not promote the card. |
 | **Unranked** | Fame is absent because collection is pending, partial, scoped, or unresolved. Neutral presentation; not a rarity judgment. |
 
 Transfermarkt values older than 548 days, future-dated values, and undated values are ignored. Current market value may promote an unranked card to Rare, Prospect, or Epic, but never creates or changes Fame. A structured winning honour is required for Legendary; finalist, runner-up, participant, or malformed records do not qualify.
 
-The current measured Fame cohort has about 73.6% Common and 26.4% Rare-or-higher before market-value promotions. The final distribution is therefore evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
+The measured cohort is partitioned by a percentile rule: Fame ≥95 enters Epic or Legendary, Fame 75–94 enters Rare, and lower verified fame enters Common. Current-value promotions are applied independently; unmeasured cards are excluded from these proportions. The final distribution is therefore evidence-driven, not forced to a fixed global quota. Unranked is reported separately so incomplete collection is visible rather than hidden inside Common.
 
 ## Operational acceptance
 
