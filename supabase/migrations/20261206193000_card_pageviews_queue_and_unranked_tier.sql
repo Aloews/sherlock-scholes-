@@ -295,7 +295,7 @@ BEGIN
     WHEN p_fame >= 75 THEN 'rare'
     WHEN p_category IN ('player','woman')
       AND p_fame IS NULL
-      AND COALESCE(p_pageviews_status, 'pending') IN ('pending','partial','scoped','unresolved')
+      AND COALESCE(p_pageviews_status, 'pending') IN ('pending','partial','scoped','unresolved','complete')
       THEN 'unranked'
     ELSE 'common'
   END;
