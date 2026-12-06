@@ -63,6 +63,7 @@ import os
 import sys
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRAPER = os.path.join(os.path.dirname(HERE), "football_scraper")
@@ -195,28 +196,76 @@ def country_langs():
         offset += PAGE
 
 
-def pick_cards(limit, only_missing_home, cmap, countries=None):
-    """Карточки игроков, которым сбор нужнее всего.
+PAGEVIEWS_REFRESH_DAYS = 180
+NO_DATA_RETRY_DAYS = 90
+UNRESOLVED_RETRY_DAYS = 30
+PARTIAL_RETRY_DAYS = 1
 
-    Порядок — по славе вниз: бюджет тратится на тех, кого игрок увидит.
+
+def _utc_datetime(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def card_pageviews_due(card, now=None, refresh_days=PAGEVIEWS_REFRESH_DAYS):
+    """Whether a card needs a first pass, retry, or rolling-window refresh."""
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    status = str(card.get("pageviews_status") or "pending")
+    checked = _utc_datetime(card.get("pageviews_checked_at"))
+    if checked is None or status == "pending":
+        return True
+
+    age = now.astimezone(timezone.utc) - checked
+    if age < timedelta(0):
+        return False
+    if status == "partial":
+        retry_days = PARTIAL_RETRY_DAYS
+    elif status == "unresolved":
+        retry_days = UNRESOLVED_RETRY_DAYS
+    elif status in ("complete", "no_data"):
+        retry_days = NO_DATA_RETRY_DAYS if card.get("fame") is None else refresh_days
+    else:
+        return True
+    return age >= timedelta(days=retry_days)
+
+
+def pick_cards(limit, only_missing_home, cmap, countries=None, now=None,
+               refresh_days=PAGEVIEWS_REFRESH_DAYS):
+    """Pick due cards fairly: unmeasured fame first, then oldest collection.
+
+    This deliberately does not rank by fame descending. Doing so starved every
+    new/low-view player behind the same famous cards in each daily 600-card run.
     """
     out, offset = [], 0
     while True:
         page = pvi.sb("cards", params={
-            "select": "id,name,country,fame,wikidata_qid,pageviews_i18n",
+            "select": "id,name,country,fame,wikidata_qid,pageviews_i18n,"
+                      "pageviews_checked_at,pageviews_status,active",
+            "active": "is.true",
             "category": "eq.player",
-            "order": "fame.desc.nullslast,id",
+            "order": "fame.asc.nullsfirst,pageviews_checked_at.asc.nullsfirst,id.asc",
             "limit": str(PAGE), "offset": str(offset)}).json()
         for c in page:
             if countries and (c.get("country") or "") not in countries:
                 continue
-            have = set((c.get("pageviews_i18n") or {}).keys())
-            want = set(cmap.get(c.get("country") or "", []))
-            if only_missing_home and want and want <= have:
-                continue          # дома уже измерен — не тратим бюджет
+            if not card_pageviews_due(c, now=now, refresh_days=refresh_days):
+                continue
+            # In home mode, cards without a country-language map are still
+            # retained: the nine interface languages can provide valid evidence.
             out.append(c)
-        if len(page) < PAGE or (limit and len(out) >= limit):
-            return out[:limit] if limit else out
+            if limit and len(out) >= limit:
+                return out
+        if len(page) < PAGE:
+            return out
         offset += PAGE
 
 
@@ -233,6 +282,8 @@ def main():
                     help="только эти страны через запятую (TR,PL,RS…). Бюджет "
                          "конечен, и тратить его стоит сначала на те, чей язык "
                          "в девятку локалей не входит вовсе")
+    ap.add_argument("--refresh-days", type=int, default=PAGEVIEWS_REFRESH_DAYS,
+                    help="обновлять полный 12-месячный срез не реже, чем раз в N дней")
     ap.add_argument("--minutes", type=int, default=0,
                     help="остановиться через столько минут, дописав собранное. "
                          "0 — без ограничения")
@@ -248,10 +299,13 @@ def main():
     only = {c.strip().upper() for c in (args.countries or "").split(",") if c.strip()}
     if only:
         print("Отбор по странам        : %s" % ", ".join(sorted(only)))
-    cards = pick_cards(args.limit, not args.all_langs, cmap, only or None)
+    if args.refresh_days < 1:
+        ap.error("--refresh-days must be >= 1")
+    cards = pick_cards(args.limit, not args.all_langs, cmap, only or None,
+                       refresh_days=args.refresh_days)
     print("Карточек в работе       : %d" % len(cards))
     if not cards:
-        print("Дома измерены все — собирать нечего.")
+        print("Нет карточек, которым сейчас нужен сбор или обновление.")
         return
 
     # QID: из базы, а у кого его нет — резолвом по ру-титулу, батчами по 50.
