@@ -190,3 +190,37 @@ def test_pending_fame_null_backfill_precedes_legacy_scoped_records():
 
     assert [card["id"] for card in result] == ["missing-fame"]
     assert calls == ["eq.partial", "eq.pending"]
+
+
+
+def test_partial_world_refresh_retries_only_missing_languages_even_if_snapshot_is_stale():
+    card = {
+        "fame": 70,
+        "pageviews_status": "partial",
+        "pageviews_checked_at": stamp(2),
+        "pageviews_world_checked_at": stamp(181),
+        "pageviews_i18n": {"ru": 10, "en": 20},
+    }
+    assert world.card_pageviews_due(card, now=NOW, require_all_languages=True)
+    assert not world.should_refresh_world_snapshot(card, now=NOW)
+    # The collector therefore uses want - have and re-requests only absent keys.
+
+
+def test_complete_world_snapshot_still_refreshes_after_180_days():
+    card = {
+        "fame": 70,
+        "pageviews_status": "complete",
+        "pageviews_checked_at": stamp(181),
+        "pageviews_world_checked_at": stamp(181),
+    }
+    assert world.should_refresh_world_snapshot(card, now=NOW, refresh_after_days=180)
+
+
+def test_scoped_legacy_evidence_starts_immediate_world_snapshot():
+    card = {
+        "fame": 97,
+        "pageviews_status": "scoped",
+        "pageviews_checked_at": stamp(2),
+        "pageviews_world_checked_at": None,
+    }
+    assert world.should_refresh_world_snapshot(card, now=NOW)
