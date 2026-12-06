@@ -49,8 +49,14 @@ BEGIN
     RAISE EXCEPTION 'market value must not fabricate Fame';
   END IF;
 
-  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n, pageviews)
-  VALUES ('Complete view evidence', 'player', NULL, 'complete', '{"en":99,"ru":120}'::jsonb, 120)
+  INSERT INTO public.cards(
+    name, category, fame, pageviews_status, pageviews_i18n, pageviews,
+    pageviews_checked_at, pageviews_world_checked_at
+  )
+  VALUES (
+    'Complete view evidence', 'player', NULL, 'complete',
+    '{"en":99,"ru":120}'::jsonb, 120, now(), now()
+  )
   RETURNING id INTO v_complete;
 
   INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n, pageviews)
