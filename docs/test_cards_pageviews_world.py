@@ -45,6 +45,7 @@ def test_checked_no_data_player_retries_after_ninety_days():
         "fame": None,
         "pageviews_status": "no_data",
         "pageviews_checked_at": stamp(89),
+        "pageviews_world_checked_at": stamp(89),
     }
     assert not world.card_pageviews_due(card, now=NOW)
     assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(91)}, now=NOW)
@@ -55,6 +56,7 @@ def test_measured_player_refreshes_rolling_twelve_month_window_after_180_days():
         "fame": 74,
         "pageviews_status": "complete",
         "pageviews_checked_at": stamp(179),
+        "pageviews_world_checked_at": stamp(179),
     }
     assert not world.card_pageviews_due(card, now=NOW)
     assert world.card_pageviews_due({**card, "pageviews_checked_at": stamp(181)}, now=NOW)
