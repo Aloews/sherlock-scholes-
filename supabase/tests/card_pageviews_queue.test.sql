@@ -48,9 +48,13 @@ BEGIN
     RAISE EXCEPTION 'market value must not fabricate Fame';
   END IF;
 
-  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n)
-  VALUES ('Complete view evidence', 'player', NULL, 'complete', '{"en":99,"ru":120}'::jsonb)
+  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n, pageviews)
+  VALUES ('Complete view evidence', 'player', NULL, 'complete', '{"en":99,"ru":120}'::jsonb, 120)
   RETURNING id INTO v_complete;
+
+  INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n, pageviews)
+  VALUES ('Legacy club views', 'club', NULL, 'pending', '{"en":400,"ru":700}'::jsonb, 700)
+  RETURNING id INTO v_nonplayer;
 
   PERFORM * FROM public.refresh_card_fame();
   IF (SELECT fame FROM public.cards WHERE id=v_pending) IS NOT NULL THEN
@@ -61,6 +65,9 @@ BEGIN
   END IF;
   IF (SELECT fame FROM public.cards WHERE id=v_complete) IS NULL THEN
     RAISE EXCEPTION 'completed positive pageviews must produce a global Fame value';
+  END IF;
+  IF (SELECT fame FROM public.cards WHERE id=v_nonplayer) IS NULL THEN
+    RAISE EXCEPTION 'non-player Fame must continue to recalculate from existing stored pageviews';
   END IF;
 
   INSERT INTO public.cards(name, category, fame, pageviews_status, pageviews_i18n)
