@@ -9,6 +9,7 @@ declare
   v_stale uuid;
   v_club uuid;
   v_club_legend uuid;
+  v_coach_legend uuid;
   v_icon uuid;
   v_checked uuid;
   v_famous_no_awards uuid;
@@ -106,6 +107,14 @@ begin
   returning id into v_club_legend;
   if (select tier from public.cards where id=v_club_legend) <> 'legendary' then
     raise exception 'Fame 99 plus verified entity honour must grant Legendary to a club card too';
+  end if;
+
+  insert into public.cards(name, category, fame, facts)
+  values ('Coach with manager-role honour', 'coach', 99,
+          '{"honours":[{"title":"Чемпион Германии","count":3,"kind":"team","role":"manager"}]}'::jsonb)
+  returning id into v_coach_legend;
+  if (select tier from public.cards where id=v_coach_legend) <> 'legendary' then
+    raise exception 'a coach must qualify using manager-role honours, not player-role honours';
   end if;
 
   insert into public.cards(name, category, fame, market_value_eur, market_value_at, born_on)
