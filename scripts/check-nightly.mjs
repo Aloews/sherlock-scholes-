@@ -55,15 +55,19 @@ function env(name) {
 // иначе проверка научилась бы краснеть на здоровом конвейере, и её отключили
 // бы первой.
 const ROWS = [
-  { table: 'club_roster', column: 'fetched_at', days: 3, gate: true,
+  // The mapped-club batch covers ~2,100 IDs at 500 per night; check the
+  // oldest successful club snapshot across the rotation, not the newest row.
+  { table: 'club_roster_refresh_state', column: 'last_success_at', days: 7, gate: true, oldest: true,
     what: 'Заявки клубов (Transfermarkt)',
-    why: 'шаг обходит клубы дозой — работа есть каждую ночь' },
+    why: 'очередь из 500 клубов должна пройти полный круг за неделю' },
   { table: 'soccerwiki_player', column: 'fetched_at', days: 3, gate: true,
     what: 'Карточки игроков Soccer Wiki',
     why: 'обход мира со сроком годности 7 суток — работа есть каждую ночь' },
-  { table: 'player_transfer', column: 'fetched_at', days: 4, gate: true,
-    what: 'История переходов',
-    why: 'доза «новые + старше квартала» — пустой она не бывает' },
+  // Transfer history refreshes new IDs daily and rotates previously verified
+  // histories after 90 days; an empty history is measured by refresh-state too.
+  { table: 'player_transfer_refresh_state', column: 'last_checked_at', days: 90, gate: true, oldest: true,
+    what: 'История переходов (проверенные профили)',
+    why: 'старейшая подтверждённая проверка не должна выходить за 90 суток' },
   { table: 'club_crest', column: 'fetched_at', days: null, gate: false,
     what: 'Эмблемы клубов (ESPN)',
     why: 'молчит законно, когда все эмблемы уже собраны' },
@@ -75,13 +79,13 @@ const ROWS = [
     why: 'двигает pg_cron, а не этот обход' },
 ];
 
-async function latest(url, key, table, column) {
+async function measuredAt(url, key, table, column, oldest = false) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), TIMEOUT_MS);
   try {
     const r = await fetch(
       `${url}/rest/v1/${table}?select=${column}&${column}=not.is.null`
-      + `&order=${column}.desc&limit=1`,
+      + `&order=${column}.${oldest ? 'asc' : 'desc'}&limit=1`,
       { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: ac.signal });
     if (!r.ok) return { error: `HTTP ${r.status}` };
     const rows = await r.json().catch(() => []);
@@ -107,7 +111,7 @@ let failed = 0;
 
 console.log('Ночной обход — по свежести того, что он наполняет\n');
 for (const row of ROWS) {
-  const got = await latest(url, key, row.table, row.column);
+  const got = await measuredAt(url, key, row.table, row.column, row.oldest === true);
   if (got.error) {
     // ⚠️ НЕДОСТУПНАЯ ТАБЛИЦА — ЭТО «НЕ ИЗМЕРЕНО», А НЕ «УСТАРЕЛО», и путать
     // их нельзя. У части таблиц грантов нет вовсе (так заперт `club_crest`,
@@ -125,7 +129,7 @@ for (const row of ROWS) {
   const when = got.at.toISOString().slice(0, 16).replace('T', ' ');
   const mark = !row.gate ? '·' : stale ? '✗' : '✓';
   const limit = row.gate ? `порог ${row.days} сут` : 'не заваливает';
-  console.log(`${mark} ${row.what.padEnd(34)} ${when}  ${age.toFixed(1)} сут  (${limit})`);
+  console.log(`${mark} ${row.what.padEnd(34)} ${row.oldest ? 'oldest' : 'latest'} ${when}  ${age.toFixed(1)} сут  (${limit})`);
   if (stale) console.log(`  ${' '.repeat(34)} ⛔ ${row.why}`);
 }
 

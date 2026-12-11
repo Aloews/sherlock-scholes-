@@ -1,0 +1,106 @@
+name: data-collection-reliability-regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261204203000_source_refresh_state.sql'
+      - 'supabase/tests/transfers_to_refresh_test_setup.sql'
+      - 'supabase/tests/transfers_to_refresh_queue.test.sql'
+      - 'docs/players_transfers_transfermarkt.py'
+      - 'docs/clubs_roster_transfermarkt.py'
+      - 'docs/test_players_transfers_transfermarkt.py'
+      - 'docs/test_clubs_roster_transfermarkt.py'
+      - 'supabase/functions/football-odds/markets.ts'
+      - 'supabase/functions/football-odds/markets.test.ts'
+      - '.github/workflows/daily-enrich.yml'
+      - 'scripts/check-nightly.mjs'
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261204203000_source_refresh_state.sql'
+      - 'supabase/tests/transfers_to_refresh_test_setup.sql'
+      - 'supabase/tests/transfers_to_refresh_queue.test.sql'
+      - 'docs/players_transfers_transfermarkt.py'
+      - 'docs/clubs_roster_transfermarkt.py'
+      - 'docs/test_players_transfers_transfermarkt.py'
+      - 'docs/test_clubs_roster_transfermarkt.py'
+      - 'supabase/functions/football-odds/markets.ts'
+      - 'supabase/functions/football-odds/markets.test.ts'
+      - '.github/workflows/daily-enrich.yml'
+      - 'scripts/check-nightly.mjs'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-refresh-state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: refresh_state_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d refresh_state_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: refresh_state_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Create isolated source data fixtures
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/transfers_to_refresh_test_setup.sql
+      - name: Apply source refresh state migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204203000_source_refresh_state.sql
+      - name: Verify separate success/empty/failure states, fair queue and backoff
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/transfers_to_refresh_queue.test.sql
+
+  python-collectors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile collectors and test failure semantics
+        run: |
+          python -m py_compile docs/players_transfers_transfermarkt.py docs/clubs_roster_transfermarkt.py
+          python docs/test_players_transfers_transfermarkt.py
+          python docs/test_clubs_roster_transfermarkt.py
+          python docs/test_profile_backfill_queue.py
+
+  odds-market-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test provider market endpoint compatibility
+        run: deno test supabase/functions/football-odds/markets.test.ts
+
+  nightly-audit-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate nightly data audit syntax
+        run: node --check scripts/check-nightly.mjs

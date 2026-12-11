@@ -335,7 +335,7 @@ jobs:
 
       - name: Full club rosters with values (Transfermarkt)
         if: always()
-        run: APPLY=1 python docs/clubs_roster_transfermarkt.py --limit 200
+        run: APPLY=1 python docs/clubs_roster_transfermarkt.py --limit 500
 
       # ⚠️ БЕЗ ЭТОГО ШАГА ПРЕДЫДУЩИЙ КАЖДУЮ НОЧЬ ОТРАЩИВАЕТ ДЫРУ ЗАНОВО.
       # `apply_club_roster` связывает строку с карточкой только по

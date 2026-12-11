@@ -79,6 +79,7 @@ describe('сторож у прогонов по расписанию', () => {
         'player-stats.yml',
         'profile-backfill-queue.yml',
         'soccerwiki-roster-refresh.yml',
+        'supabase-database-backup-artifact.yml',
         'supabase-production-backup.yml',
         'women-stats-backfill.yml',
       ]);
