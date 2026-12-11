@@ -14,7 +14,7 @@ Configure the Worker connected to `Aloews/sherlock-scholes-`:
 | Git branch | `main` |
 | Root directory | `/` (repository root) |
 | Build command | `npm run build` |
-| Deploy command | `npx wrangler deploy` |
+| Deploy command | `npm run deploy:cloudflare` |
 | Preview builds | Keep disabled until a separate staging Supabase project is configured |
 
 The Worker name must exactly match `name` in `wrangler.jsonc`. The current
@@ -27,9 +27,9 @@ are served from the Vite assets binding.
 
 ## Build-time variables
 
-Set these under the Worker's production Build variables:
+Set both under the Worker's production Build variables (not only under runtime Variables & Secrets):
 
-- `VITE_SUPABASE_URL`: the current Supabase project URL.
+- `VITE_SUPABASE_URL`: `https://konoavrduynecxblqfvq.supabase.co` for the currently connected production project.
 - `VITE_SUPABASE_ANON_KEY`: the public legacy anon key used by the current
   frontend. This key is intentionally client-visible; RLS and server-side
   authorization remain the security boundary.
@@ -51,6 +51,8 @@ After the Rust API is deployed on Oracle, set the Worker's runtime variable:
 The Worker deliberately returns HTTP 503 for API routes until
 `FD_API_ORIGIN` is configured. This prevents a missing API route from
 silently returning the SPA's `index.html` with HTTP 200.
+
+The repository pins Wrangler to `4.173.0` through the `deploy:cloudflare` npm script so the Cloudflare dashboard does not depend on an unpinned CLI release.
 
 The browser uses same-origin `/api/v1/*` requests by default. The Worker
 preserves the Telegram `x-tg-init-data` and `idempotency-key` headers while
