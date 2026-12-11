@@ -11,48 +11,62 @@ Configure the Worker connected to `Aloews/sherlock-scholes-`:
 | Setting | Value |
 | --- | --- |
 | Worker name | `sherlock-scholes-stage` |
-| Git branch | `main` |
+| Production branch | `main` |
 | Root directory | `/` (repository root) |
 | Build command | `npm run build` |
-| Deploy command | `npm run deploy:cloudflare` |
-| Preview builds | Keep disabled until a separate staging Supabase project is configured |
+| Production deploy command | `npm run deploy:cloudflare` |
+| Preview builds | May remain enabled for this stage Worker |
 
-The Worker name must exactly match `name` in `wrangler.jsonc`. The current
-Cloudflare staging Worker is named `sherlock-scholes-stage`; keep both names
-synchronized if the Worker is renamed in the dashboard.
+The Worker name must exactly match `name` in `wrangler.jsonc`.
+
+Cloudflare uses the production deploy command for commits on `main`. For
+non-production branches (including this PR), it uses the separate Preview
+command. The default `npx wrangler preview` is correct for those branch builds;
+do not replace it with `wrangler deploy`, because that would publish a
+non-main branch to production. Cloudflare documents this two-command behavior
+in its Workers Builds configuration guide:
+https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
 
 Wrangler uploads `dist/` as static assets and applies SPA fallback routing.
 The Worker script proxies only `/api/v1/*` and `/health/*`; all other paths
 are served from the Vite assets binding.
 
-## Build-time variables
+## Public frontend environment
 
-Set both under the Worker's production Build variables (not only under runtime Variables & Secrets):
+Vite reads `.env.production` during `npm run build`. This file contains
+only:
 
-- `VITE_SUPABASE_URL`: `https://konoavrduynecxblqfvq.supabase.co` for the currently connected production project.
-- `VITE_SUPABASE_ANON_KEY`: the public legacy anon key used by the current
-  frontend. This key is intentionally client-visible; RLS and server-side
-  authorization remain the security boundary.
+- `VITE_SUPABASE_URL`: the public URL of the current Supabase project.
+- `VITE_SUPABASE_ANON_KEY`: the legacy public anon key.
 
-Do not set service-role keys, database passwords, bot tokens, or Supabase
-secret keys as `VITE_*` variables.
+The anon key is intentionally shipped in the browser bundle. Supabase RLS and
+server-side authorization are the security boundary. Never place
+`service_role`, `SUPABASE_SECRET_KEY`, database passwords, bot tokens, or
+other privileged credentials in `.env.production` or any `VITE_*` value.
 
-Do not enable preview builds with production Supabase credentials. Configure a
-separate staging Supabase project first, or leave previews disabled.
+This source-controlled public config removes a dependency on Cloudflare Build
+variables. In Cloudflare build logs, `Build variables: None` is therefore
+expected and does not leave the Vite bundle without Supabase configuration.
+The settings under Worker `Variables & Secrets` are runtime values and are
+not a substitute for Vite build-time variables.
+
+The CI workflow runs `scripts/check-cloudflare-build-env.mjs` after the build.
+It checks that the bundle contains the intended public URL and anon key, and
+that the key has the expected `anon` role and project reference. It never
+prints the key.
+
+Do not enable previews against production data unless that is intentional.
+The current Worker API proxy will return HTTP 503 for `/api/v1/*` and
+`/health/*` until the Oracle Rust API is deployed and `FD_API_ORIGIN` is
+configured. This is deliberate; it avoids returning SPA HTML with HTTP 200
+for a missing API.
 
 ## Runtime variable
 
 After the Rust API is deployed on Oracle, set the Worker's runtime variable:
 
-- `FD_API_ORIGIN`: the HTTPS origin of the Rust API, for example
-  `https://api.example.invalid`. Enter only the origin, without a path,
+- `FD_API_ORIGIN`: the HTTPS origin of the Rust API, without a path,
   query, credentials, or trailing route.
-
-The Worker deliberately returns HTTP 503 for API routes until
-`FD_API_ORIGIN` is configured. This prevents a missing API route from
-silently returning the SPA's `index.html` with HTTP 200.
-
-The repository pins Wrangler to `4.173.0` through the `deploy:cloudflare` npm script so the Cloudflare dashboard does not depend on an unpinned CLI release.
 
 The browser uses same-origin `/api/v1/*` requests by default. The Worker
 preserves the Telegram `x-tg-init-data` and `idempotency-key` headers while
@@ -62,10 +76,7 @@ proxying to the Rust API. HTTPS is required for the upstream API origin.
 
 ```bash
 npm ci
-npm test -- --run
 npm run build
+node scripts/check-cloudflare-build-env.mjs
+npm test -- --run
 ```
-
-The Cloudflare Worker routing tests cover static SPA fallback, API proxying,
-health routing, Telegram/idempotency header preservation, missing API
-configuration, and rejection of non-HTTPS upstreams.
