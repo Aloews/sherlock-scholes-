@@ -43,3 +43,5 @@ jobs:
         run: node scripts/check-cloudflare-build-env.mjs
       - name: Validate Worker bundle without publishing
         run: npm run deploy:cloudflare -- --dry-run
+      - name: Verify the pinned Cloudflare Preview command is available
+        run: npm run preview:cloudflare -- --help
