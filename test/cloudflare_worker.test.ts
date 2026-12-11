@@ -1,5 +1,17 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/cloudflare-worker.js";
+
+const wrangler = JSON.parse(readFileSync("wrangler.jsonc", "utf8")) as {
+  name: string;
+  main: string;
+  assets: {
+    directory: string;
+    binding: string;
+    not_found_handling: string;
+    run_worker_first: string[];
+  };
+};
 
 type WorkerEnvironment = {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
@@ -18,6 +30,15 @@ afterEach(() => {
 });
 
 describe("Cloudflare Worker routing", () => {
+  it("matches the connected staging Worker and serves the Vite SPA", () => {
+    expect(wrangler.name).toBe("sherlock-scholes-stage");
+    expect(wrangler.main).toBe("./src/cloudflare-worker.js");
+    expect(wrangler.assets.directory).toBe("./dist");
+    expect(wrangler.assets.binding).toBe("ASSETS");
+    expect(wrangler.assets.not_found_handling).toBe("single-page-application");
+    expect(wrangler.assets.run_worker_first).toEqual(["/api/*", "/health/*"]);
+  });
+
   it("serves frontend routes from static assets", async () => {
     const assetResponse = new Response("<div id=\"root\"></div>", {
       headers: { "content-type": "text/html" },
