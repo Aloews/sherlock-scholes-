@@ -15,17 +15,21 @@ Configure the Worker connected to `Aloews/sherlock-scholes-`:
 | Root directory | `/` (repository root) |
 | Build command | `npm run build` |
 | Production deploy command | `npm run deploy:cloudflare` |
-| Preview command | `npm run preview:cloudflare` |
+| Preview command | `npx wrangler preview` or `npm run preview:cloudflare` |
 | Preview builds | May remain enabled for this stage Worker |
 
 The Worker name must exactly match `name` in `wrangler.jsonc`.
 
 Cloudflare uses the production deploy command for commits on `main`. For
 non-production branches (including this PR), it uses the separate Preview
-command. The Preview command must invoke Wrangler 4.135.0 or later. This repository
-pins 4.173.0 through `npm run preview:cloudflare`; configure that script as
-the Cloudflare Preview command. Do not replace it with `wrangler deploy`,
-because that would publish a non-main branch to production. Cloudflare documents this two-command behavior
+command. The Preview command must invoke Wrangler 4.135.0 or later. The `prebuild`
+npm lifecycle script detects Cloudflare's `WORKERS_CI=1` flag, installs
+Wrangler 4.173.0 in an isolated ignored directory, and exposes that exact CLI
+through the project-local `node_modules/.bin/wrangler`. Therefore Cloudflare's
+default `npx wrangler preview` command resolves to the supported project-local
+version. The explicit `npm run preview:cloudflare` script is also available.
+Do not replace Preview with `wrangler deploy`, because that would publish a
+non-main branch to production. Cloudflare documents this two-command behavior
 in its Workers Builds configuration guide:
 https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
 
@@ -52,7 +56,10 @@ expected and does not leave the Vite bundle without Supabase configuration.
 The settings under Worker `Variables & Secrets` are runtime values and are
 not a substitute for Vite build-time variables.
 
-The CI workflow runs `scripts/check-cloudflare-build-env.mjs` after the build.
+The CI workflow runs the build with `WORKERS_CI=1`, verifies the same isolated
+Wrangler installation used by Cloudflare, runs the Preview CLI help command,
+and runs a non-publishing deploy dry-run. It also runs
+`scripts/check-cloudflare-build-env.mjs` after the build.
 It checks that the bundle contains the intended public URL and anon key, and
 that the key has the expected `anon` role and project reference. It never
 prints the key.
