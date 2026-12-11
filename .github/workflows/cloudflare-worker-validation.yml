@@ -37,11 +37,15 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Build Vite assets
+      - name: Build Vite assets (same WORKERS_CI mode as Cloudflare)
+        env:
+          WORKERS_CI: "1"
         run: npm run build
       - name: Verify public Supabase build configuration
         run: node scripts/check-cloudflare-build-env.mjs
       - name: Validate Worker bundle without publishing
         run: npm run deploy:cloudflare -- --dry-run
+      - name: Verify the project-local Wrangler version
+        run: ./node_modules/.bin/wrangler --version
       - name: Verify the pinned Cloudflare Preview command is available
-        run: npm run preview:cloudflare -- --help
+        run: npx wrangler preview --help
