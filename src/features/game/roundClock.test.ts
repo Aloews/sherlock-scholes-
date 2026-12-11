@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { elapsedMs, remainingSeconds, deadlineAt, isPaused, type RoundClock } from './roundClock';
+import { MAX_ROUND_PAUSE_MS, elapsedMs, remainingSeconds, deadlineAt, isPaused, type RoundClock } from './roundClock';
 
 // The deadline is derived, never counted down, so that two phones agree to the
 // second. A pause has to survive that derivation — on every client at once,
 // including the one that ends the round when the explainer's device does not.
 
 const T0 = Date.parse('2026-08-09T12:00:00.000Z');
+const MAX_PAUSE = MAX_ROUND_PAUSE_MS;
 
 const clock = (over: Partial<RoundClock> = {}): RoundClock => ({
   startedAt: new Date(T0).toISOString(),
@@ -32,27 +33,34 @@ describe('a round that runs without interruption', () => {
 });
 
 describe('a clock that is being held', () => {
-  it('stops moving while the pause is in progress', () => {
-    // 10s played, then held at T0+10s.
+  it('holds the clock only while pause allowance remains', () => {
+    // 10s played, then held at T0+10s. The pause is capped at two minutes.
     const held = clock({ pausedAt: new Date(T0 + 10_000).toISOString() });
     expect(remainingSeconds(held, T0 + 10_000)).toBe(50);
     expect(remainingSeconds(held, T0 + 40_000)).toBe(50);
-    expect(remainingSeconds(held, T0 + 600_000)).toBe(50);
+    expect(remainingSeconds(held, T0 + 130_000)).toBe(50);
+    // After the cap the clock resumes even if paused_at was never cleared.
+    expect(remainingSeconds(held, T0 + 160_000)).toBe(20);
+    expect(remainingSeconds(held, T0 + 200_000)).toBe(0);
   });
 
-  it('says so', () => {
-    expect(isPaused(clock())).toBe(false);
-    expect(isPaused(clock({ pausedAt: new Date(T0).toISOString() }))).toBe(true);
+  it('reports the active pause state against the same hard allowance', () => {
+    const held = clock({ pausedAt: new Date(T0 + 10_000).toISOString() });
+    expect(isPaused(clock(), T0)).toBe(false);
+    expect(isPaused(held, T0 + 40_000)).toBe(true);
+    expect(isPaused(held, T0 + 130_000)).toBe(false);
+    expect(isPaused(clock({ pausedMs: MAX_PAUSE }), T0)).toBe(false);
   });
 
   // THE ONE THAT MATTERS MOST. The fallback that ends a round when the
   // explainer's device does not used to read started_at directly. Left that
   // way, it would end a held round on the original schedule — every screen
   // still showing time left, the round already over.
-  it('pushes the deadline out for as long as it is held', () => {
+  it('pushes the deadline only through the remaining pause allowance', () => {
     const held = clock({ pausedAt: new Date(T0 + 10_000).toISOString() });
     expect(deadlineAt(held, T0 + 10_000)).toBe(T0 + 60_000);
     expect(deadlineAt(held, T0 + 45_000)).toBe(T0 + 95_000);
+    expect(deadlineAt(held, T0 + 600_000)).toBe(T0 + 180_000);
   });
 });
 
@@ -71,7 +79,11 @@ describe('a round that was held and released', () => {
     });
     // 30s wall, 20s of it already paused → 10s played, and it stays there.
     expect(remainingSeconds(again, T0 + 30_000)).toBe(50);
-    expect(remainingSeconds(again, T0 + 120_000)).toBe(50);
+    expect(remainingSeconds(again, T0 + 129_999)).toBe(50);
+    expect(remainingSeconds(again, T0 + 130_000)).toBe(50);
+    expect(remainingSeconds(again, T0 + 131_000)).toBe(49);
+    expect(isPaused(again, T0 + 129_999)).toBe(true);
+    expect(isPaused(again, T0 + 130_000)).toBe(false);
   });
 
   it('still expires once the played seconds run out', () => {
@@ -87,9 +99,22 @@ describe('a clock that disagrees with the server', () => {
     const held = clock({ pausedAt: new Date(T0 + 10_000).toISOString() });
     expect(remainingSeconds(held, T0 + 5_000)).toBe(55);
     expect(deadlineAt(held, T0 + 5_000)).toBe(T0 + 60_000);
+    expect(isPaused(held, T0 + 5_000)).toBe(true);
   });
 
   it('never reports negative elapsed time', () => {
     expect(elapsedMs(clock(), T0 - 10_000)).toBe(0);
+  });
+});
+
+describe('invalid or over-cap pause state', () => {
+  it('never grants more than two minutes from an over-cap stored value', () => {
+    const invalid = clock({
+      pausedMs: MAX_PAUSE + 30_000,
+      pausedAt: new Date(T0 + 10_000).toISOString(),
+    });
+    expect(remainingSeconds(invalid, T0 + 150_000)).toBe(30);
+    expect(deadlineAt(invalid, T0 + 600_000)).toBe(T0 + 180_000);
+    expect(isPaused(invalid, T0 + 600_000)).toBe(false);
   });
 });

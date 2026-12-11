@@ -56,6 +56,54 @@ describe('useTimer', () => {
     expect(onExpire).toHaveBeenCalledTimes(1);
   });
 
+  it('resumes a stale pause after two minutes and expires without reconnect', () => {
+    const onExpire = vi.fn();
+    const held = round({
+      paused_at: new Date('2026-01-01T00:00:10Z').toISOString(),
+      paused_ms: 0,
+    });
+    const { result } = renderHook(() => useTimer(held, { onExpire }));
+
+    act(() => vi.advanceTimersByTime(40_000));
+    expect(result.current.paused).toBe(true);
+    expect(result.current.remaining).toBe(50);
+    expect(onExpire).not.toHaveBeenCalled();
+
+    // 10s into the round + the full 120s shared pause allowance.
+    act(() => vi.advanceTimersByTime(90_000));
+    expect(result.current.paused).toBe(false);
+    expect(result.current.remaining).toBe(50);
+    expect(onExpire).not.toHaveBeenCalled();
+
+    // The timer now runs from the capped deadline, although paused_at is stale.
+    act(() => vi.advanceTimersByTime(50_000));
+    expect(result.current.remaining).toBe(0);
+    expect(result.current.isExpired).toBe(true);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(5_000));
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mark a zero-second round expired until a held pause allowance ends', () => {
+    const onExpire = vi.fn();
+    const heldAtDeadline = round({
+      paused_at: new Date('2026-01-01T00:01:00Z').toISOString(),
+      paused_ms: 0,
+    });
+    const { result } = renderHook(() => useTimer(heldAtDeadline, { onExpire }));
+
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(result.current.remaining).toBe(0);
+    expect(result.current.paused).toBe(true);
+    expect(result.current.isExpired).toBe(false);
+    expect(onExpire).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(120_000));
+    expect(result.current.paused).toBe(false);
+    expect(result.current.isExpired).toBe(true);
+    expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
   it('does not run for a non-active round (shows full time)', () => {
     const onExpire = vi.fn();
     const { result } = renderHook(() => useTimer(round({ status: 'pending' }), { onExpire }));

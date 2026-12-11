@@ -6,10 +6,10 @@ import { renderHook } from '@testing-library/react';
 // that decides whether the game is playable: a pause nobody lifts is a worse
 // bug than a round lost to a bad connection.
 
-const rpc = vi.fn();
-vi.mock('@/shared/lib/supabase', () => ({
-  supabase: { rpc: (...args: unknown[]) => rpc(...args) },
+const { setAliasRoundVoiceState } = vi.hoisted(() => ({
+  setAliasRoundVoiceState: vi.fn(),
 }));
+vi.mock('./roundLifecycle', () => ({ setAliasRoundVoiceState }));
 
 let initData: string | null = 'signed-init-data';
 vi.mock('@/shared/lib/telegram', () => ({
@@ -28,11 +28,11 @@ const base: Input = {
   status: 'on',
 };
 
-const calls = () => rpc.mock.calls.map((c) => c[0] as string);
+const calls = () => setAliasRoundVoiceState.mock.calls.map((c) => c[1] === 'pause' ? 'pause_round' : 'resume_round');
 
 beforeEach(() => {
-  rpc.mockReset();
-  rpc.mockResolvedValue({ error: null });
+  setAliasRoundVoiceState.mockReset();
+  setAliasRoundVoiceState.mockResolvedValue({ paused_at: null, paused_ms: 0 });
   initData = 'signed-init-data';
 });
 
@@ -43,10 +43,11 @@ describe('holding the clock', () => {
 
     rerender({ ...base, status: 'unavailable' });
     expect(calls()).toEqual(['pause_round']);
-    expect(rpc.mock.calls[0][1]).toEqual({
-      p_round_id: 'round-1',
-      p_init_data: 'signed-init-data',
-    });
+    expect(setAliasRoundVoiceState.mock.calls[0]).toEqual([
+      'round-1',
+      'pause',
+      'signed-init-data',
+    ]);
   });
 
   it('lifts the pause when the link comes back', () => {
@@ -73,7 +74,7 @@ describe('holding the clock', () => {
   // silently failed leaves the round held forever.
   it('sends it again on its own after a request that did not land', async () => {
     vi.useFakeTimers();
-    rpc.mockResolvedValueOnce({ error: new Error('offline') });
+    setAliasRoundVoiceState.mockRejectedValueOnce(new Error('offline'));
     const { rerender } = renderHook((p: Input) => usePauseOnVoiceDrop(p), { initialProps: base });
     rerender({ ...base, status: 'unavailable' });
 

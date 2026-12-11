@@ -13,6 +13,17 @@ name: player-stats
 # is a separate pipeline touching a separate table — they share only the repo.
 
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.github/workflows/player-stats.yml'
+      - 'services/football-dynasty/**'
+      - 'services/sherlock-core/**'
+      - 'football_scraper/sports_ru.py'
+      - 'football_scraper/sports_ru_stats.py'
+      - 'football_scraper/tests/test_sports_ru.py'
+      - 'football_scraper/tests/test_sports_ru_stats.py'
+      - 'supabase/migrations/sports_ru*.sql'
   schedule:
     - cron: '40 4 * * *'
   workflow_dispatch:
@@ -25,23 +36,29 @@ on:
         description: 'Cap how many player pages are read'
         type: string
         default: ''
+      dry_run:
+        description: 'Read and validate production data without writing changes'
+        type: boolean
+        default: true
 
 # Two overlapping runs would read the same pages twice and race on the same
 # rows for nothing.
 concurrency:
-  group: player-stats
-  cancel-in-progress: false
+  group: player-stats-${{ github.event.pull_request.number || 'live' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Pure parser/regression checks run before any production writer starts.
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: football_scraper
     steps:
       - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: actions/setup-python@v5
         with:
@@ -52,16 +69,27 @@ jobs:
       - name: Install deps
         run: pip install -r requirements.txt
 
-      - name: Parser tests
+      - name: Legacy parser contract tests
         run: |
           python3 tests/test_sports_ru.py
           python3 tests/test_espn.py
           python3 tests/test_sports_ru_stats.py
           python3 tests/test_espn_stats.py
 
+      - name: Rust Sports.ru parser and collector tests
+        run: |
+          cargo test --manifest-path ../services/football-dynasty/Cargo.toml collectors::sports_ru::
+          cargo test --manifest-path ../services/football-dynasty/Cargo.toml collectors::sports_ru_stats::
+
+      - name: Rust Sports.ru formatting
+        run: |
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru.rs
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/collectors/sports_ru_stats.rs
+          rustfmt --edition 2024 --check ../services/football-dynasty/src/bin/sports_ru_stats.rs
+
   collect:
     needs: [validate]
-    if: ${{ inputs.resolve_only != true }}
+    if: ${{ github.event_name != 'pull_request' && inputs.resolve_only != true }}
     runs-on: ubuntu-latest
     # Daily match collection runs before the optional slug discovery job.
     # The ceiling protects the writer from running indefinitely; a separate
@@ -70,24 +98,23 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}   # service_role — repo secret, NEVER committed
+      PLAYER_LIMIT: ${{ inputs.limit }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: football_scraper/requirements.txt
-
-      - name: Install deps
-        run: pip install -r football_scraper/requirements.txt
-
-      - name: Collect
-        working-directory: football_scraper
+      - name: Collect with the shared Rust worker
+        shell: bash
         run: |
-          args=""
-          if [ -n "${{ inputs.limit }}" ]; then args="$args --limit ${{ inputs.limit }}"; fi
-          python3 sports_ru_stats.py --collect $args
+          set -euo pipefail
+          args=(--collect)
+          if [ -n "$PLAYER_LIMIT" ]; then args+=(--limit "$PLAYER_LIMIT"); fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Manual validation is read-only; no PostgREST writes or downstream RPCs."
+            args+=(--dry-run)
+          fi
+          cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin sports_ru_stats -- "${args[@]}"
 
       # ⚠️ СТАТИСТИКА ПЛАНИРОВЩИКУ ПОСЛЕ ЗАГРУЗКИ, А НЕ КОГДА-НИБУДЬ.
       # Экран рейтинга игроков ходит АНОНИМОМ, а у анонима потолок в три секунды.
@@ -112,7 +139,7 @@ jobs:
       # что двойной запуск ничего не портит, а смерть одного из двух путей не
       # оставляет экран без экспрессов.
       - name: Освежить статистику планировщику и кэш рейтинга
-        if: always()
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true)
         run: |
           response_file="$(mktemp)"
           trap 'rm -f "$response_file"' EXIT
@@ -156,28 +183,27 @@ jobs:
   # job succeed (or when explicitly requested in resolve-only mode).
   resolve-slugs:
     needs: [validate, collect]
-    if: ${{ always() && needs.validate.result == 'success' && (needs.collect.result == 'success' || inputs.resolve_only == true) }}
+    if: ${{ always() && github.event_name != 'pull_request' && needs.validate.result == 'success' && (needs.collect.result == 'success' || inputs.resolve_only == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-          cache-dependency-path: football_scraper/requirements.txt
-
-      - name: Install deps
-        working-directory: football_scraper
-        run: pip install -r requirements.txt
-
-      - name: Resolve slug map
-        working-directory: football_scraper
-        run: python3 sports_ru_stats.py --resolve
+      - name: Resolve slug map with the shared Rust worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--resolve)
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Manual validation is read-only; no slug-map or retry-queue writes."
+            args+=(--dry-run)
+          fi
+          cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin sports_ru_stats -- "${args[@]}"
 
   watch:
     runs-on: ubuntu-latest
@@ -189,6 +215,8 @@ jobs:
       COLLECT_RESULT: ${{ needs.collect.result }}
       RESOLVE_RESULT: ${{ needs.resolve-slugs.result }}
       RESOLVE_ONLY: ${{ inputs.resolve_only }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       # Значение своё и из перечисления, но подставлять его прямо в `run`
       # всё равно нельзя: приём, который однажды склеит строку с чужим
@@ -199,7 +227,10 @@ jobs:
           echo "collect = $COLLECT_RESULT"
           echo "resolve-slugs = $RESOLVE_RESULT"
           [ "$VALIDATE_RESULT" = "success" ] || { echo "::error::validation failed"; exit 1; }
-          if [ "$RESOLVE_ONLY" = "true" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            [ "$COLLECT_RESULT" = "skipped" ] || { echo "::error::production collect must be skipped on PRs"; exit 1; }
+            [ "$RESOLVE_RESULT" = "skipped" ] || { echo "::error::production slug resolver must be skipped on PRs"; exit 1; }
+          elif [ "$RESOLVE_ONLY" = "true" ]; then
             [ "$RESOLVE_RESULT" = "success" ] || { echo "::error::resolve-slugs: $RESOLVE_RESULT"; exit 1; }
           else
             [ "$COLLECT_RESULT" = "success" ] || { echo "::error::collect: $COLLECT_RESULT"; exit 1; }

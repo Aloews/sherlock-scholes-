@@ -7,11 +7,12 @@ use axum::{
 use serde_json::json;
 use tower_http::cors::CorsLayer;
 
-use crate::{api, auth, simulation, state::AppState};
+use crate::{alias, api, auth, live_scores, national_fixtures, simulation, state::AppState};
 
 pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
     let protected =
         api::routes()
+            .merge(alias::routes())
             .merge(simulation::routes())
             .route_layer(middleware::from_fn_with_state(
                 state.clone(),
@@ -25,18 +26,21 @@ pub fn router(state: AppState, allowed_origin: HeaderValue) -> Router {
             HeaderName::from_static("content-type"),
             HeaderName::from_static("x-tg-init-data"),
             HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static("authorization"),
         ]);
 
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .merge(protected)
+        .merge(live_scores::routes())
+        .merge(national_fixtures::routes())
         .with_state(state)
         .layer(cors)
 }
 
 async fn liveness() -> Json<serde_json::Value> {
-    Json(json!({"status":"ok","service":"football-dynasty"}))
+    Json(json!({"status":"ok","service":"sherlock-api"}))
 }
 
 async fn readiness(

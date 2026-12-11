@@ -1,6 +1,6 @@
-# Football Dynasty API
+# Sherlock Rust API
 
-Rust/Axum backend for the Football Dynasty mode inside Sherlock Scholes.
+Shared Rust/Axum backend for Sherlock Scholes. The existing Vercel container serves Alias game lifecycle routes and Football Dynasty campaign/simulation routes from one API process and one PostgreSQL connection pool. Alias is integrated into this service rather than deployed as a separate server.
 
 ## Local run
 
@@ -36,6 +36,39 @@ For production, apply reviewed migrations through the controlled migration path 
 - `FD_ALLOWED_ORIGIN`: exact frontend origin allowed by CORS.
 - `FD_MAX_CONNECTIONS`: SQLx pool size; default 2 for horizontally scaled instances.
 - `FD_RUN_MIGRATIONS`: default false.
+
+## Alias lifecycle API
+
+All Alias mutation routes require signed Telegram Mini App `initData` in `x-tg-init-data`. The server validates Telegram identity, loads the room roster from PostgreSQL, and enforces host, room-member, and explainer permissions; the browser does not submit a trusted Telegram user ID.
+
+- `POST /api/v1/alias/round-plan` — calculate the canonical round plan from the locked room and roster.
+- `POST /api/v1/alias/start` — create all pending rounds atomically and return the first round ID.
+- `POST /api/v1/alias/rounds/{round_id}/activate` — claim the next round, deal the selected cards, and activate it in one PostgreSQL transaction.
+- `POST /api/v1/alias/cards/{round_card_id}/decision` — record the explainer's correct/skipped decision with a server timestamp.
+- `POST /api/v1/alias/rounds/{round_id}/end` — atomically close the round, persist its score, and choose the next round or game end.
+- `POST /api/v1/alias/rounds/{round_id}/pause` and `/resume` — apply the bounded explainer voice-loss pause.
+- `POST /api/v1/alias/rooms` and `/rooms/join` — create a team/1v1 lobby or join by invitation code.
+- `POST /api/v1/alias/rooms/{room_id}/leave` — remove the authenticated member, transfer host ownership to the earliest remaining member, and finish the room if it becomes empty.
+- `POST /api/v1/alias/room-players/{room_player_id}/team` — assign only the caller's own lobby membership to a team in that room.
+- `POST /api/v1/alias/rooms/{room_id}/deck-filter` — save the host's shared deck filter; per-device language is not persisted in room settings.
+- `POST /api/v1/alias/rooms/{room_id}/reconcile-finished` — idempotently repair a lost finalization response, but only when every stored round is completed.
+
+The API switches each mutation transaction to the non-login `fd_runtime` database role and sets the Telegram identity from verified `initData`. The role has column-scoped game-lifecycle writes and no direct UPDATE/DELETE access to lobby membership tables. Browser roles (`anon` and `authenticated`) retain SELECT for room state, cards, scores, and realtime, but have no direct INSERT/UPDATE/DELETE on any of the six Alias lifecycle tables: `rooms`, `teams`, `room_players`, `rounds`, `round_cards`, or `scores`. Legacy browser-callable room creation/join/deck-filter/round-end/pause/resume RPCs are revoked as well; only the trusted `service_role` retains those legacy function grants for server maintenance compatibility. Room sweeping and post-game statistics/encounter functions are also restricted to server execution. The separate invite/decline RPCs still validate signed Telegram `initData` and remain a legacy invite surface pending their Rust port. The disposable SQL regression recreates the former permissive browser grants and policies, then asserts both table DML and legacy lifecycle RPC execution are unavailable to browser roles.
+  
+The browser continues to use Supabase for read paths needed by the lobby, card rendering, scores, and realtime subscriptions. Lobby writes, round creation, card dealing, card decisions, round completion, recovery, and voice pause/resume are server-authoritative Rust operations. Game state is stored in PostgreSQL and can be reloaded after a client or API restart.
+
+**Read-side security is not complete in this cutover.** Production currently keeps `rooms_public_select`, `teams_public_select`, `room_players_public_select`, `rounds_public_select`, `round_cards_public_select`, and `scores_public_select` policies for `anon`/`authenticated`, each with `USING (true)`. That preserves the existing browser/realtime behavior, but means room, participant, round, card-assignment, and score rows are still broadly readable. The migration makes these tables read-only from the browser; it does not make their contents private. A separate read-side change must replace these public reads with authenticated Rust reads and an equivalent realtime delivery mechanism before any privacy claim or public SELECT revocation.
+
+The `sherlock-core` crate owns pure game-domain rules (round planning, round lifecycle, deck filters, and clock logic). The API owns authenticated I/O and transactions; the React client is an adapter and does not duplicate production lifecycle decisions.
+## Rust data collectors and cutover status
+
+The existing scheduled player-stat workflows now execute the shared Rust collectors:
+
+- Sports.ru per-match statistics and slug resolution: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin sports_ru_stats -- --collect` and `--resolve`. The daily workflow retains its existing 04:40 UTC schedule, bounded page budget, source-specific matching, checkpoints, and downstream refresh order.
+- ESPN player-match statistics: `cargo run --release --manifest-path services/football-dynasty/Cargo.toml --bin espn_stats -- --days N`. The existing daily and women's backfill schedules use the same Rust collector; pull-request validation is read-only and does not execute production writes.
+- ESPN live scores: `POST /api/v1/collectors/espn/live-scores` is implemented in this Axum service and validates the existing Vault-backed cron token without returning it. The production pg_cron switch to this route is intentionally not applied until a deployed, current Rust build passes runtime verification; the existing Edge Function remains the rollback target.
+
+The collector migration does not merge live-score updates with historical player-stat ingestion: they retain separate schedules, provider contracts, database RPCs, and side-effect boundaries.
 
 ## API v1
 
