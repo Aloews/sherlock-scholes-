@@ -80,6 +80,7 @@ describe('сторож у прогонов по расписанию', () => {
         'profile-backfill-queue.yml',
         'soccerwiki-roster-refresh.yml',
         'supabase-production-backup.yml',
+        'supabase-database-backup-artifact.yml',
         'women-stats-backfill.yml',
       ]);
   });
