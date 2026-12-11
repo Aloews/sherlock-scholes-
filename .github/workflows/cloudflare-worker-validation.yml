@@ -40,4 +40,4 @@ jobs:
       - name: Build Vite assets
         run: npm run build
       - name: Validate Worker bundle without publishing
-        run: npx --yes wrangler@4.173.0 deploy --dry-run
+        run: npm run deploy:cloudflare -- --dry-run
