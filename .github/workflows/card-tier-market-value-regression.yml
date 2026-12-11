@@ -8,6 +8,8 @@ on:
       - 'supabase/migrations/*card_tier_value_primary.sql'
       - 'supabase/migrations/*young_talent_market_watch*'
       - 'supabase/migrations/*card_tier_requires_verified_honours.sql'
+      - 'supabase/migrations/*card_pageviews_queue_and_unranked_tier.sql'
+      - 'supabase/tests/card_pageviews_queue.test.sql'
       - 'supabase/migrations/*young_talent_market_watch*'
       - 'supabase/tests/card_tier_market_value*'
       - 'supabase/tests/young_talent_market_watch.test.sql'
@@ -17,6 +19,9 @@ on:
     paths:
       - 'supabase/migrations/*card_tier_market_value_sync.sql'
       - 'supabase/migrations/*card_tier_value_primary.sql'
+      - 'supabase/migrations/*card_tier_requires_verified_honours.sql'
+      - 'supabase/migrations/*card_pageviews_queue_and_unranked_tier.sql'
+      - 'supabase/tests/card_pageviews_queue.test.sql'
       - 'supabase/tests/card_tier_market_value*'
       - '.github/workflows/card-tier-market-value-regression.yml'
 
@@ -60,6 +65,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261027210000_card_tier_value_primary.sql
       - name: Apply verified-honours tier migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261028090000_card_tier_requires_verified_honours.sql
+      - name: Apply pageview queue and unranked Fame migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206193000_card_pageviews_queue_and_unranked_tier.sql
+      - name: Verify pageview queue, Fame completeness, and unranked tier
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/card_pageviews_queue.test.sql
       - name: Apply young talent market watch migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261028093000_young_talent_market_watch.sql
       - name: Apply young talent market watch season output

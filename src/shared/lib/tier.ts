@@ -44,7 +44,7 @@ const fade = (c: string, percent: number) =>
 /** Border + soft outward glow for a big card (in-game). Common/unknown → none. */
 export function tierCardStyle(tier?: string | null, design: DesignId = getDesign()): CSSProperties | undefined {
   const t = asTier(tier);
-  if (!t || t === 'common') return undefined;
+  if (!t || t === 'common' || t === 'unranked') return undefined;
   const c = tierColor(t);
   const master = design === 'master';
   // 'icon' is the top tier: the thickest frame and the widest, whitest glow.
@@ -71,7 +71,7 @@ export function tierCardStyle(tier?: string | null, design: DesignId = getDesign
 export function tierFrameStyle(tier?: string | null, design: DesignId = getDesign()): CSSProperties | undefined {
   if (design !== 'master') return undefined;
   const t = asTier(tier);
-  if (!t || t === 'common') return undefined;
+  if (!t || t === 'common' || t === 'unranked') return undefined;
   const c = tierColor(t);
   const pad = t === 'icon' ? '2px' : t === 'prospect' ? '1.75px' : '1.5px';
   const blur = t === 'icon' ? 40 : t === 'legendary' ? 34 : t === 'epic' ? 26 : t === 'prospect' ? 24 : 22;
@@ -86,7 +86,7 @@ export function tierFrameStyle(tier?: string | null, design: DesignId = getDesig
 /** Subtle ring around a small history avatar. Common/unknown → none. */
 export function tierRingStyle(tier?: string | null, design: DesignId = getDesign()): CSSProperties | undefined {
   const t = asTier(tier);
-  if (!t || t === 'common') return undefined;
+  if (!t || t === 'common' || t === 'unranked') return undefined;
   const c = tierColor(t);
   // 99→60, 88→53, 66→40.
   if (t === 'icon') {
