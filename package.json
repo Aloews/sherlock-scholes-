@@ -12,7 +12,8 @@
     "test:cov": "vitest run --coverage",
     "test:mutation": "stryker run",
     "check:voice": "node scripts/check-voice.mjs",
-    "deploy:cloudflare": "npx --yes wrangler@4.173.0 deploy"
+    "deploy:cloudflare": "npx --yes wrangler@4.173.0 deploy",
+    "preview:cloudflare": "npx --yes --package=wrangler@4.173.0 wrangler preview"
   },
   "dependencies": {
     "@daily-co/daily-js": "^0.91.0",
