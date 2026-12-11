@@ -15,15 +15,17 @@ Configure the Worker connected to `Aloews/sherlock-scholes-`:
 | Root directory | `/` (repository root) |
 | Build command | `npm run build` |
 | Production deploy command | `npm run deploy:cloudflare` |
+| Preview command | `npm run preview:cloudflare` |
 | Preview builds | May remain enabled for this stage Worker |
 
 The Worker name must exactly match `name` in `wrangler.jsonc`.
 
 Cloudflare uses the production deploy command for commits on `main`. For
 non-production branches (including this PR), it uses the separate Preview
-command. The default `npx wrangler preview` is correct for those branch builds;
-do not replace it with `wrangler deploy`, because that would publish a
-non-main branch to production. Cloudflare documents this two-command behavior
+command. The Preview command must invoke Wrangler 4.135.0 or later. This repository
+pins 4.173.0 through `npm run preview:cloudflare`; configure that script as
+the Cloudflare Preview command. Do not replace it with `wrangler deploy`,
+because that would publish a non-main branch to production. Cloudflare documents this two-command behavior
 in its Workers Builds configuration guide:
 https://developers.cloudflare.com/workers/ci-cd/builds/configuration/
 
