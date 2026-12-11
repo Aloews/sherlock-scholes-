@@ -10,16 +10,16 @@ Configure the Worker connected to `Aloews/sherlock-scholes-`:
 
 | Setting | Value |
 | --- | --- |
-| Worker name | `sherlock-scholes` |
+| Worker name | `sherlock-scholes-stage` |
 | Git branch | `main` |
 | Root directory | `/` (repository root) |
 | Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
 | Preview builds | Keep disabled until a separate staging Supabase project is configured |
 
-The Worker name must exactly match `name` in `wrangler.jsonc`. If the Worker
-was created under a different name, rename it in Cloudflare or update the
-Wrangler configuration and this table together.
+The Worker name must exactly match `name` in `wrangler.jsonc`. The current
+Cloudflare staging Worker is named `sherlock-scholes-stage`; keep both names
+synchronized if the Worker is renamed in the dashboard.
 
 Wrangler uploads `dist/` as static assets and applies SPA fallback routing.
 The Worker script proxies only `/api/v1/*` and `/health/*`; all other paths
