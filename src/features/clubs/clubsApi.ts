@@ -387,8 +387,10 @@ export interface LeagueTableRow {
   goals_against: number;
   goal_diff: number;
   points: number;
-  /** До пяти исходов, свежий слева: 'w' | 'd' | 'l'. */
+  /** До пяти исходов, свежий слева: 'W' | 'D' | 'L'. */
   form: string | null;
+  /** Conference/group name for split competitions; null for a single table. */
+  group_name: string | null;
 }
 
 /** Турниры, для которых таблица осмысленна: лига, а не кубок и не сборные. */
@@ -404,10 +406,10 @@ export async function fetchLeagueTable(
   tournament: string,
   lang: string,
 ): Promise<LoadState<LeagueTableRow[]>> {
-  const res = await supabase.rpc('league_table', {
+  const res = await supabase.rpc('verified_league_table', {
     p_tournament: tournament, p_lang: lang,
   });
-  return fromPostgrest<LeagueTableRow[]>(res, `league_table(${tournament})`);
+  return fromPostgrest<LeagueTableRow[]>(res, `verified_league_table(${tournament})`);
 }
 
 // ---------------------------------------------------------------------------

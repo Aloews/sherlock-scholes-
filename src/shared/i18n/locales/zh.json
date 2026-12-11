@@ -1087,7 +1087,7 @@
     "title": "积分榜",
     "loading": "加载中…",
     "failed": "无法加载积分榜",
-    "empty": "本赛季尚未收集到比赛",
+    "empty": "目前没有可验证的积分榜",
     "col_club": "俱乐部",
     "col_played": "场",
     "col_w": "胜",
@@ -1097,8 +1097,8 @@
     "col_diff": "净胜",
     "col_points": "积分",
     "col_form": "近况",
-    "since": "自 {{date}} 的赛季",
-    "source_note": "基于已收集的比赛 — 请看「场」列"
+    "since": "更新于 {{date}}",
+    "source_note": "积分榜来源：ESPN"
   },
   "transfers": {
     "title": "转会",

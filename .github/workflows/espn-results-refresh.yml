@@ -39,6 +39,7 @@ jobs:
         run: |
           python3 tests/test_espn.py
           python3 tests/test_espn_stats.py
+          python3 tests/test_espn_standings.py
 
   collect:
     needs: [validate]

@@ -1,4 +1,5 @@
-import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults } from "../functions/smart-deck-builder/discovery.ts";
+import { countryStorageValues, countryMatchesIntent } from "../functions/smart-deck-builder/intent.ts";
+import { aggregateCompetitionRows, aggregateGoalThresholdRows, buildPlayerDiscoveryQuery, exactAgeBirthRange, fetchWikidataJson, matchesClubEntity, parseDiscoveryIntent, parseWikidataResults, discoverFootballPlayers } from "../functions/smart-deck-builder/discovery.ts";
 import { careerYears, selectHistoricalClubPlayers } from "../functions/smart-deck-builder/historical.ts";
 Deno.test("Wikidata source discovery retries one transient network timeout", async () => {
   let calls = 0;
@@ -232,6 +233,76 @@ Deno.test("club resolver rejects non-football entities with similar names", () =
   }
 });
 
+
+Deno.test("explicit season year, season notation and year ranges are parsed generically", () => {
+  const exact = parseDiscoveryIntent("Best French forwards 2009");
+  if (exact?.country?.code !== "FR" || exact.position !== "forward" ||
+      exact.era?.start !== 2009 || exact.era.end !== 2009) {
+    throw new Error("country/position/exact-season intent missing");
+  }
+  const range = parseDiscoveryIntent("Best German forwards 2008-2010");
+  if (range?.country?.code !== "DE" || range.position !== "forward" ||
+      range.era?.start !== 2008 || range.era.end !== 2010) {
+    throw new Error("year-range intent missing");
+  }
+  const season = parseDiscoveryIntent("Best Spanish strikers 2009/10");
+  if (season?.country?.code !== "ES" || season.position !== "forward" ||
+      season.era?.start !== 2009 || season.era.end !== 2009) {
+    throw new Error("football-season notation missing");
+  }
+});
+
+Deno.test("historical performance intent calls the season-stat ranking RPC with generic filters", async () => {
+  let called = false;
+  const rows = [
+    { card_id: "card-a", name: "Forward A", name_en: "Forward A", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 21, assists: 6, apps: 30, minutes: 2500 },
+    { card_id: "card-b", name: "Forward B", name_en: "Forward B", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 17, assists: 8, apps: 32, minutes: 2700 },
+    { card_id: "card-c", name: "Forward C", name_en: "Forward C", photo_url: null, country: "FR", position_ru: "Нападающий", goals: 12, assists: 4, apps: 20, minutes: 1600 },
+  ];
+  const result = await discoverFootballPlayers({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      called = name === "rank_player_season_performance" &&
+        args.p_from_season === 2009 && args.p_to_season === 2009 &&
+        Array.isArray(args.p_countries) && (args.p_countries as string[]).includes("FR") &&
+        args.p_position === "forward";
+      return { data: rows, error: null };
+    },
+  }, "Лучшие нападающие Франции 2009 года");
+  if (!called || result.seasonRanking?.length !== 3 ||
+      result.cardIds.join(",") !== "card-a,card-b,card-c" || !result.constrained) {
+    throw new Error("historical player request did not use verified season statistics");
+  }
+});
+
+Deno.test("country filters include observed storage aliases without merging nations", () => {
+  const england = countryStorageValues(["GB"]);
+  if (!england.includes("GB") || !england.includes("GB-ENG") ||
+      england.includes("GB-SCT") || england.includes("GB-WLS")) {
+    throw new Error("England aliases must include England, not other UK nations");
+  }
+  const uk = countryStorageValues(["GB", "GB-SCT", "GB-WLS"]);
+  if (!uk.includes("GB-SCT") || !uk.includes("GB-WLS")) {
+    throw new Error("UK union-country filters lost Scotland or Wales");
+  }
+  const russia = countryStorageValues(["RU"]);
+  if (!russia.includes("Россия") || !countryMatchesIntent("Россия", ["RU"])) {
+    throw new Error("legacy localized Russian country rows were not normalized");
+  }
+  const germany = countryStorageValues(["DE"]);
+  if (!germany.includes("Германия") || !countryMatchesIntent("Германия", ["DE"])) {
+    throw new Error("legacy localized German country rows were not normalized");
+  }
+});
+
+Deno.test("decades remain supported and birth years are not mistaken for performance seasons", () => {
+  const decade = parseDiscoveryIntent("Best forwards from Brazil in the 2000s");
+  if (decade?.country?.code !== "BR" || decade.position !== "forward" ||
+      decade.era?.start !== 2000 || decade.era.end !== 2009) {
+    throw new Error("decade intent regressed");
+  }
+  const birthYear = parseDiscoveryIntent("Footballers born in 2009");
+  if (birthYear?.era !== null) throw new Error("birth year was parsed as a performance season");
+});
 
 Deno.test("Russian decade notation constrains Real Madrid legends to the 2000s", () => {
   const intent = parseDiscoveryIntent("Легенды Реала «2000-х»");

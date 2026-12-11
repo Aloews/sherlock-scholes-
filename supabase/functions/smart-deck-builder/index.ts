@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { categoryIntent, countryIntent, countryStorageValues, matchesExplicitIntent, positionIntent } from "./intent.ts";
-import { discoverFootballPlayers, parseDiscoveryIntent } from "./discovery.ts";
+import { discoverFootballPlayers, parseDiscoveryIntent, type SeasonPerformanceRow } from "./discovery.ts";
 import { discoverCityFootballCards } from "./cityfootball.ts";
 import { selectHistoricalClubPlayers } from "./historical.ts";
 import { buildVerifiedCatalogFallback, isRecoverableDeckWorkerError } from "./recovery.ts";
@@ -105,6 +105,9 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
 
   const byId = new Map<string, CardRow>();
   for (const row of [
+    // Existing selections must survive a new search and must not be crowded
+    // out by the bounded candidate catalog.
+    ...current,
     // Explicit country candidates are inserted first so the saved 1,700-row
     // allowlist cannot crowd out the requested nation with global popularity.
     ...(countryRows.data ?? []) as CardRow[],
@@ -114,7 +117,6 @@ async function loadCatalog(supabase: any, prompt: string, currentIds: string[], 
     ...(clubsRows.data ?? []) as CardRow[],
     ...categoryResults.flatMap((result) => (result.data ?? []) as CardRow[]),
     ...named,
-    ...current,
   ]) byId.set(row.id, row);
   return [...byId.values()].slice(0, 1700);
 }
@@ -460,6 +462,7 @@ Deno.serve(async (req: Request) => {
     let cityFootballImport = false;
     let discoveryConstrained = false;
     let discoveryUnavailable = false;
+    let seasonRanking: SeasonPerformanceRow[] | null = null;
     try {
       const cityFootball = await discoverCityFootballCards(supabase, prompt);
       if (cityFootball) {
@@ -474,6 +477,7 @@ Deno.serve(async (req: Request) => {
         const discovery = await discoverFootballPlayers(supabase, prompt);
         discoveredCardIds = discovery.cardIds;
         discoveryConstrained = discovery.constrained;
+        seasonRanking = discovery.seasonRanking ?? null;
         if (discovery.discovered > 0) {
           console.info("[smart-deck-builder] source-backed discovery", {
             discovered: discovery.discovered,
@@ -498,6 +502,86 @@ Deno.serve(async (req: Request) => {
           ? "Не удалось подтвердить достаточно футболистов по этим условиям. Уточни запрос."
           : "Not enough verified players matched these criteria. Refine the request.",
       }, 422);
+    }
+
+    // Historical season requests have already been ranked using canonical
+    // Transfermarkt season totals. Return that order directly: local inference
+    // must not replace goals/assists ranking with current fame or popularity.
+    if (seasonRanking) {
+      const ranked = seasonRanking.slice(0, targetCardCount);
+      if (ranked.length < 3) {
+        return json({
+          error: "not_enough_cards",
+          message: language === "ru"
+            ? "В базе пока недостаточно подтверждённой сезонной статистики для этих условий."
+            : "There are not enough verified season-stat records for these criteria.",
+        }, 422);
+      }
+      const era = parseDiscoveryIntent(prompt)?.era ?? null;
+      const period = !era
+        ? "specified period"
+        : era.start === era.end
+          ? String(era.start)
+          : `${era.start}–${era.end}`;
+      // Keep any already selected cards when this query is used to extend
+      // an existing deck. If a selected card also matches the period, retain
+      // its verified season metrics instead of emitting it twice.
+      const currentRowsResult = currentIds.length
+        ? await supabase.from("cards")
+            .select("id,name,name_en,photo_url,category")
+            .eq("active", true)
+            .in("id", currentIds)
+        : { data: [], error: null };
+      if (currentRowsResult.error) return json({ error: "catalog_unavailable" }, 503);
+      const cardsById = new Map<string, Record<string, unknown>>();
+      for (const row of currentRowsResult.data ?? []) {
+        cardsById.set(row.id, {
+          id: row.id,
+          name: row.name,
+          name_en: row.name_en,
+          photo_url: row.photo_url,
+          category: row.category,
+        });
+      }
+      for (const card of ranked) {
+        cardsById.set(card.card_id, {
+          id: card.card_id,
+          name: card.name,
+          name_en: card.name_en,
+          photo_url: card.photo_url,
+          category: "player",
+          season_stats: {
+            goals: card.goals,
+            assists: card.assists,
+            apps: card.apps,
+            minutes: card.minutes,
+          },
+        });
+      }
+      const selectedCards: Record<string, unknown>[] = [];
+      const selectedIds = new Set<string>();
+      for (const id of currentIds) {
+        const card = cardsById.get(id);
+        if (card && !selectedIds.has(id)) {
+          selectedIds.add(id);
+          selectedCards.push(card);
+        }
+      }
+      for (const card of ranked) {
+        if (!selectedIds.has(card.card_id)) {
+          selectedIds.add(card.card_id);
+          selectedCards.push(cardsById.get(card.card_id)!);
+        }
+      }
+
+      return json({
+        title: prompt.slice(0, 70),
+        message: language === "ru"
+          ? `Подборка за сезонный период ${period}. Порядок: голы, передачи, минуты и матчи по данным Transfermarkt.`
+          : `Season ranking for ${period}. Ordered by goals, assists, minutes and appearances from Transfermarkt data.`,
+        selection_mode: "verified_season_statistics",
+        cards: selectedCards.slice(0, targetCardCount),
+      });
     }
 
     let catalog = await loadCatalog(supabase, prompt, [...discoveredCardIds, ...currentIds], targetCardCount);

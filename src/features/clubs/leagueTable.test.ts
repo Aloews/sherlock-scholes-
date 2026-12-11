@@ -7,7 +7,7 @@ import type { LeagueTableRow } from './clubsApi';
 const row = (over: Partial<LeagueTableRow> = {}): LeagueTableRow => ({
   place: 1, club_key: 'x', name: 'X', crest_url: null,
   played: 6, wins: 6, draws: 0, losses: 0,
-  goals_for: 11, goals_against: 4, goal_diff: 7, points: 18, form: 'wwwww',
+  goals_for: 11, goals_against: 4, goal_diff: 7, points: 18, form: 'wwwww', group_name: null,
   ...over,
 });
 

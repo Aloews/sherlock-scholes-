@@ -38,6 +38,55 @@ Examples:
 11. If fewer than three verified players exist, return a concise recoverable result without calling the LLM. If an upstream source fails for a constrained query, fail closed with a retryable error. For unconstrained requests, retain the existing catalog behavior.
 12. Keep the existing room creation and card dealing flow. No separate temporary IDs, alternate card table, or post-game-only records.
 
+## Historical season performance
+
+Historical performance questions with an explicit calendar year, season notation
+(`2009/10`), year range (`2008–2010`), or decade (`2000-х` / `2000s`)
+use the canonical `player_season_stat` records rather than Wikidata's current
+squad graph or a model-generated guess. The parser is generic across the
+supported nationality and position enums.
+
+The service-role RPC `rank_player_season_performance` groups rows by canonical
+card ID and sums goals, assists, appearances, and minutes across the requested
+season range for senior club competitions. National-team rows are excluded by
+the source `tm_club.is_national_team` flag and youth competitions by
+`tm_competition.type_id <> 7`; this prevents U17/U21 goals from being counted
+as senior club production. It filters by canonical ISO nationality codes plus every observed storage alias
+(such as `GB-ENG` or localized legacy labels such as `Россия` and `Германия`),
+canonical position tags
+(with localized-position fallback), optional competition ID, and the existing
+`women`/`female` card tags. Results are ordered by goals, assists, minutes,
+appearances, then fame; the local model cannot change that statistical order.
+The response includes the source-backed season metrics for every returned
+card. A birth-year prompt is not treated as a performance season.
+
+Season values use the Transfermarkt `season_id` convention in
+`player_season_stat`; for European seasons the displayed year is the start
+year. The source does not establish that one integer means a calendar-year
+competition across every country, so the UI should label the period as a
+season-data period rather than imply universal January–December coverage.
+
+## Verified league standings
+
+Domestic league tables now come from ESPN's provider-authored standings
+endpoint, not `club_match` or player appearance coverage. The collector reads
+statistics by their provider field names, preserves independent groups /
+conferences, and rejects missing stats, duplicate clubs, inconsistent W-D-L
+or goal difference, and known first-division team-count mismatches. It writes
+a new snapshot only after the entire response passes validation; failed
+refreshes leave the last good snapshot unchanged.
+
+`league_list` only exposes snapshots refreshed within 48 hours.
+`verified_league_table` returns the provider table, including its group name.
+The legacy `league_table` RPC is a compatibility wrapper for single-table
+competitions and deliberately returns no flattened result for split-group
+competitions. Canonical team-profile links are resolved only through an exact
+country-scoped club identity or the existing `club_name_seen` alias map;
+unresolved teams remain visible but are not given a potentially incorrect
+profile link. The standings refresh runs independently of the slower
+club-match rebuild so a club-rollup timeout cannot corrupt or starve league
+tables.
+
 ## Canonical card and safety requirements
 
 - Canonical player category is `player`; women's footballers use the same player category plus explicit `women`/`female` tags. Legacy `woman` cards may be accepted only as a compatibility fallback for women's prompts.

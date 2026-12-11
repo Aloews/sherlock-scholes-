@@ -1118,7 +1118,7 @@
     "title": "Tables",
     "loading": "Loading…",
     "failed": "Could not load the table",
-    "empty": "No matches collected for this season yet",
+    "empty": "No verified table is available right now",
     "col_club": "Club",
     "col_played": "P",
     "col_w": "W",
@@ -1128,8 +1128,8 @@
     "col_diff": "GD",
     "col_points": "Pts",
     "col_form": "Form",
-    "since": "Season from {{date}}",
-    "source_note": "built from collected matches — check the P column"
+    "since": "Updated {{date}}",
+    "source_note": "Standings source: ESPN"
   },
   "transfers": {
     "title": "Transfers",

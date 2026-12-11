@@ -70,6 +70,7 @@ describe('сторож у прогонов по расписанию', () => {
         'autonomous-agent-local-reviewer.yml',
         'daily-enrich.yml',
         'espn-results-refresh.yml',
+        'espn-standings-refresh.yml',
         'forecast.yml',
         'local-ai-queue-worker.yml',
         'multimarket-odds-collection.yml',
