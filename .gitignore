@@ -3,6 +3,8 @@
 
 # Dependencies
 node_modules/
+.cloudflare-cli/
+
 
 # Build output
 dist/
